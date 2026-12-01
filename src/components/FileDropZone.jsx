@@ -1,5 +1,7 @@
 import { useRef, useState } from 'react';
 import { Upload, FileCheck } from 'lucide-react';
+import toast from 'react-hot-toast';
+import { getDroppedEntries, expandDroppedFiles } from '@/loaders/expandDroppedFiles';
 import { cn } from '@/utils/utils';
 
 export const FileDropZone = ({
@@ -13,7 +15,9 @@ export const FileDropZone = ({
   compact = false,
   children, // extra content rendered alongside the label — currently only used in compact mode (e.g. status LEDs)
 }) => {
-  const inputRef = useRef(null);
+  const inputRef = useRef(null); // hidden file input: opened by clicking the zone (picks files)
+  const folderInputRef = useRef(null); // hidden folder input: opened by the "choose a folder" button
+
   const [isDraggingOver, setIsDraggingOver] = useState(false);
 
   const handleDragOver = (e) => {
@@ -23,18 +27,34 @@ export const FileDropZone = ({
 
   const handleDragLeave = () => setIsDraggingOver(false);
 
+  // Expands dropped/picked files, folders and zips, then hands the files to onFiles in one call
+  const handleSources = async (sources) => {
+    const { items, errors } = await expandDroppedFiles(sources);
+    // one toast.error per error, naming it (test: the message contains e.g. 'broken.zip')
+    errors.forEach((err) => {
+      toast.error(`Couldn't open ${err.name}:\n${err.message}`);
+    });
+    // pass the files of each item
+    if (items.length > 0) onFiles(items.map((item) => item.file));
+  };
+
   const handleDrop = (e) => {
     // Prevent default browser behavior (e.g., opening the file in a new tab) and reset drag state. If files are dropped, call onFiles with the FileList.
     e.preventDefault();
     // Reset drag state. (Even if no files are dropped, we want to reset the visual state of the drop zone.)
     setIsDraggingOver(false);
-    // If files are dropped, call onFiles with the FileList. (e.dataTransfer.files is a FileList, which is array-like and can be used directly in onFiles.)
-    if (e.dataTransfer.files.length > 0) onFiles(e.dataTransfer.files);
+    // Grab the dropped files/folders now, before the browser clears dataTransfer when this handler
+    // returns; handleSources reads and unzips them afterwards (async, so no await needed here)
+    handleSources(getDroppedEntries(e.dataTransfer));
   };
 
   const handleInputChange = (e) => {
-    // if files are selected, call onFiles with the FileList. (e.target.files is a FileList, which is array-like and can be used directly in onFiles.)
-    if (e.target.files.length > 0) onFiles(e.target.files);
+    // Picked files (or a picked folder's files) go through handleSources too, so picked zips are
+    // unpacked as well. Array.from copies the FileList, which is array-like, into a real array.
+    handleSources(Array.from(e.target.files));
+    // Clear the input after reading it: change only fires when the selection changes, so picking
+    // the same file again (e.g. electrodes.tsv after fixing it) would otherwise do nothing
+    e.target.value = '';
   };
 
   const hasPending = pendingFiles && pendingFiles.length > 0;
@@ -130,9 +150,24 @@ export const FileDropZone = ({
               {hint}
             </p>
           )}
-          <p className="text-xs text-foreground/50">Drag & Drop / Click to Browse</p>
+          <p className="text-xs text-foreground/50">
+            Drag & Drop / Click to Browse or{' '}
+            {/* A browser picker can pick files or a folder, never both: clicking the zone picks
+                files (zips included), this button opens the folder picker instead */}
+            <button
+              type="button"
+              className="underline hover:text-primary cursor-pointer"
+              onClick={(e) => {
+                e.stopPropagation(); // don't also trigger the zone's click (the file picker)
+                folderInputRef.current?.click();
+              }}
+            >
+              choose a folder
+            </button>
+          </p>
         </>
       )}
+      {/* Hidden file input, opened by clicking the zone */}
       <input
         ref={inputRef}
         type="file"
@@ -140,6 +175,24 @@ export const FileDropZone = ({
         accept={accepted_formats}
         className="hidden"
         onChange={handleInputChange}
+        onClick={(e) => e.stopPropagation()} // see the folder input below
+      />
+      {/* Hidden folder input, opened by the "choose a folder" button:
+          - type="file" + webkitdirectory="": the browser's picker selects a folder instead of
+            files, and gives all files inside it (subfolders too), each with webkitRelativePath set
+          - multiple: a folder gives many files (MDN's webkitdirectory examples set it too)
+          - no accept: a folder picker can't filter by file type
+          - onChange: the same handler as the file input (handleSources sorts out the rest)
+          - onClick: both inputs sit inside the zone, so the click that opens one bubbles up to the
+            zone, whose onClick then opens the file input instead (the browser shows one picker) */}
+      <input
+        ref={folderInputRef}
+        type="file"
+        multiple
+        webkitdirectory=""
+        className="hidden"
+        onChange={handleInputChange}
+        onClick={(e) => e.stopPropagation()}
       />
     </div>
   );
