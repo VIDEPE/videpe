@@ -1,4 +1,4 @@
-import { unzipToFiles } from '@/loaders/unzipToFiles';
+import { extractZip } from '@/loaders/unzipToFiles';
 import {
   selectEegIntakeFiles,
   selectImagingFiles,
@@ -283,7 +283,10 @@ export async function fetchShanoirExamination({ client, examinationId, signal })
     if (!downloads.has(dataset.id)) {
       downloads.set(
         dataset.id,
-        client.downloadDatasetZip(dataset.id, signal).then((zip) => unzipToFiles(zip))
+        client
+          .downloadDatasetZip(dataset.id, signal)
+          // only the Files: Shanoir datasets are routed by file name, not by path in the zip
+          .then(async (zip) => (await extractZip(zip)).map((item) => item.file))
       );
     }
     return downloads.get(dataset.id);
