@@ -1,0 +1,68 @@
+import toast from 'react-hot-toast';
+import { sortFilesByViewer, isEegRecordingFile } from '@/utils/launchFiles';
+
+/**
+ * One intake for every drop zone: whatever is dropped or picked (on either panel) is sorted by
+ * the viewer that opens it, so a folder or zip with EEG and imaging files ends up in both.
+ *
+ * @param {Object} options
+ * @param {boolean} options.isEegLoaded - a recording is shown; a new recording is then skipped.
+ * @param {(files: File[]) => Promise} options.handleEegFiles - useEegFileIntake's handler
+ *   (recording, electrode positions, inverse solutions, montages).
+ * @param {(files: File[]) => Promise} options.loadImagingFiles - loads imaging into the empty
+ *   Neuroimaging panel.
+ * @param {{ current: ((files: File[]) => Promise) | null }} options.appendImagingRef - set by
+ *   NiiViewer to its own handler, which adds layers to the ones already shown.
+ * @param {boolean} options.isImagingLoaded - NiiViewer is shown, so imaging is appended.
+ * @returns {{ handleFiles: (files: File[]) => Promise<void> }} the onFiles for every drop zone.
+ */
+export function useFileIntake({
+  isEegLoaded,
+  handleEegFiles,
+  loadImagingFiles,
+  appendImagingRef,
+  isImagingLoaded,
+}) {
+  const handleFiles = async (files) => {
+    // Split by viewer: EEG intake files, imaging files, and files neither viewer opens
+    const { eegFiles, imagingFiles, skippedFiles } = sortFilesByViewer(files);
+
+    // With a recording loaded, a new one is skipped (replacing it needs a reset first);
+    // electrodes, inverse solutions and montages still go through
+    const skippedRecordings = isEegLoaded
+      ? eegFiles.filter((file) => isEegRecordingFile(file.name))
+      : [];
+    const eegToLoad = eegFiles.filter((file) => !skippedRecordings.includes(file));
+
+    // handleEegFiles keeps the last of each companion type and waits for a recording's missing files
+    if (eegToLoad.length > 0) handleEegFiles(eegToLoad);
+
+    // Tell the user why the recording didn't load, and how to load it instead
+    if (skippedRecordings.length > 0) {
+      const warning = `EEG recording already loaded: reset the EEG panel to load another.\nSkipped:\n${skippedRecordings
+        .map((file) => `- ${file.name}`)
+        .join('\n')}`;
+
+      toast(warning, { icon: '⚠️' });
+    }
+
+    // Imaging is added to what's already shown (NiiViewer's own handler), or loaded fresh
+    if (imagingFiles.length > 0) {
+      isImagingLoaded ? appendImagingRef.current?.(imagingFiles) : loadImagingFiles(imagingFiles);
+    }
+
+    // Summary of where the files went, only when it adds something: for a mixed drop (e.g. a
+    // folder with EEG and imaging), or when nothing could be opened (else the drop does nothing)
+    const usedGroups = [eegToLoad, imagingFiles, skippedFiles].filter((g) => g.length > 0).length;
+    const nothingOpened = eegToLoad.length === 0 && imagingFiles.length === 0;
+    if (usedGroups > 1 || (nothingOpened && skippedFiles.length > 0)) {
+      const eegText = eegToLoad.length > 0 ? `- EEG: ${eegToLoad.length}` : '';
+      const imagingText = imagingFiles.length > 0 ? `- Neuroimaging: ${imagingFiles.length}` : '';
+      const skippedText = skippedFiles.length > 0 ? `- Skipped: ${skippedFiles.length}` : '';
+      // filter(Boolean) drops the empty parts, so they don't become blank lines
+      toast(['Files:', eegText, imagingText, skippedText].filter(Boolean).join('\n'));
+    }
+  };
+
+  return { handleFiles };
+}
