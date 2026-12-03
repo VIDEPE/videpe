@@ -51,11 +51,6 @@ import { useTimepointSnapshot } from '@/hooks/useTimepointSnapshot';
 import { useRowResize } from '@/hooks/useRowResize';
 import { DEFAULT_GLOBAL_FILTERS, countChannelsByType } from '@/utils/channelTypes';
 
-import {
-  ELEC_POS_EXTENSIONS,
-  INV_SOLUTIONS_EXTENSIONS,
-  MONTAGE_EXTENSIONS,
-} from '@/loaders/eegFormatRegistry';
 import { EegTopoViewer } from '@/components/EegTopoViewer';
 import { FileDropZone } from '@/components/FileDropZone';
 import { StatusLed } from '@/components/StatusLed';
@@ -202,8 +197,6 @@ export const EegViewer = ({
   esiSeegChannelNames = [], // which of the model's own channels are matched by name but themselves typed SEEG — explains an amber/disabled state a bare match count can't
   droppedMontage = null, // {fileName, rows, channelTypes} — owned by PatientView (useEegFileIntake), the last .mtg file dropped; applied once per new drop
   onElecPosFile,
-  onInverseSolutionFile,
-  onMontageFile, // (file: File) — hands a .mtg file dropped here to useEegFileIntake, which parses it into droppedMontage
   onElectrodeSnapshotChange,
   onChannelSnapshotChange,
   onChannelTypesChange, // channelSettings type per channelNames index, independent of any plot click — lets the Inverse Solution LED/ESI toggle react to a montage-editor type edit without waiting for a topo click
@@ -213,6 +206,7 @@ export const EegViewer = ({
   esiEnabled, // boolean — owned by PatientView => whether the Electrical Source Imaging layer is shown
   onEsiEnabledChange, // handle for esiEnabled changes
   onChannelPositionClick, // handle for clicking the channel label to move the NiiVue cursor to that electrode's location
+  onFiles, // the shared intake (useFileIntake): routes this zone's drops to the EEG or imaging panel
 }) => {
   // ─── Theme + recording ──────────────────────────────────────────────────────
   const { isDarkMode } = useTheme();
@@ -1617,49 +1611,13 @@ export const EegViewer = ({
           </div>
         </div>
 
-        {/* Persistent electrode-position dropzone — always available once EEG is loaded,
-            not just buried in the topography popup. Overwrites whatever positions are
-            currently active (fsaverage_1005, or a file loaded via any of the other entry
-            points) — onElecPosFile has no "only if empty" guard. A montage file dropped
-            here likewise replaces the current montage (see droppedMontage). */}
+        {/* Persistent dropzone, always available once EEG is loaded (not just buried in the
+            topography popup). Drops go through the shared intake (useFileIntake), like every
+            other zone: electrode positions, inverse solutions and montages replace the current
+            ones, imaging goes to the Neuroimaging panel, and a new recording is skipped while
+            this one is loaded. accepted_formats only filters the file picker; drops take anything. */}
         <FileDropZone
-          onFiles={(files) => {
-            const all = Array.from(files);
-            const invFile = all.findLast((f) =>
-              INV_SOLUTIONS_EXTENSIONS.some((ext) => f.name.toLowerCase().endsWith(ext))
-            );
-            if (invFile) onInverseSolutionFile?.(invFile);
-            const elecFile = all.findLast((f) =>
-              ELEC_POS_EXTENSIONS.some((ext) => f.name.toLowerCase().endsWith(ext))
-            );
-            if (elecFile) onElecPosFile?.(elecFile);
-            const montageFile = all.findLast((f) =>
-              MONTAGE_EXTENSIONS.some((ext) => f.name.toLowerCase().endsWith(ext))
-            );
-            if (montageFile) onMontageFile?.(montageFile);
-
-            // Anything that isn't an electrode-position, inverse-solution or montage file
-            // (e.g. an imaging volume meant for the Neuroimaging panel) would otherwise be
-            // silently swallowed here — surface it instead of leaving the user to wonder why
-            // nothing happened.
-            const recognizedExtensions = [
-              ...ELEC_POS_EXTENSIONS,
-              ...INV_SOLUTIONS_EXTENSIONS,
-              ...MONTAGE_EXTENSIONS,
-            ];
-            const unsupported = all.filter(
-              (f) => !recognizedExtensions.some((ext) => f.name.toLowerCase().endsWith(ext))
-            );
-            if (unsupported.length > 0) {
-              toast.error(
-                `Unsupported file${unsupported.length > 1 ? 's' : ''}: ${unsupported
-                  .map((f) => f.name)
-                  .join(
-                    ', '
-                  )}\nExpected electrode positions (.elc, .tsv), an inverse solution (.mat) or a montage (.mtg).`
-              );
-            }
-          }}
+          onFiles={onFiles}
           accepted_formats=".elc,.tsv,.mat,.mtg"
           label="Browse or drop electrode positions / inverse solution / montage"
           compact

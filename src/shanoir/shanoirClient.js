@@ -154,7 +154,7 @@ export function createShanoirClient({ apiBase, getAccessToken, fetchImpl = fetch
     },
 
     // Downloads one dataset's files as a ZIP Blob (Shanoir offers no per-file download);
-    // unzip with unzipToFiles.
+    // unzip with extractZip.
     async downloadDatasetZip(datasetId, signal) {
       const response = await get(
         `datasets/download/${datasetId}?format=${IMAGING_DOWNLOAD_FORMAT}`,

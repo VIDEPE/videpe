@@ -4,7 +4,7 @@ import {
   selectImagingFiles,
   hasEegRecording,
   listFileExtensions,
-  sortFilesByViewer,
+  sortFileNamesByViewer,
 } from '@/utils/launchFiles';
 
 const file = (name) => new File(['x'], name);
@@ -112,7 +112,7 @@ describe('selectImagingFiles', () => {
 
 // For a mixed set of files, e.g. what a host app sends: each file goes to the viewer that can
 // open it, and the rest is reported back so the user can be told what wasn't shown
-describe('sortFilesByViewer', () => {
+describe('sortFileNamesByViewer', () => {
   it('sends EEG files to the EEG viewer and imaging files to the neuroimaging viewer', () => {
     const files = [
       file('rec.vhdr'),
@@ -123,7 +123,7 @@ describe('sortFilesByViewer', () => {
       file('inv.mat'),
       file('montage.mtg'),
     ];
-    const { eegFiles, imagingFiles, skippedFiles } = sortFilesByViewer(files);
+    const { eegFiles, imagingFiles, skippedFiles } = sortFileNamesByViewer(files);
     expect(names(eegFiles)).toEqual([
       'rec.vhdr',
       'rec.eeg',
@@ -142,7 +142,7 @@ describe('sortFilesByViewer', () => {
       file('report.pdf'),
       file('sub-01_channels.tsv'), // a .tsv that isn't electrode positions
     ];
-    const { eegFiles, imagingFiles, skippedFiles } = sortFilesByViewer(files);
+    const { eegFiles, imagingFiles, skippedFiles } = sortFileNamesByViewer(files);
     expect(names(eegFiles)).toEqual(['rec.edf']);
     expect(imagingFiles).toEqual([]);
     expect(names(skippedFiles)).toEqual(['rec.set', 'report.pdf', 'sub-01_channels.tsv']);
@@ -150,11 +150,11 @@ describe('sortFilesByViewer', () => {
 
   it('keeps every file in exactly one group', () => {
     const files = [file('rec.vhdr'), file('T1.nii'), file('notes.txt'), file('rec.vmrk')];
-    const { eegFiles, imagingFiles, skippedFiles } = sortFilesByViewer(files);
+    const { eegFiles, imagingFiles, skippedFiles } = sortFileNamesByViewer(files);
     expect(eegFiles.length + imagingFiles.length + skippedFiles.length).toBe(files.length);
   });
 
   it('handles an empty list', () => {
-    expect(sortFilesByViewer([])).toEqual({ eegFiles: [], imagingFiles: [], skippedFiles: [] });
+    expect(sortFileNamesByViewer([])).toEqual({ eegFiles: [], imagingFiles: [], skippedFiles: [] });
   });
 });

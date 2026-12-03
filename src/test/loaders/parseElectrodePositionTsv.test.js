@@ -1,5 +1,43 @@
 import { describe, it, expect } from 'vitest';
-import { parseElectrodePositionTsv } from '@/loaders/parseElectrodePositionTsv';
+import {
+  parseElectrodePositionTsv,
+  isElectrodePositionHeader,
+} from '@/loaders/parseElectrodePositionTsv';
+
+// The rule that tells an electrode-position .tsv from other .tsv files (e.g. BIDS sidecars) by
+// its header, whatever the file is called
+describe('isElectrodePositionHeader', () => {
+  it('accepts a header with name, x, y and z (BIDS _electrodes.tsv, own convention)', () => {
+    expect(isElectrodePositionHeader('name\tx\ty\tz\tsize')).toBe(true);
+  });
+
+  it('accepts "label" instead of "name" (MNE tsv exports)', () => {
+    expect(isElectrodePositionHeader('label\tx\ty\tz')).toBe(true);
+  });
+
+  it('accepts the columns in any order, with extra columns', () => {
+    expect(isElectrodePositionHeader('x\ty\tz\tspike_count\tname')).toBe(true);
+  });
+
+  it('accepts a header line with a Windows line ending or surrounding spaces', () => {
+    expect(isElectrodePositionHeader('name\tx\ty\tz\r')).toBe(true);
+    expect(isElectrodePositionHeader('  name\tx\ty\tz  ')).toBe(true);
+  });
+
+  it('rejects BIDS sidecars without coordinates (_channels.tsv, _events.tsv)', () => {
+    expect(isElectrodePositionHeader('name\ttype\tunits\tlow_cutoff')).toBe(false);
+    expect(isElectrodePositionHeader('onset\tduration\ttrial_type')).toBe(false);
+  });
+
+  it('rejects a header missing the name column or one coordinate', () => {
+    expect(isElectrodePositionHeader('x\ty\tz')).toBe(false);
+    expect(isElectrodePositionHeader('name\tx\ty')).toBe(false);
+  });
+
+  it('rejects an empty header', () => {
+    expect(isElectrodePositionHeader('')).toBe(false);
+  });
+});
 
 describe('parseElectrodePositionTsv', () => {
   it('parses electrodes from a "name"-headered file already in mm', () => {

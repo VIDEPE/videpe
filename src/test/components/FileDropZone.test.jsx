@@ -1,8 +1,58 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { zipSync, strToU8 } from 'fflate';
+import toast from 'react-hot-toast';
 import { FileDropZone } from '@/components/FileDropZone';
 
+vi.mock('react-hot-toast', () => {
+  const toast = vi.fn();
+  toast.error = vi.fn();
+  return { default: toast };
+});
+
 const makeFile = (name) => new File([''], name);
+
+// A zip File from { 'path/in/zip': 'text content' }
+const makeZipFile = (name, entries) =>
+  new File(
+    [zipSync(Object.fromEntries(Object.entries(entries).map(([k, v]) => [k, strToU8(v)])))],
+    name
+  );
+
+// Stand-ins for the browser's FileSystemEntry objects (see expandDroppedFiles.test.js)
+const fileEntry = (path) => ({
+  isFile: true,
+  isDirectory: false,
+  name: path.split('/').pop(),
+  fullPath: `/${path}`,
+  file: (resolve) => resolve(makeFile(path.split('/').pop())),
+});
+const dirEntry = (path, children) => ({
+  isFile: false,
+  isDirectory: true,
+  name: path.split('/').pop(),
+  fullPath: `/${path}`,
+  createReader: () => {
+    let done = false;
+    return {
+      readEntries: (resolve) => {
+        resolve(done ? [] : children);
+        done = true;
+      },
+    };
+  },
+});
+// A drop's dataTransfer holding these entries, the way a browser with webkitGetAsEntry gives them
+const dropOf = (...entries) => ({
+  items: entries.map((entry) => ({ kind: 'file', webkitGetAsEntry: () => entry })),
+  files: [],
+});
+
+// Expanding a drop is async: lets pending work settle, to check onFiles was NOT called
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+// The names of the files onFiles received in its (only) call
+const receivedNames = () => Array.from(onFiles.mock.calls[0][0], (f) => f.name).sort();
 
 const onFiles = vi.fn();
 
@@ -18,7 +68,10 @@ const defaultProps = {
 // renderZone({ label: "Drop test files" });        // overrides just `label`, keeps rest
 const renderZone = (props = {}) => render(<FileDropZone {...defaultProps} {...props} />);
 
-beforeEach(() => onFiles.mockReset());
+beforeEach(() => {
+  onFiles.mockReset();
+  vi.mocked(toast.error).mockReset();
+});
 
 describe('FileDropZone — rendering', () => {
   it('renders the label and description', () => {
@@ -74,16 +127,18 @@ describe('FileDropZone — drop interactions', () => {
   // Helper to get the outermost div of the drop zone (the element with drag handlers)
   const getZone = () => screen.getByText('Drop EEG files').closest('div[class]');
 
-  it('calls onFiles when files are dropped', () => {
+  it('calls onFiles when files are dropped', async () => {
     renderZone();
     const file = makeFile('sub01.vhdr');
     fireEvent.drop(getZone(), { dataTransfer: { files: [file] } });
-    expect(onFiles).toHaveBeenCalledOnce();
+    await waitFor(() => expect(onFiles).toHaveBeenCalledOnce());
+    expect(Array.from(onFiles.mock.calls[0][0])).toEqual([file]);
   });
 
-  it('does not call onFiles when a drop has no files', () => {
+  it('does not call onFiles when a drop has no files', async () => {
     renderZone();
     fireEvent.drop(getZone(), { dataTransfer: { files: [] } });
+    await settle();
     expect(onFiles).not.toHaveBeenCalled();
   });
 
@@ -111,29 +166,50 @@ describe('FileDropZone — compact mode', () => {
     expect(screen.queryByText(/drag & drop/i)).not.toBeInTheDocument();
   });
 
-  it('still calls onFiles when files are dropped', () => {
+  it('still calls onFiles when files are dropped', async () => {
     renderZone({ compact: true, label: 'Drop additional files' });
     const file = makeFile('sub01.vhdr');
     const zone = screen.getByText('Drop additional files').closest('div[class]');
     fireEvent.drop(zone, { dataTransfer: { files: [file] } });
-    expect(onFiles).toHaveBeenCalledOnce();
+    await waitFor(() => expect(onFiles).toHaveBeenCalledOnce());
+  });
+
+  it('expands a dropped folder in compact mode too', async () => {
+    renderZone({ compact: true, label: 'Drop additional files' });
+    const zone = screen.getByText('Drop additional files').closest('div[class]');
+    fireEvent.drop(zone, {
+      dataTransfer: dropOf(dirEntry('sub-01', [fileEntry('sub-01/sub-01_electrodes.tsv')])),
+    });
+    await waitFor(() => expect(onFiles).toHaveBeenCalledOnce());
+    expect(receivedNames()).toEqual(['sub-01_electrodes.tsv']);
   });
 });
 
 describe('FileDropZone — file input', () => {
-  it('calls onFiles when files are selected via the file input', () => {
+  // The file input, not the folder input (which also has type="file")
+  const getFileInput = (container) =>
+    container.querySelector('input[type="file"]:not([webkitdirectory])');
+
+  it('calls onFiles when files are selected via the file input', async () => {
     const { container } = renderZone();
-    const input = container.querySelector('input[type="file"]');
     const file = makeFile('sub01.vhdr');
-    fireEvent.change(input, { target: { files: [file] } });
-    expect(onFiles).toHaveBeenCalledOnce();
+    fireEvent.change(getFileInput(container), { target: { files: [file] } });
+    await waitFor(() => expect(onFiles).toHaveBeenCalledOnce());
   });
 
-  it('does not call onFiles when the file input change has no files', () => {
+  it('does not call onFiles when the file input change has no files', async () => {
     const { container } = renderZone();
-    const input = container.querySelector('input[type="file"]');
-    fireEvent.change(input, { target: { files: [] } });
+    fireEvent.change(getFileInput(container), { target: { files: [] } });
+    await settle();
     expect(onFiles).not.toHaveBeenCalled();
+  });
+
+  it('expands a zip picked with the file input', async () => {
+    const { container } = renderZone();
+    const zip = makeZipFile('package.zip', { 'eeg/rec.vhdr': 'header', 'eeg/rec.eeg': 'data' });
+    fireEvent.change(getFileInput(container), { target: { files: [zip] } });
+    await waitFor(() => expect(onFiles).toHaveBeenCalledOnce());
+    expect(receivedNames()).toEqual(['rec.eeg', 'rec.vhdr']);
   });
 
   it('clicking the zone triggers the hidden file input', () => {
@@ -141,6 +217,102 @@ describe('FileDropZone — file input', () => {
     renderZone();
     fireEvent.click(screen.getByText('Drop EEG files').closest('div[class]'));
     expect(clickSpy).toHaveBeenCalledOnce();
+    // the file input, not the folder input
+    expect(clickSpy.mock.contexts[0].hasAttribute('webkitdirectory')).toBe(false);
     clickSpy.mockRestore();
+  });
+});
+
+describe('FileDropZone — folders and zips', () => {
+  const getZone = () => screen.getByText('Drop EEG files').closest('div[class]');
+
+  it('reads the entries of a drop synchronously, before the browser clears them', () => {
+    renderZone();
+    const getAsEntry = vi.fn(() => fileEntry('rec.vhdr'));
+    fireEvent.drop(getZone(), {
+      dataTransfer: { items: [{ kind: 'file', webkitGetAsEntry: getAsEntry }], files: [] },
+    });
+    // checked right after the event, without awaiting anything
+    expect(getAsEntry).toHaveBeenCalled();
+  });
+
+  it('passes the files of a dropped folder, including subfolders, to onFiles in one call', async () => {
+    renderZone();
+    const folder = dirEntry('sub-01', [
+      dirEntry('sub-01/eeg', [fileEntry('sub-01/eeg/rec.vhdr'), fileEntry('sub-01/eeg/rec.eeg')]),
+      dirEntry('sub-01/anat', [fileEntry('sub-01/anat/T1w.nii.gz')]),
+    ]);
+    fireEvent.drop(getZone(), { dataTransfer: dropOf(folder) });
+    await waitFor(() => expect(onFiles).toHaveBeenCalledOnce());
+    expect(receivedNames()).toEqual(['T1w.nii.gz', 'rec.eeg', 'rec.vhdr']);
+  });
+
+  it('passes folders and loose files dropped together in one call', async () => {
+    renderZone();
+    const folder = dirEntry('eeg', [fileEntry('eeg/rec.edf')]);
+    fireEvent.drop(getZone(), { dataTransfer: dropOf(folder, fileEntry('montage.mtg')) });
+    await waitFor(() => expect(onFiles).toHaveBeenCalledOnce());
+    expect(receivedNames()).toEqual(['montage.mtg', 'rec.edf']);
+  });
+
+  it('does not call onFiles for a folder with nothing but junk', async () => {
+    renderZone();
+    fireEvent.drop(getZone(), {
+      dataTransfer: dropOf(dirEntry('empty', [fileEntry('empty/.DS_Store')])),
+    });
+    await settle();
+    expect(onFiles).not.toHaveBeenCalled();
+  });
+
+  it('passes the contents of a dropped zip instead of the zip itself', async () => {
+    renderZone();
+    const zip = makeZipFile('package.zip', { 'eeg/rec.vhdr': 'header', 'eeg/rec.eeg': 'data' });
+    fireEvent.drop(getZone(), { dataTransfer: { files: [zip] } });
+    await waitFor(() => expect(onFiles).toHaveBeenCalledOnce());
+    expect(receivedNames()).toEqual(['rec.eeg', 'rec.vhdr']);
+  });
+
+  it('shows an error naming a corrupt zip, and still passes the other files', async () => {
+    renderZone();
+    const broken = new File(['not a zip'], 'broken.zip');
+    const file = makeFile('rec.edf');
+    fireEvent.drop(getZone(), { dataTransfer: { files: [broken, file] } });
+    await waitFor(() => expect(onFiles).toHaveBeenCalledOnce());
+    expect(receivedNames()).toEqual(['rec.edf']);
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('broken.zip'));
+  });
+
+  it('shows the error and does not call onFiles when the only zip is corrupt', async () => {
+    renderZone();
+    fireEvent.drop(getZone(), { dataTransfer: { files: [new File(['x'], 'broken.zip')] } });
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    expect(onFiles).not.toHaveBeenCalled();
+  });
+});
+
+describe('FileDropZone — choose a folder', () => {
+  it('has a "choose a folder" button that opens the folder input, not the file input', () => {
+    // Not mocked: the real click() sends a click event, which bubbles up from the input to the
+    // zone. That's what made the zone open the file input as well.
+    const clickSpy = vi.spyOn(HTMLInputElement.prototype, 'click');
+    renderZone();
+    fireEvent.click(screen.getByRole('button', { name: /choose a folder/i }));
+    // once: the zone's own click (which opens the file input) must not fire as well
+    expect(clickSpy).toHaveBeenCalledOnce();
+    expect(clickSpy.mock.contexts[0].hasAttribute('webkitdirectory')).toBe(true);
+    clickSpy.mockRestore();
+  });
+
+  it('calls onFiles with the files of the chosen folder', async () => {
+    const { container } = renderZone();
+    const folderInput = container.querySelector('input[webkitdirectory]');
+    const vhdr = makeFile('rec.vhdr');
+    const eeg = makeFile('rec.eeg');
+    // The folder input sets webkitRelativePath; jsdom doesn't, so it's set by hand
+    Object.defineProperty(vhdr, 'webkitRelativePath', { value: 'sub-01/eeg/rec.vhdr' });
+    Object.defineProperty(eeg, 'webkitRelativePath', { value: 'sub-01/eeg/rec.eeg' });
+    fireEvent.change(folderInput, { target: { files: [vhdr, eeg] } });
+    await waitFor(() => expect(onFiles).toHaveBeenCalledOnce());
+    expect(receivedNames()).toEqual(['rec.eeg', 'rec.vhdr']);
   });
 });
