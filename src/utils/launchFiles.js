@@ -107,7 +107,7 @@ export function selectImagingFiles(files) {
  *   - `skippedFiles`: files neither viewer opens (e.g. an EEGLAB .set, a BIDS sidecar, the
  *     BrainVision .vmrk marker file).
  */
-export function sortFilesByViewer(files) {
+export function sortFileNamesByViewer(files) {
   return {
     eegFiles: files.filter((f) => isEegIntakeFile(f.name)),
     imagingFiles: files.filter((f) => isImagingFile(f.name)),

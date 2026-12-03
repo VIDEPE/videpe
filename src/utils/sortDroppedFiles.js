@@ -9,7 +9,7 @@ import { isEegIntakeFile } from '@/utils/launchFiles';
 //     error toast per sidecar.
 //   - Imaging: everything else. NiiVue reads far more than the formats VIDEPE lists, and a file
 //     it can't read gets its own error toast, without breaking the other files.
-// Unlike sortFilesByViewer (for launches, which only have names), this one can read the files:
+// Unlike sortFileNamesByViewer (for launches, which only have names), this one can read the files:
 // only .tsv and .json files are opened, as their names don't tell what they hold.
 
 // Extensions of files that are never images (lowercase)

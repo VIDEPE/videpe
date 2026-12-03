@@ -23,13 +23,13 @@ The layer state is the source of truth: NiiVue only draws what the cards say. Fo
 
 ### Where layers come from
 
-| Entry point                       | Route                                                                                           | Reducer action         |
-| --------------------------------- | ----------------------------------------------------------------------------------------------- | ---------------------- |
-| Initial "Drop imaging files" zone | `loadImagingFiles` in `PatientView.jsx` → `filesToLayers` → `layers` prop → `useLayerLoader`    | `LOAD_FILE_LAYERS`     |
-| Demo data                         | `useDemoData` → `layers` prop → `useLayerLoader`                                                | `LOAD_FILE_LAYERS`     |
-| Shanoir or host-app launch        | `selectImagingFiles` / `sortFilesByViewer` → `filesToLayers` → `layers` prop → `useLayerLoader` | `LOAD_FILE_LAYERS`     |
-| Compact dropzone under the cards  | `appendImagingFiles` in `NiiViewer.jsx` → `filesToLayers` → loaded directly                     | `APPEND_FILE_LAYERS`   |
-| EEG side (electrodes, ESI)        | `electrodeLayer` / `esiLayer` props → `useElectrodeConnectome` / `useEsiLayer`                  | `SYNC_GENERATED_LAYER` |
+| Entry point                       | Route                                                                                               | Reducer action         |
+| --------------------------------- | --------------------------------------------------------------------------------------------------- | ---------------------- |
+| Initial "Drop imaging files" zone | `loadImagingFiles` in `PatientView.jsx` → `filesToLayers` → `layers` prop → `useLayerLoader`        | `LOAD_FILE_LAYERS`     |
+| Demo data                         | `useDemoData` → `layers` prop → `useLayerLoader`                                                    | `LOAD_FILE_LAYERS`     |
+| Shanoir or host-app launch        | `selectImagingFiles` / `sortFileNamesByViewer` → `filesToLayers` → `layers` prop → `useLayerLoader` | `LOAD_FILE_LAYERS`     |
+| Compact dropzone under the cards  | `appendImagingFiles` in `NiiViewer.jsx` → `filesToLayers` → loaded directly                         | `APPEND_FILE_LAYERS`   |
+| EEG side (electrodes, ESI)        | `electrodeLayer` / `esiLayer` props → `useElectrodeConnectome` / `useEsiLayer`                      | `SYNC_GENERATED_LAYER` |
 
 `LOAD_FILE_LAYERS` replaces all file layers but keeps the generated ones; `APPEND_FILE_LAYERS` adds to what's already there.
 
