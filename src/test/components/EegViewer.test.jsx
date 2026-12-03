@@ -1982,17 +1982,13 @@ describe('EegViewer — persistent electrode position dropzone', () => {
     ).toBeInTheDocument();
   });
 
-  it('calls onMontageFile with a dropped .mtg file, without rejecting it as unsupported', async () => {
-    const { default: toast } = await import('react-hot-toast');
-    toast.error.mockClear();
-    const onMontageFile = vi.fn();
+  // The zone only hands its files on: the shared intake (useFileIntake, tested on its own) sorts
+  // them into electrode positions, inverse solutions, montages, imaging and so on
+  it('hands a dropped file to onFiles', async () => {
+    const onFiles = vi.fn();
     const provider = makeProvider();
     render(
-      <EegViewer
-        provider={provider}
-        channelNames={provider.channelNames}
-        onMontageFile={onMontageFile}
-      />
+      <EegViewer provider={provider} channelNames={provider.channelNames} onFiles={onFiles} />
     );
     await act(async () => {
       await Promise.resolve();
@@ -2005,19 +2001,14 @@ describe('EegViewer — persistent electrode position dropzone', () => {
       .closest('div[class]');
     fireEvent.drop(zone, { dataTransfer: { files: [mtgFile] } });
 
-    expect(onMontageFile).toHaveBeenCalledWith(mtgFile);
-    expect(toast.error).not.toHaveBeenCalled();
+    await waitFor(() => expect(onFiles).toHaveBeenCalledWith([mtgFile]));
   });
 
-  it('calls onElecPosFile with the dropped .elc file', async () => {
-    const onElecPosFile = vi.fn();
+  it('hands a picked file to onFiles', async () => {
+    const onFiles = vi.fn();
     const provider = makeProvider();
     render(
-      <EegViewer
-        provider={provider}
-        channelNames={provider.channelNames}
-        onElecPosFile={onElecPosFile}
-      />
+      <EegViewer provider={provider} channelNames={provider.channelNames} onFiles={onFiles} />
     );
     await act(async () => {
       await Promise.resolve();
@@ -2028,29 +2019,7 @@ describe('EegViewer — persistent electrode position dropzone', () => {
     const input = document.querySelector('input[type="file"]');
     await userEvent.upload(input, file);
 
-    expect(onElecPosFile).toHaveBeenCalledWith(file);
-  });
-
-  it('calls onInverseSolutionFile with a dropped .mat file', async () => {
-    const onInverseSolutionFile = vi.fn();
-    const provider = makeProvider();
-    render(
-      <EegViewer
-        provider={provider}
-        channelNames={provider.channelNames}
-        onInverseSolutionFile={onInverseSolutionFile}
-      />
-    );
-    await act(async () => {
-      await Promise.resolve();
-      await Promise.resolve();
-    });
-
-    const file = new File(['binary'], 'sub-19_inversefilters.mat');
-    const input = document.querySelector('input[type="file"]');
-    await userEvent.upload(input, file);
-
-    expect(onInverseSolutionFile).toHaveBeenCalledWith(file);
+    await waitFor(() => expect(onFiles).toHaveBeenCalledWith([file]));
   });
 
   // StatusLed's own props→color/title mapping is unit-tested directly in
@@ -2346,63 +2315,32 @@ describe('EegViewer — persistent electrode position dropzone', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('routes .elc and .mat to their respective handlers when dropped together', async () => {
-    const onElecPosFile = vi.fn();
-    const onInverseSolutionFile = vi.fn();
-    const provider = makeProvider();
-    render(
-      <EegViewer
-        provider={provider}
-        channelNames={provider.channelNames}
-        onElecPosFile={onElecPosFile}
-        onInverseSolutionFile={onInverseSolutionFile}
-      />
-    );
-    await act(async () => {
-      await Promise.resolve();
-      await Promise.resolve();
-    });
-
-    const elcFile = new File(['# ASA electrode file'], 'positions.elc');
-    const matFile = new File(['binary'], 'sub-19_inversefilters.mat');
-    const input = document.querySelector('input[type="file"]');
-    await userEvent.upload(input, [elcFile, matFile]);
-
-    expect(onElecPosFile).toHaveBeenCalledWith(elcFile);
-    expect(onInverseSolutionFile).toHaveBeenCalledWith(matFile);
-  });
-
-  it('rejects an imaging file with an error toast instead of silently dropping it', async () => {
+  it('hands all files of a mixed drop to onFiles in one call, imaging included, without an error', async () => {
     const { default: toast } = await import('react-hot-toast');
     toast.error.mockClear();
-    const onElecPosFile = vi.fn();
-    const onInverseSolutionFile = vi.fn();
+    const onFiles = vi.fn();
     const provider = makeProvider();
     render(
-      <EegViewer
-        provider={provider}
-        channelNames={provider.channelNames}
-        onElecPosFile={onElecPosFile}
-        onInverseSolutionFile={onInverseSolutionFile}
-      />
+      <EegViewer provider={provider} channelNames={provider.channelNames} onFiles={onFiles} />
     );
     await act(async () => {
       await Promise.resolve();
       await Promise.resolve();
     });
 
-    // fireEvent.drop (not userEvent.upload) — drag-and-drop bypasses the input's `accept`
-    // filter the way a real OS drag does, so this exercises the actual rejection logic
-    // rather than the browser's own file-picker filtering.
+    // fireEvent.drop (not userEvent.upload): a drop bypasses the input's `accept` filter, like
+    // a real OS drag, so the imaging file reaches the zone
+    const elcFile = new File(['# ASA electrode file'], 'positions.elc');
+    const matFile = new File(['binary'], 'sub-19_inversefilters.mat');
     const niiFile = new File(['binary'], 'sub-01_T1w.nii');
     const zone = screen
       .getByText('Browse or drop electrode positions / inverse solution / montage')
       .closest('div[class]');
-    fireEvent.drop(zone, { dataTransfer: { files: [niiFile] } });
+    fireEvent.drop(zone, { dataTransfer: { files: [elcFile, matFile, niiFile] } });
 
-    expect(onElecPosFile).not.toHaveBeenCalled();
-    expect(onInverseSolutionFile).not.toHaveBeenCalled();
-    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('sub-01_T1w.nii'));
+    await waitFor(() => expect(onFiles).toHaveBeenCalledWith([elcFile, matFile, niiFile]));
+    expect(onFiles).toHaveBeenCalledOnce();
+    expect(toast.error).not.toHaveBeenCalled();
   });
 });
 

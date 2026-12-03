@@ -1,4 +1,4 @@
-import { StrictMode } from 'react';
+import { StrictMode, useRef } from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, act, fireEvent, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -12,8 +12,23 @@ import {
   syncVolumesAndApplySettings,
   syncMeshesAndApplySettings,
 } from '@/utils/NiiViewer.utils';
-import { NiiViewer } from '@/components/NiiViewer';
+import { NiiViewer as NiiViewerComponent } from '@/components/NiiViewer';
 import { dicomLoader } from '@niivue/dicom-loader';
+
+// NiiViewer wired the way PatientView wires it: its drop zone hands files to onFiles (the shared
+// intake), which appends imaging through appendImagingFilesRef. Here every dropped file goes
+// straight back to that append handler, so these tests keep exercising NiiViewer's own loading.
+// The sorting itself is tested in useFileIntake.test.js and sortDroppedFiles.test.js.
+function NiiViewer(props) {
+  const appendImagingFilesRef = useRef(null);
+  return (
+    <NiiViewerComponent
+      {...props}
+      appendImagingFilesRef={appendImagingFilesRef}
+      onFiles={(files) => appendImagingFilesRef.current?.(files)}
+    />
+  );
+}
 // Mirrors the real @niivue/niivue MESH_EXTENSIONS list closely enough to exercise
 // isMeshExt's actual extension-based routing without pulling in the real package.
 const MOCK_MESH_EXTENSIONS = [

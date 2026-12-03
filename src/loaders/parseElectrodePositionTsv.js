@@ -15,6 +15,29 @@ function classifyFiducial(label) {
   return null;
 }
 
+// Where the columns an electrode-position .tsv needs are in its header (-1 when missing).
+// "label" is MNE-Python's tsv montage export header; "name" is this app's own
+// convention for user-supplied files (see parseElectrodePositionFile.test.js).
+const findPositionColumns = (header) => ({
+  nameIndex: header.findIndex((element) => element === 'name' || element === 'label'),
+  xIndex: header.findIndex((element) => element === 'x'),
+  yIndex: header.findIndex((element) => element === 'y'),
+  zIndex: header.findIndex((element) => element === 'z'),
+});
+
+/**
+ * Whether a .tsv header line belongs to an electrode-position file: it has a name (or label)
+ * column and x, y and z. Tells positions apart from other .tsv files by content, whatever the
+ * file is called (e.g. BIDS _channels.tsv and _events.tsv have no coordinates).
+ *
+ * @param {string} headerLine - the first line of the file.
+ * @returns {boolean}
+ */
+export function isElectrodePositionHeader(headerLine) {
+  const columns = findPositionColumns(headerLine.trim().split('\t'));
+  return Object.values(columns).every((index) => index !== -1);
+}
+
 // Parse a .tsv file text into electrode positions and fiducials.
 //
 // Returns:
@@ -33,12 +56,7 @@ export function parseElectrodePositionTsv(text) {
   const header = lines[0].split('\t');
   const elecLines = lines.slice(1).filter((l) => l.length > 0);
 
-  // "label" is MNE-Python's tsv montage export header; "name" is this app's own
-  // convention for user-supplied files (see parseElectrodePositionFile.test.js).
-  const nameIndex = header.findIndex((element) => element === 'name' || element === 'label');
-  const xIndex = header.findIndex((element) => element === 'x');
-  const yIndex = header.findIndex((element) => element === 'y');
-  const zIndex = header.findIndex((element) => element === 'z');
+  const { nameIndex, xIndex, yIndex, zIndex } = findPositionColumns(header);
 
   // Any other named column (e.g. "spike_count") is a per-electrode metric that can drive the
   // 3D connectome's node display — see ImagingControls' Electrode Display dropdown. Blank

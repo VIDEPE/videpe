@@ -6,9 +6,9 @@ import {
 import { LAUNCH_IMAGING_EXTENSIONS } from '@/utils/imagingFormats';
 
 // Decides which viewer gets each file when VIDEPE is launched by another app (Shanoir, or a
-// host app such as a local Python app), which hands over its files in one batch. In the
-// normal flow this isn't needed: each panel has its own drop zone and intake, and the user
-// picks the panel by dropping a file there.
+// host app such as a local Python app), which hands over its files in one batch, before they're
+// downloaded (so by name only). Drops use their own sorting (sortDroppedFiles), which can read
+// the files and is looser for imaging, but reuses the EEG rules from here.
 //
 // Shared by src/shanoir/ and src/hostApp/, which never import from each other.
 
@@ -27,7 +27,7 @@ export const isMontageFile = (name) =>
   MONTAGE_EXTENSIONS.some((ext) => name.toLowerCase().endsWith(ext));
 export const isEegRecordingFile = (name) =>
   EEG_FORMAT_EXTENSIONS.some((ext) => name.toLowerCase().endsWith(ext));
-const isEegIntakeFile = (name) =>
+export const isEegIntakeFile = (name) =>
   isEegRecordingFile(name) ||
   isElectrodePositionFile(name) ||
   isInverseSolutionFile(name) ||

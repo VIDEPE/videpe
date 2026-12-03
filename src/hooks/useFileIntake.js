@@ -1,5 +1,6 @@
 import toast from 'react-hot-toast';
-import { sortFilesByViewer, isEegRecordingFile } from '@/utils/launchFiles';
+import { isEegRecordingFile } from '@/utils/launchFiles';
+import { sortDroppedFiles } from '@/utils/sortDroppedFiles';
 
 /**
  * One intake for every drop zone: whatever is dropped or picked (on either panel) is sorted by
@@ -14,7 +15,8 @@ import { sortFilesByViewer, isEegRecordingFile } from '@/utils/launchFiles';
  * @param {{ current: ((files: File[]) => Promise) | null }} options.appendImagingFilesRef - set by
  *   NiiViewer to its own handler, which adds layers to the ones already shown.
  * @param {boolean} options.isImagingLoaded - NiiViewer is shown, so imaging is appended.
- * @returns {{ handleFiles: (files: File[]) => Promise<void> }} the onFiles for every drop zone.
+ * @returns {{ handleFiles: (files: File[]) => Promise<void> }} the onFiles for every drop zone;
+ *   resolves once both viewers have finished loading.
  */
 export function useFileIntake({
   isEegLoaded,
@@ -24,8 +26,8 @@ export function useFileIntake({
   isImagingLoaded,
 }) {
   const handleFiles = async (files) => {
-    // Split by viewer: EEG intake files, imaging files, and files neither viewer opens
-    const { eegFiles, imagingFiles, skippedFiles } = sortFilesByViewer(files);
+    // Split by viewer: EEG intake files, imaging files, and known non-images (see sortDroppedFiles)
+    const { eegFiles, imagingFiles, skippedFiles } = await sortDroppedFiles(files);
 
     // With a recording loaded, a new one is skipped (replacing it needs a reset first);
     // electrodes, inverse solutions and montages still go through
@@ -34,8 +36,11 @@ export function useFileIntake({
       : [];
     const eegToLoad = eegFiles.filter((file) => !skippedRecordings.includes(file));
 
+    // Both viewers load at the same time; their promises are awaited at the end
+    const loads = [];
+
     // handleEegFiles keeps the last of each companion type and waits for a recording's missing files
-    if (eegToLoad.length > 0) handleEegFiles(eegToLoad);
+    if (eegToLoad.length > 0) loads.push(handleEegFiles(eegToLoad));
 
     // Tell the user why the recording didn't load, and how to load it instead
     if (skippedRecordings.length > 0) {
@@ -48,9 +53,11 @@ export function useFileIntake({
 
     // Imaging is added to what's already shown (NiiViewer's own handler), or loaded fresh
     if (imagingFiles.length > 0) {
-      isImagingLoaded
-        ? appendImagingFilesRef.current?.(imagingFiles)
-        : loadImagingFiles(imagingFiles);
+      loads.push(
+        isImagingLoaded
+          ? appendImagingFilesRef.current?.(imagingFiles)
+          : loadImagingFiles(imagingFiles)
+      );
     }
 
     // Summary of where the files went, only when it adds something: for a mixed drop (e.g. a
@@ -64,6 +71,9 @@ export function useFileIntake({
       // filter(Boolean) drops the empty parts, so they don't become blank lines
       toast(['Files:', eegText, imagingText, skippedText].filter(Boolean).join('\n'));
     }
+
+    // Resolve once both viewers are done (callers and tests check the result afterwards)
+    await Promise.all(loads);
   };
 
   return { handleFiles };
