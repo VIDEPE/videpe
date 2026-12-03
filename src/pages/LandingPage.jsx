@@ -100,7 +100,7 @@ const FEATURES = [
     icon: FolderOpen,
     label: 'Drag & Drop',
     description:
-      'Just drop your files onto the viewer — VIDEPE figures out the format automatically.',
+      'Just drop your files, folders or zips onto the viewer — VIDEPE figures out the format automatically.',
     anchor: '#feature-drag-drop',
   },
   {

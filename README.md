@@ -81,7 +81,7 @@ Hit **EEG Demo** to instantly load a synthetic scalp EEG recording with its elec
 
 ### Additional features:
 
-- **Drag & drop file loading** — drop files directly onto either viewer panel. VIDEPE detects the format automatically and guides you when multiple files are required.
+- **Drag & drop file loading** — drop files, folders or zips onto either viewer panel. VIDEPE detects the format automatically, sends each file to the panel that shows it (EEG or neuroimaging), and guides you when multiple files are required.
 - **Side-by-side split view** — EEG and neuroimaging panels with a draggable divider. Each panel can be independently maximised, restored, or reset, and the two panels can be swapped without reloading any data. Double-click or double-tap a resize bar (the divider, or the EEG plot and imaging canvas row handles) to reset it.
 - **Cross-platform** — runs entirely in the browser, no installation or plugins required. Works on modern desktop and mobile browsers. Dark/light mode follows OS preference, with a manual toggle always available.
 - **Open source** — licensed under [AGPL-3.0](LICENSE). The source code is publicly available on [GitHub](https://github.com/VIDEPE/videpe). All derivative works must remain open source. Bug reports, feature requests, and pull requests are welcome.
