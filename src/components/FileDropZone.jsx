@@ -39,7 +39,7 @@ export const FileDropZone = ({
   };
 
   const handleDrop = (e) => {
-    // Prevent default browser behavior (e.g., opening the file in a new tab) and reset drag state. If files are dropped, call onFiles with the FileList.
+    // Prevent default browser behavior (e.g., opening the file in a new tab)
     e.preventDefault();
     // Reset drag state. (Even if no files are dropped, we want to reset the visual state of the drop zone.)
     setIsDraggingOver(false);
