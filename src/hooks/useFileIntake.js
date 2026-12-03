@@ -11,7 +11,7 @@ import { sortFilesByViewer, isEegRecordingFile } from '@/utils/launchFiles';
  *   (recording, electrode positions, inverse solutions, montages).
  * @param {(files: File[]) => Promise} options.loadImagingFiles - loads imaging into the empty
  *   Neuroimaging panel.
- * @param {{ current: ((files: File[]) => Promise) | null }} options.appendImagingRef - set by
+ * @param {{ current: ((files: File[]) => Promise) | null }} options.appendImagingFilesRef - set by
  *   NiiViewer to its own handler, which adds layers to the ones already shown.
  * @param {boolean} options.isImagingLoaded - NiiViewer is shown, so imaging is appended.
  * @returns {{ handleFiles: (files: File[]) => Promise<void> }} the onFiles for every drop zone.
@@ -20,7 +20,7 @@ export function useFileIntake({
   isEegLoaded,
   handleEegFiles,
   loadImagingFiles,
-  appendImagingRef,
+  appendImagingFilesRef,
   isImagingLoaded,
 }) {
   const handleFiles = async (files) => {
@@ -48,7 +48,9 @@ export function useFileIntake({
 
     // Imaging is added to what's already shown (NiiViewer's own handler), or loaded fresh
     if (imagingFiles.length > 0) {
-      isImagingLoaded ? appendImagingRef.current?.(imagingFiles) : loadImagingFiles(imagingFiles);
+      isImagingLoaded
+        ? appendImagingFilesRef.current?.(imagingFiles)
+        : loadImagingFiles(imagingFiles);
     }
 
     // Summary of where the files went, only when it adds something: for a mixed drop (e.g. a
