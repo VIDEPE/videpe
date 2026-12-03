@@ -151,7 +151,7 @@ export const FileDropZone = ({
             </p>
           )}
           <p className="text-xs text-foreground/50">
-            Drag & Drop / Click to Browse or{' '}
+            Drag & Drop files, folders or zips / Click to Browse or{' '}
             {/* A browser picker can pick files or a folder, never both: clicking the zone picks
                 files (zips included), this button opens the folder picker instead */}
             <button
