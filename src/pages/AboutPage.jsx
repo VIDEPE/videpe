@@ -535,7 +535,8 @@ export const AboutPage = () => {
                 >
                   <li>
                     <strong>EEG</strong> — BrainVision (<code>.vhdr</code> + <code>.eeg</code>),
-                    EDF/EDF+ (<code>.edf</code>), or Micromed TRC (<code>.trc</code>)
+                    EDF/EDF+ (<code>.edf</code>), Micromed TRC (<code>.trc</code>), or XDF (
+                    <code>.xdf</code>)
                   </li>
                   <li>
                     <strong>Volumes</strong> — NIfTI, MGH/MGZ, GIFTI, PLY, OBJ, DICOM
