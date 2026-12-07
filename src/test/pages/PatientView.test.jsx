@@ -563,7 +563,11 @@ describe('PatientView — EEG duplicate channel names', () => {
       await getEegOnFiles()([makeFile('sub01.vhdr'), makeFile('sub01.eeg')]);
     });
 
-    expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/duplicate channel name.*1/i));
+    // the error replaces the EEG loading toast (same id) — see useEegFileIntake
+    expect(toast.error).toHaveBeenCalledWith(
+      expect.stringMatching(/duplicate channel name.*1/i),
+      expect.objectContaining({ id: expect.any(String) })
+    );
     expect(screen.queryByTestId('eeg-viewer')).not.toBeInTheDocument();
   });
 

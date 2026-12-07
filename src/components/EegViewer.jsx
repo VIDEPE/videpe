@@ -37,6 +37,7 @@ import {
   buildRecordingMontageTemplates,
   formatTimelineTime,
   clampTooltipCenter,
+  EEG_LOADING_TOAST_ID,
 } from '@/utils/eegViewerUtils';
 import { hasActiveFilters, extractGlobalFilters } from '@/utils/eegFilters';
 import { useEegBuffer } from '@/loaders/eegBuffer';
@@ -57,7 +58,6 @@ import { StatusLed } from '@/components/StatusLed';
 import { EegGlobalFiltersEditor } from './EegGlobalFiltersEditor';
 import { EegMontageEditor } from './EegMontageEditor';
 
-const EEG_LOADING_TOAST_ID = 'eeg-buffer-loading'; // fixed id so the loading/success toasts update in place rather than stacking
 const Y_AXIS_WIDTH = 80; // px for the y-axis area (channel name + tick space) — must match x-axis strip left padding
 const PLOT_RIGHT_PAD = 20; // px right padding — must match in both channel plots and x-axis strip so ticks align
 const TIMELINE_TOOLTIP_GAP = 4; // px between the timeline tooltip's bottom and the scrubber's top edge
