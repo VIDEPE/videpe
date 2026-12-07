@@ -1,6 +1,7 @@
 import { loadEegBrainVision } from '@/loaders/loadEegBrainVision';
 import { loadEegEdf } from '@/loaders/loadEegEdf';
 import { loadEegTrc } from '@/loaders/loadEegTrc';
+import { loadEegXdf } from '@/loaders/loadEegXdf';
 
 // This module defines supported EEG formats and provides a function to detect and load them.
 
@@ -75,6 +76,7 @@ const EEG_FORMATS = [
   },
   singleFileFormat({ name: 'European Data Format (EDF)', extension: '.edf', load: loadEegEdf }),
   singleFileFormat({ name: 'Micromed EEG Trace (TRC)', extension: '.trc', load: loadEegTrc }),
+  singleFileFormat({ name: 'Extensible Data Format (XDF)', extension: '.xdf', load: loadEegXdf }),
   // Future EEG formats: add an entry here.
 ];
 

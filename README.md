@@ -31,7 +31,7 @@ This mode only exists on a Shanoir deployment, which serves VIDEPE from its own 
 
 High-performance multichannel viewer built on [uPlot](https://github.com/leeoniya/uplot), optimised for long recordings and high channel count.
 
-- Accepts BrainVision, EDF/EDF+ and Micromed TRC format EEG recordings
+- Accepts BrainVision, EDF/EDF+, Micromed TRC and XDF format EEG recordings — from an XDF file, all channels of the EEG stream are shown; other streams (e.g. markers, other devices) are not shown yet
 - Stack/unstack EEG — overlay all visible channels on a single plot to spot cross-channel patterns
 - Click a channel label to move the neuroimaging crosshair to its electrode — bipolar rows jump to the midpoint between their two electrodes
 - **Controls:**
@@ -88,14 +88,14 @@ Hit **EEG Demo** to instantly load a synthetic scalp EEG recording with its elec
 
 ## Supported formats
 
-| Modality            | Formats                                                                  |
-| ------------------- | ------------------------------------------------------------------------ |
-| EEG                 | BrainVision (`.vhdr` + `.eeg`), EDF/EDF+ (`.edf`), Micromed TRC (`.trc`) |
-| Electrode positions | `.elc`, `*_electrodes.tsv`                                               |
-| Montages            | AnyWave, Cartool (`.mtg`)                                                |
-| Volumes             | NIfTI (`.nii`, `.nii.gz`), MGH/MGZ, DICOM (`.dcm`)                       |
-| Meshes              | GIFTI (`.gii`), PLY, OBJ                                                 |
-| Connectomes         | NiiVue connectome (`.jcon`, `.json`)                                     |
+| Modality            | Formats                                                                                |
+| ------------------- | -------------------------------------------------------------------------------------- |
+| EEG                 | BrainVision (`.vhdr` + `.eeg`), EDF/EDF+ (`.edf`), Micromed TRC (`.trc`), XDF (`.xdf`) |
+| Electrode positions | `.elc`, `*_electrodes.tsv`                                                             |
+| Montages            | AnyWave, Cartool (`.mtg`)                                                              |
+| Volumes             | NIfTI (`.nii`, `.nii.gz`), MGH/MGZ, DICOM (`.dcm`)                                     |
+| Meshes              | GIFTI (`.gii`), PLY, OBJ                                                               |
+| Connectomes         | NiiVue connectome (`.jcon`, `.json`)                                                   |
 
 Other volume and mesh formats NiiVue reads (e.g. `.nrrd`, `.mha`, `.stl`, `.vtk`, `.trk`) load too. See [docs/neuroimaging-viewer.md](docs/neuroimaging-viewer.md) for how the viewer loads imaging files and how to add new formats.
 
