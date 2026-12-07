@@ -13,7 +13,6 @@ import { move } from '@dnd-kit/helpers';
 import toast from 'react-hot-toast';
 import { BoomBox, Slice } from 'lucide-react';
 
-const NII_LOADING_TOAST_ID = 'nii-viewer-loading'; // fixed id so loading/success toasts update in place rather than stacking
 const MIN_CANVAS_HEIGHT = 350; // px — matches the canvas row's original fixed floor
 // Static — doesn't depend on any component state/props — so it lives at module scope rather
 // than being rebuilt on every render.
@@ -36,6 +35,7 @@ import {
   ESI_LAYER_URL,
   ELECTRODE_LAYER_URL,
   applyColormap,
+  NII_LOADING_TOAST_ID,
 } from '../utils/NiiViewer.utils';
 import {
   isFileMeshLayer,

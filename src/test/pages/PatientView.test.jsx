@@ -17,7 +17,7 @@ import { checkEegFiles, detectAndLoadEEG } from '@/loaders/eegFormatRegistry';
 import { parseInverseSolutionFieldtrip } from '@/loaders/parseInverseSolutionFieldtrip';
 import { electricalSourceImaging } from '@/utils/electricalSourceImagingUtils';
 import { FileDropZone } from '@/components/FileDropZone';
-import { computeAzimuthElevation } from '@/utils/NiiViewer.utils';
+import { computeAzimuthElevation, NII_LOADING_TOAST_ID } from '@/utils/NiiViewer.utils';
 import { NiiViewer } from '@/components/NiiViewer';
 import { EegViewer } from '@/components/EegViewer';
 import { ShanoirSessionContext } from '@/shanoir/ShanoirSessionContext';
@@ -920,6 +920,48 @@ describe('PatientView — imaging file-type detection', () => {
     expect(dicomLoader).toHaveBeenCalledTimes(1); // one call for the whole series, not per-file
     expect(NiiViewer.mock.lastCall[0].layers).toHaveLength(1);
     expect(NiiViewer.mock.lastCall[0].layers[0].type).toBe('ANAT');
+  });
+
+  it('shows the imaging loading toast as soon as a DICOM series starts converting, before NiiViewer mounts', async () => {
+    dicomLoader.mockReturnValue(new Promise(() => {})); // conversion still running
+    renderPatientView();
+    toast.loading.mockClear();
+
+    act(() => {
+      getImagingOnFiles()([makeFile('IM0001.dcm'), makeFile('IM0002.dcm')]);
+    });
+
+    await waitFor(() =>
+      expect(toast.loading).toHaveBeenCalledWith('Loading imaging data…', {
+        id: NII_LOADING_TOAST_ID,
+      })
+    );
+    expect(NiiViewer).not.toHaveBeenCalled();
+  });
+
+  it('replaces the imaging loading toast with the error when the DICOM conversion fails', async () => {
+    dicomLoader.mockRejectedValue(new Error('dcm2niix failed'));
+    renderPatientView();
+
+    await act(async () => {
+      await getImagingOnFiles()([makeFile('IM0001.dcm')]);
+    });
+
+    expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/dcm2niix failed/), {
+      id: NII_LOADING_TOAST_ID,
+    });
+  });
+
+  it('dismisses the imaging loading toast when the DICOM conversion yields no volumes', async () => {
+    dicomLoader.mockResolvedValue([]);
+    renderPatientView();
+    toast.dismiss.mockClear();
+
+    await act(async () => {
+      await getImagingOnFiles()([makeFile('IM0001.dcm')]);
+    });
+
+    expect(toast.dismiss).toHaveBeenCalledWith(NII_LOADING_TOAST_ID);
   });
 
   it('lists the imaging files by type in the initial dropzone: volumes, meshes, connectomes', () => {
