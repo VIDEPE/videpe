@@ -3,6 +3,11 @@ import { CONNECTOME_EXTENSIONS } from '@/utils/imagingFormats';
 
 // ─── Constants ──────────────────────────────────────────────────────────────
 
+// Fixed id of the imaging loading toast, so its loading/success/error states update in place
+// rather than stacking. Shared by PatientView, which shows it from the drop while the files are
+// read (e.g. a DICOM series converted to NIfTI), and NiiViewer, which takes it over once mounted.
+export const NII_LOADING_TOAST_ID = 'nii-viewer-loading';
+
 const ANAT_BIDS_SUFFIXES = new Set([
   'T1w',
   'T2w',

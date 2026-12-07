@@ -23,7 +23,7 @@ import {
 } from '@/loaders/eegFormatRegistry';
 import { buildElectrodeLayer } from '@/utils/eegTopographyUtils';
 import { IMAGING_DROPZONE_DESCRIPTION } from '@/utils/imagingFormats';
-import { filesToLayers, rotateViews } from '@/utils/NiiViewer.utils';
+import { filesToLayers, NII_LOADING_TOAST_ID, rotateViews } from '@/utils/NiiViewer.utils';
 import { cn } from '@/utils/utils';
 // Hooks
 import { useDemoData } from '@/hooks/useDemoData';
@@ -276,14 +276,19 @@ export const PatientView = () => {
   };
 
   // Handler for when imaging files are dropped or selected. It reads the files as ArrayBuffers and prepares them for visualization, updating state accordingly.
-  // NiiViewer shows its own loading/success toast once mounted, so this just sets layers and surfaces errors.
+  // Shows the loading toast from the drop: converting a DICOM series can take seconds before
+  // NiiViewer mounts and takes over the toast (same id) to turn it into its success message.
   const loadImagingFiles = async (files) => {
     setIsLoading(true);
+    toast.loading('Loading imaging data…', { id: NII_LOADING_TOAST_ID });
     try {
       const result = await filesToLayers(files);
       setLayers(result);
+      // nothing to show, so NiiViewer won't mount to take the toast over
+      if (result.length === 0) toast.dismiss(NII_LOADING_TOAST_ID);
     } catch (err) {
-      toast.error(`Error loading imaging data:\n${err.message}`);
+      // replaces the loading toast (same id), so it doesn't keep spinning
+      toast.error(`Error loading imaging data:\n${err.message}`, { id: NII_LOADING_TOAST_ID });
     } finally {
       setIsLoading(false);
     }
