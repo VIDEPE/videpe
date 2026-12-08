@@ -2087,6 +2087,7 @@ describe('NiiViewer', () => {
   // This only confirms the button is wired to the hook and through it to nv.
   describe('performance mode toggle', () => {
     it('switches nv to lower-resolution rendering and back', async () => {
+      vi.stubGlobal('devicePixelRatio', 2); // a HiDPI screen, where performance mode has an effect
       const { Niivue } = await import('@niivue/niivue');
       const nvRef = { current: new Niivue() };
       render(<NiiViewer nvRef={nvRef} layers={[]} />);
@@ -2095,11 +2096,11 @@ describe('NiiViewer', () => {
 
       fireEvent.click(button);
       expect(button).toHaveAttribute('aria-pressed', 'true');
-      expect(nvRef.current.setHighResolutionCapable).toHaveBeenLastCalledWith(false);
+      expect(nvRef.current.setHighResolutionCapable).toHaveBeenLastCalledWith(-1); // ratio 1
 
       fireEvent.click(button);
       expect(button).toHaveAttribute('aria-pressed', 'false');
-      expect(nvRef.current.setHighResolutionCapable).toHaveBeenLastCalledWith(true);
+      expect(nvRef.current.setHighResolutionCapable).toHaveBeenLastCalledWith(0); // browser ratio
     });
   });
 

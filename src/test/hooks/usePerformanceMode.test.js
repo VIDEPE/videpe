@@ -2,21 +2,31 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { usePerformanceMode } from '@/hooks/usePerformanceMode';
 
-// Controllable matchMedia stand-in: `isNarrow` decides the initial match, and setNarrow()
-// fires the 'change' event the hook listens to — mimicking the window crossing the breakpoint.
+// NiiVue's setHighResolutionCapable values: 0 = use the browser's pixel ratio, -1 = force 1
+const BROWSER_RATIO = 0;
+const RATIO_ONE = -1;
+
+// Controllable matchMedia stand-in, with separate listeners for the width query and the
+// pixel-ratio (resolution) query. setNarrow() and setRatio() fire their 'change' events —
+// mimicking the window crossing the width breakpoint, or the browser zoom/monitor changing.
 function mockMatchMedia(isNarrow) {
-  const listeners = new Set();
-  const mq = {
-    matches: isNarrow,
-    addEventListener: vi.fn((_type, cb) => listeners.add(cb)),
-    removeEventListener: vi.fn((_type, cb) => listeners.delete(cb)),
-  };
-  window.matchMedia = vi.fn(() => mq);
+  const widthListeners = new Set();
+  const ratioListeners = new Set();
+  const listenersFor = (query) => (query.includes('resolution') ? ratioListeners : widthListeners);
+  window.matchMedia = vi.fn((query) => ({
+    matches: query.includes('max-width') ? isNarrow : false,
+    addEventListener: (_type, cb) => listenersFor(query).add(cb),
+    removeEventListener: (_type, cb) => listenersFor(query).delete(cb),
+  }));
   const setNarrow = (next) => {
-    mq.matches = next;
-    act(() => listeners.forEach((cb) => cb({ matches: next })));
+    isNarrow = next;
+    act(() => widthListeners.forEach((cb) => cb({ matches: next })));
   };
-  return { mq, listeners, setNarrow };
+  const setRatio = (next) => {
+    vi.stubGlobal('devicePixelRatio', next);
+    act(() => [...ratioListeners].forEach((cb) => cb({ matches: false })));
+  };
+  return { widthListeners, ratioListeners, setNarrow, setRatio };
 }
 
 describe('usePerformanceMode', () => {
@@ -25,24 +35,26 @@ describe('usePerformanceMode', () => {
 
   beforeEach(() => {
     nvRef = { current: { setHighResolutionCapable: vi.fn() } };
+    vi.stubGlobal('devicePixelRatio', 2); // a HiDPI screen, where performance mode has an effect
   });
 
   afterEach(() => {
     window.matchMedia = originalMatchMedia;
+    vi.unstubAllGlobals();
   });
 
-  it('starts off on a wide window and renders at full resolution', () => {
+  it('starts off on a wide window and renders at the browser pixel ratio', () => {
     mockMatchMedia(false);
     const { result } = renderHook(() => usePerformanceMode({ nvRef }));
     expect(result.current.isPerformanceMode).toBe(false);
-    expect(nvRef.current.setHighResolutionCapable).toHaveBeenLastCalledWith(true);
+    expect(nvRef.current.setHighResolutionCapable).toHaveBeenLastCalledWith(BROWSER_RATIO);
   });
 
   it('starts on when the window is already narrow', () => {
     mockMatchMedia(true);
     const { result } = renderHook(() => usePerformanceMode({ nvRef }));
     expect(result.current.isPerformanceMode).toBe(true);
-    expect(nvRef.current.setHighResolutionCapable).toHaveBeenLastCalledWith(false);
+    expect(nvRef.current.setHighResolutionCapable).toHaveBeenLastCalledWith(RATIO_ONE);
   });
 
   it('toggles on and off by hand', () => {
@@ -50,10 +62,10 @@ describe('usePerformanceMode', () => {
     const { result } = renderHook(() => usePerformanceMode({ nvRef }));
     act(() => result.current.handlePerformanceModeToggle());
     expect(result.current.isPerformanceMode).toBe(true);
-    expect(nvRef.current.setHighResolutionCapable).toHaveBeenLastCalledWith(false);
+    expect(nvRef.current.setHighResolutionCapable).toHaveBeenLastCalledWith(RATIO_ONE);
     act(() => result.current.handlePerformanceModeToggle());
     expect(result.current.isPerformanceMode).toBe(false);
-    expect(nvRef.current.setHighResolutionCapable).toHaveBeenLastCalledWith(true);
+    expect(nvRef.current.setHighResolutionCapable).toHaveBeenLastCalledWith(BROWSER_RATIO);
   });
 
   it('turns on when the window is resized narrow, and back off when it widens again', () => {
@@ -61,10 +73,10 @@ describe('usePerformanceMode', () => {
     const { result } = renderHook(() => usePerformanceMode({ nvRef }));
     setNarrow(true);
     expect(result.current.isPerformanceMode).toBe(true);
-    expect(nvRef.current.setHighResolutionCapable).toHaveBeenLastCalledWith(false);
+    expect(nvRef.current.setHighResolutionCapable).toHaveBeenLastCalledWith(RATIO_ONE);
     setNarrow(false);
     expect(result.current.isPerformanceMode).toBe(false);
-    expect(nvRef.current.setHighResolutionCapable).toHaveBeenLastCalledWith(true);
+    expect(nvRef.current.setHighResolutionCapable).toHaveBeenLastCalledWith(BROWSER_RATIO);
   });
 
   it('turns off when a window that loaded narrow is widened', () => {
@@ -94,11 +106,42 @@ describe('usePerformanceMode', () => {
     expect(result.current.isPerformanceMode).toBe(true);
   });
 
-  it('stops listening for window resizes on unmount', () => {
-    const { listeners } = mockMatchMedia(false);
+  describe('capped at the browser pixel ratio', () => {
+    it('keeps the browser ratio when it is already below 1 (zoomed out)', () => {
+      vi.stubGlobal('devicePixelRatio', 0.8);
+      mockMatchMedia(true);
+      renderHook(() => usePerformanceMode({ nvRef }));
+      expect(nvRef.current.setHighResolutionCapable).toHaveBeenLastCalledWith(BROWSER_RATIO);
+    });
+
+    it('switches to ratio 1 when the browser ratio rises above 1 while on', () => {
+      vi.stubGlobal('devicePixelRatio', 0.8);
+      const { setRatio } = mockMatchMedia(true);
+      renderHook(() => usePerformanceMode({ nvRef }));
+      setRatio(1.5);
+      expect(nvRef.current.setHighResolutionCapable).toHaveBeenLastCalledWith(RATIO_ONE);
+      setRatio(0.8);
+      expect(nvRef.current.setHighResolutionCapable).toHaveBeenLastCalledWith(BROWSER_RATIO);
+    });
+
+    it('only watches the pixel ratio while on', () => {
+      const { ratioListeners } = mockMatchMedia(false);
+      const { result } = renderHook(() => usePerformanceMode({ nvRef }));
+      expect(ratioListeners.size).toBe(0);
+      act(() => result.current.handlePerformanceModeToggle());
+      expect(ratioListeners.size).toBe(1);
+      act(() => result.current.handlePerformanceModeToggle());
+      expect(ratioListeners.size).toBe(0);
+    });
+  });
+
+  it('stops listening for window and pixel-ratio changes on unmount', () => {
+    const { widthListeners, ratioListeners } = mockMatchMedia(true);
     const { unmount } = renderHook(() => usePerformanceMode({ nvRef }));
-    expect(listeners.size).toBe(1);
+    expect(widthListeners.size).toBe(1);
+    expect(ratioListeners.size).toBe(1);
     unmount();
-    expect(listeners.size).toBe(0);
+    expect(widthListeners.size).toBe(0);
+    expect(ratioListeners.size).toBe(0);
   });
 });
