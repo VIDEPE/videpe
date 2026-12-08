@@ -11,7 +11,7 @@ import { cn } from '../utils/utils';
 import { SLICE_TYPE } from '@niivue/niivue';
 import { move } from '@dnd-kit/helpers';
 import toast from 'react-hot-toast';
-import { BoomBox, Slice } from 'lucide-react';
+import { BoomBox, Gauge, Slice } from 'lucide-react';
 
 const MIN_CANVAS_HEIGHT = 350; // px — matches the canvas row's original fixed floor
 // Static — doesn't depend on any component state/props — so it lives at module scope rather
@@ -55,6 +55,7 @@ import { FileDropZone } from '../components/FileDropZone';
 import { useCanvasAutoLayout } from '@/hooks/useCanvasAutoLayout';
 import { useRowResize } from '@/hooks/useRowResize';
 import { useSharedNiiVueInstance } from '@/hooks/useSharedNiiVueInstance';
+import { usePerformanceMode } from '@/hooks/usePerformanceMode';
 import { useLoadingToast } from '@/hooks/useLoadingToast';
 import { useLayerLoader } from '@/hooks/useLayerLoader';
 import { useElectrodeConnectome } from '@/hooks/useElectrodeConnectome';
@@ -282,6 +283,9 @@ export const NiiViewer = ({
     fileMeshesRef,
     onHas3DExtentChange,
   });
+  // Lower-resolution rendering for slow devices; auto-on when the window is narrow.
+  // Called after useSharedNiiVueInstance so its first sync runs once nv is attached.
+  const { isPerformanceMode, handlePerformanceModeToggle } = usePerformanceMode({ nvRef });
   // Loading/success toast tracking isLoading, suppressed in favor of the error toast(s) below
   // when the load that just finished failed.
   useLoadingToast(isLoading, NII_LOADING_TOAST_ID, hasLoadError);
@@ -782,6 +786,21 @@ export const NiiViewer = ({
               aria-pressed={isClipPlaneOn}
             >
               <Slice size={16} />
+            </button>
+            {/* Performance mode toggle — lower-resolution rendering, auto-on in narrow windows (see usePerformanceMode). */}
+            <button
+              type="button"
+              className="button size-circle"
+              onClick={handlePerformanceModeToggle}
+              title={
+                isPerformanceMode
+                  ? 'Performance mode (lower resolution) — click for full resolution'
+                  : 'Full resolution — click for performance mode (faster on slow devices)'
+              }
+              aria-label="Toggle performance mode"
+              aria-pressed={isPerformanceMode}
+            >
+              <Gauge size={16} />
             </button>
           </div>
         </div>
