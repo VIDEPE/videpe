@@ -1,4 +1,5 @@
 import { VidepeLogo } from '@/components/VidepeLogo';
+import { LoadingSpinner } from '@/components/LoadingSpinner';
 
 // Shown while a Shanoir launch signs in (redirect to Keycloak and back) — usually under a
 // second per step. Fades in after a short delay, so fast sign-ins don't flash it at all.
@@ -10,8 +11,8 @@ export function ShanoirSignInPage() {
       className="animate-delayed-fade-in min-h-screen flex flex-col items-center justify-center gap-4 p-6 text-center bg-background text-foreground"
     >
       <VidepeLogo />
-      {/* Loading Spinner (same spinner as NiiViewer's loading overlay) */}
-      <div className="mt-6 h-10 w-10 animate-spin rounded-full border-4 border-border border-t-primary" />
+      {/* Loading Spinner */}
+      <LoadingSpinner className="mt-6" />
       {/* Explanatory text */}
       <h1 className="text-xl font-semibold">Signing in to Shanoir…</h1>
       <p className="max-w-xl text-foreground">VIDEPE will open the examination in a moment.</p>

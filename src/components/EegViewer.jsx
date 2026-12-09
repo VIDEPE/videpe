@@ -2,6 +2,7 @@
 import { createPortal } from 'react-dom';
 import UplotReact from 'uplot-react';
 import { cn } from '../utils/utils';
+import { LoadingSpinner } from '@/components/LoadingSpinner';
 import toast from 'react-hot-toast';
 import 'uplot/dist/uPlot.min.css';
 import { useTheme } from '@/hooks/useTheme';
@@ -283,7 +284,11 @@ export const EegViewer = ({
   // ─── EEG data buffer ────────────────────────────────────────────────────────
   // Buffer of EEG data around the visible window — reloads on big jumps, otherwise
   // keeps the previous buffer's data on screen until the new one arrives (no flash).
-  const { timestamps, channels, isLoading } = useEegBuffer(provider, startTime, windowSize);
+  const { timestamps, channels, bufferStart, bufferEnd, isLoading } = useEegBuffer(
+    provider,
+    startTime,
+    windowSize
+  );
 
   // Show a loading toast while the initial buffer loads, then update it to a success
   // message — self-contained so EegViewer reports its own status regardless of where
@@ -567,22 +572,26 @@ export const EegViewer = ({
   // Filtering a big montage takes seconds, so it runs in pauseable steps (filterMontageRows)
   // and a newer run cancels the previous one. Until a run finishes, the previous result stays
   // on screen. The samples are stored together with the timestamps they were computed from,
-  // so a new buffer's timestamps are never paired with the old buffer's samples.
-  const [filteredRows, setFilteredRows] = useState(null); // { timestamps, samplesByRowId }
+  // so a new buffer's timestamps are never paired with the old buffer's samples. The buffer's
+  // time range and the displayRows are stored too, so the spinner below can tell the drawn
+  // traces are out of date.
+  const [filteredRows, setFilteredRows] = useState(null); // { timestamps, bufferStart, bufferEnd, displayRows, samplesByRowId }
   useEffect(() => {
     if (!channels) return undefined;
     const controller = new AbortController();
     filterMontageRows(channels, displayRows, referenceSeries, provider.fs, {
       signal: controller.signal,
     })
-      .then((samplesByRowId) => setFilteredRows({ timestamps, samplesByRowId }))
+      .then((samplesByRowId) =>
+        setFilteredRows({ timestamps, bufferStart, bufferEnd, displayRows, samplesByRowId })
+      )
       .catch((error) => {
         // a cancelled run ends in an AbortError on purpose, so ignore it; re-throw real errors
         if (error.name !== 'AbortError') throw error;
       });
     // inputs changed (or the viewer closed): cancel this run, a newer one takes over
     return () => controller.abort();
-  }, [channels, timestamps, provider.fs, displayRows, referenceSeries]);
+  }, [channels, timestamps, bufferStart, bufferEnd, provider.fs, displayRows, referenceSeries]);
 
   // Auto-fit the y-range once, when the first filtered buffer arrives — gain differs a lot
   // between recordings, so a fixed default range is too flat or too clipped for most files.
@@ -612,6 +621,17 @@ export const EegViewer = ({
         : [[], []];
     });
   }, [filteredRows, displayRows, startTime, windowSize, plotWidth]);
+
+  // Show the loading spinner while the drawn traces don't match the current view yet
+  const isTracesPending =
+    // first load: nothing filtered yet
+    !filteredRows ||
+    // montage/filter changed: traces are from the old settings, re-filter still running
+    filteredRows.displayRows !== displayRows ||
+    // window starts before the buffered data: new buffer still loading
+    filteredRows.bufferStart > startTime ||
+    // window ends after the buffered data; capped at tMax, since (tMax - windowSize) + windowSize can round above it
+    filteredRows.bufferEnd < Math.min(startTime + windowSize, provider.tMax);
 
   // ─── Snapshot: topography / connectome / ESI ────────────────────────────────
   // Bad channels are hidden from topography/connectome/ESI entirely, not just excluded from
@@ -1347,6 +1367,16 @@ export const EegViewer = ({
                 this floor, the whole viewer overflows into the pane's scroll container instead
                 of the plots collapsing to nothing. */}
             <div className="flex-1 relative" style={{ minHeight: MIN_CHANNEL_AREA_HEIGHT }}>
+              {/* Loading spinner overlay — pointer-events-none so the plots underneath can
+                  still be scrolled and clicked */}
+              {isTracesPending && (
+                <div
+                  data-testid="eeg-loading-spinner"
+                  className="absolute inset-0 z-10 flex items-center justify-center pointer-events-none"
+                >
+                  <LoadingSpinner />
+                </div>
+              )}
               {/* containerRef is on the scroll div itself: absolute inset-0 fixes its size so
                 content can never inflate it. scrollbar-gutter:stable always reserves the scrollbar
                 lane so contentRect.width is stable and no horizontal scrollbar ever appears */}

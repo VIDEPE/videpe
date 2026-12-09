@@ -8,6 +8,7 @@ import {
   useImperativeHandle,
 } from 'react';
 import { cn } from '../utils/utils';
+import { LoadingSpinner } from '@/components/LoadingSpinner';
 import { SLICE_TYPE } from '@niivue/niivue';
 import { move } from '@dnd-kit/helpers';
 import toast from 'react-hot-toast';
@@ -720,7 +721,7 @@ export const NiiViewer = ({
               data-testid="loading-spinner"
               className="absolute inset-0 z-10 flex items-center justify-center"
             >
-              <div className="h-10 w-10 animate-spin rounded-full border-4 border-border border-t-primary" />
+              <LoadingSpinner />
             </div>
           )}
           <canvas ref={canvasRef} className="absolute inset-0" />
