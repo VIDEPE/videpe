@@ -436,6 +436,10 @@ export const AboutPage = () => {
                     clip plane in 3D render
                   </li>
                   <li>
+                    <strong>Performance mode</strong> — lower render resolution for smoother 3D on
+                    HiDPI screens and phones, on automatically in narrow windows
+                  </li>
+                  <li>
                     <strong>Connectome sizing</strong> — node/edge size sliders for ESI and SEEG
                     electrode connectomes
                   </li>
@@ -525,8 +529,9 @@ export const AboutPage = () => {
               <div>
                 <p className="font-semibold text-heading">Drag &amp; drop file loading</p>
                 <p className="text-sm mt-1" style={{ color: 'var(--c-foreground)' }}>
-                  Drop files directly onto either viewer panel. VIDEPE detects the format
-                  automatically and guides you when multiple files are required.
+                  Drop files, folders or zips onto either viewer panel. VIDEPE detects the format
+                  automatically, sends each file to the panel that shows it, and guides you when
+                  multiple files are required.
                 </p>
                 <ul
                   className="text-sm mt-2 flex flex-col gap-1 list-disc list-inside"
@@ -534,7 +539,8 @@ export const AboutPage = () => {
                 >
                   <li>
                     <strong>EEG</strong> — BrainVision (<code>.vhdr</code> + <code>.eeg</code>),
-                    EDF/EDF+ (<code>.edf</code>), or Micromed TRC (<code>.trc</code>)
+                    EDF/EDF+ (<code>.edf</code>), Micromed TRC (<code>.trc</code>), or XDF (
+                    <code>.xdf</code>)
                   </li>
                   <li>
                     <strong>Volumes</strong> — NIfTI, MGH/MGZ, GIFTI, PLY, OBJ, DICOM
@@ -542,6 +548,11 @@ export const AboutPage = () => {
                   <li>
                     <strong>Multiple files</strong> — drop several imaging files to load them as
                     separate layers, or add them to an open viewer
+                  </li>
+                  <li>
+                    <strong>Folders and zips</strong> — drop a whole folder (or choose one) or a
+                    zip: EEG and imaging files each go to their own panel, and files neither panel
+                    shows (e.g. BIDS sidecars) are skipped
                   </li>
                 </ul>
               </div>

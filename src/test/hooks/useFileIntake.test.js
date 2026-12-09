@@ -1,0 +1,157 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { renderHook } from '@testing-library/react';
+import toast from 'react-hot-toast';
+import { useFileIntake } from '@/hooks/useFileIntake';
+
+vi.mock('react-hot-toast', () => {
+  const toast = vi.fn();
+  toast.success = vi.fn();
+  toast.error = vi.fn();
+  return { default: toast };
+});
+
+const file = (name, content = 'x') => new File([content], name);
+const names = (files) => files.map((f) => f.name);
+
+// Renders the hook with spy handlers; `options` overrides the defaults (nothing loaded yet)
+function setup(options = {}) {
+  const handleEegFiles = vi.fn().mockResolvedValue(undefined);
+  const loadImagingFiles = vi.fn().mockResolvedValue(undefined);
+  const appendImagingFiles = vi.fn().mockResolvedValue(undefined);
+  const appendImagingFilesRef = { current: appendImagingFiles };
+  const { result } = renderHook(() =>
+    useFileIntake({
+      isEegLoaded: false,
+      isImagingLoaded: false,
+      handleEegFiles,
+      loadImagingFiles,
+      appendImagingFilesRef,
+      ...options,
+    })
+  );
+  return {
+    handleFiles: result.current.handleFiles,
+    handleEegFiles,
+    loadImagingFiles,
+    appendImagingFiles,
+  };
+}
+
+// The summary toast is the plain toast() call whose message starts with 'Files:'
+const summaryToast = () => toast.mock.calls.find(([message]) => message.startsWith('Files:'))?.[0];
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
+
+describe('useFileIntake — routing', () => {
+  it('sends EEG files to handleEegFiles and imaging files to loadImagingFiles', async () => {
+    const { handleFiles, handleEegFiles, loadImagingFiles, appendImagingFiles } = setup();
+    await handleFiles([file('rec.edf'), file('T1w.nii.gz')]);
+    expect(names(handleEegFiles.mock.calls[0][0])).toEqual(['rec.edf']);
+    expect(names(loadImagingFiles.mock.calls[0][0])).toEqual(['T1w.nii.gz']);
+    expect(appendImagingFiles).not.toHaveBeenCalled();
+  });
+
+  it('appends imaging files through the ref when imaging is already loaded', async () => {
+    const { handleFiles, loadImagingFiles, appendImagingFiles } = setup({ isImagingLoaded: true });
+    await handleFiles([file('T2w.nii.gz')]);
+    expect(names(appendImagingFiles.mock.calls[0][0])).toEqual(['T2w.nii.gz']);
+    expect(loadImagingFiles).not.toHaveBeenCalled();
+  });
+
+  it('sends an electrode .tsv with any name to handleEegFiles (recognised by its header)', async () => {
+    const { handleFiles, handleEegFiles } = setup();
+    await handleFiles([file('positions.tsv', 'name\tx\ty\tz\nFp1\t0\t0\t0\n')]);
+    expect(names(handleEegFiles.mock.calls[0][0])).toEqual(['positions.tsv']);
+  });
+
+  it('does not call a handler for a group without files', async () => {
+    const { handleFiles, handleEegFiles, loadImagingFiles } = setup();
+    await handleFiles([file('notes.txt')]);
+    expect(handleEegFiles).not.toHaveBeenCalled();
+    expect(loadImagingFiles).not.toHaveBeenCalled();
+  });
+});
+
+describe('useFileIntake — waiting for the handlers', () => {
+  it('resolves only once the EEG and imaging handlers have finished', async () => {
+    let finishEeg;
+    let finishImaging;
+    const handleEegFiles = vi.fn(() => new Promise((resolve) => (finishEeg = resolve)));
+    const loadImagingFiles = vi.fn(() => new Promise((resolve) => (finishImaging = resolve)));
+    const { handleFiles } = setup({ handleEegFiles, loadImagingFiles });
+
+    let isDone = false;
+    const done = handleFiles([file('rec.edf'), file('T1w.nii.gz')]).then(() => (isDone = true));
+    await vi.waitFor(() => expect(handleEegFiles).toHaveBeenCalled());
+    await vi.waitFor(() => expect(loadImagingFiles).toHaveBeenCalled());
+    expect(isDone).toBe(false);
+
+    finishEeg();
+    finishImaging();
+    await done;
+    expect(isDone).toBe(true);
+  });
+});
+
+describe('useFileIntake — a recording while one is loaded', () => {
+  it('skips the recording with a toast, and still passes on its companion files', async () => {
+    const { handleFiles, handleEegFiles } = setup({ isEegLoaded: true });
+    await handleFiles([file('new.vhdr'), file('new.eeg'), file('cap.elc')]);
+    expect(names(handleEegFiles.mock.calls[0][0])).toEqual(['cap.elc']);
+    const warning = toast.mock.calls.find(([message]) => message.includes('reset the EEG panel'));
+    expect(warning[0]).toContain('new.vhdr');
+    expect(warning[0]).toContain('new.eeg');
+  });
+
+  it('does not call handleEegFiles when only a recording was dropped', async () => {
+    const { handleFiles, handleEegFiles } = setup({ isEegLoaded: true });
+    await handleFiles([file('new.edf')]);
+    expect(handleEegFiles).not.toHaveBeenCalled();
+  });
+
+  it('loads a recording normally while none is loaded', async () => {
+    const { handleFiles, handleEegFiles } = setup({ isEegLoaded: false });
+    await handleFiles([file('new.edf')]);
+    expect(names(handleEegFiles.mock.calls[0][0])).toEqual(['new.edf']);
+    expect(toast).not.toHaveBeenCalled();
+  });
+});
+
+describe('useFileIntake — summary toast', () => {
+  it('lists where the files went for a drop that goes to more than one place', async () => {
+    const { handleFiles } = setup();
+    await handleFiles([
+      file('rec.vhdr'),
+      file('rec.eeg'),
+      file('T1w.nii.gz'),
+      file('rec.vmrk'),
+      file('README'),
+    ]);
+    const summary = summaryToast();
+    expect(summary).toContain('EEG: 2');
+    expect(summary).toContain('Neuroimaging: 1');
+    expect(summary).toContain('Skipped: 2');
+  });
+
+  it('leaves out the groups without files', async () => {
+    const { handleFiles } = setup();
+    await handleFiles([file('T1w.nii.gz'), file('README')]);
+    const summary = summaryToast();
+    expect(summary).not.toContain('EEG');
+    expect(summary).not.toMatch(/\n\n/); // no blank lines for the missing group
+  });
+
+  it('shows no summary when every file goes to one viewer (that viewer shows its own toast)', async () => {
+    const { handleFiles } = setup();
+    await handleFiles([file('T1w.nii.gz'), file('T2w.nii.gz')]);
+    expect(summaryToast()).toBeUndefined();
+  });
+
+  it('shows a summary when nothing in the drop could be opened', async () => {
+    const { handleFiles } = setup();
+    await handleFiles([file('report.pdf')]);
+    expect(summaryToast()).toContain('Skipped: 1');
+  });
+});

@@ -8,6 +8,11 @@ import { DEFAULT_GLOBAL_FILTERS } from './channelTypes';
 // each uninterrupted block comfortably under one frame (~16ms) so the app stays responsive
 const FILTER_FRAME_BUDGET_MS = 8;
 
+// Fixed id of the EEG loading toast, so its loading/success/error states update in place rather
+// than stacking. Shared by the EEG intake, which shows it from the drop while the recording's
+// header is read, and EegViewer, which takes it over while the first data loads.
+export const EEG_LOADING_TOAST_ID = 'eeg-buffer-loading';
+
 // ─── EEG channel referencing ──────────────────────────────────────────────────────────
 //
 // Two independent pipelines re-reference EEG channels, each in its own way:

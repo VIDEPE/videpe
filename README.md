@@ -1,6 +1,6 @@
 # VIDEPE
 
-![Version](https://img.shields.io/badge/version-0.26.0-blue)
+![Version](https://img.shields.io/badge/version-0.27.0-blue)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.23312820.svg)](https://doi.org/10.5281/zenodo.23312820)
 
 **V**isualization & **I**ntegration of **D**ata for **E**pilepsy **P**resurgical **E**valuation
@@ -31,7 +31,7 @@ This mode only exists on a Shanoir deployment, which serves VIDEPE from its own 
 
 High-performance multichannel viewer built on [uPlot](https://github.com/leeoniya/uplot), optimised for long recordings and high channel count.
 
-- Accepts BrainVision, EDF/EDF+ and Micromed TRC format EEG recordings
+- Accepts BrainVision, EDF/EDF+, Micromed TRC and XDF format EEG recordings — from an XDF file, all channels of the EEG stream are shown; other streams (e.g. markers, other devices) are not shown yet
 - Stack/unstack EEG — overlay all visible channels on a single plot to spot cross-channel patterns
 - Click a channel label to move the neuroimaging crosshair to its electrode — bipolar rows jump to the midpoint between their two electrodes
 - **Controls:**
@@ -73,6 +73,7 @@ Full multiplanar and 3D rendering powered by [NiiVue](https://niivue.com/). Load
 - Drag-to-reorder layers, with a modality subtype label shown on each volume
 - Slice view buttons for axial, coronal, sagittal, multiplanar, and 3D render
 - Radiological/neurological convention toggle and clip plane toggle (3D render view only)
+- Performance mode toggle — renders at screen-pixel rather than full HiDPI resolution for smoother 3D on high-density screens and phones; turns on automatically when the window is narrower than 640px
 - Adjustable node/edge size for connectome layers (ESI, SEEG electrode and connectome files)
 
 ### Built-in Demo
@@ -81,21 +82,21 @@ Hit **EEG Demo** to instantly load a synthetic scalp EEG recording with its elec
 
 ### Additional features:
 
-- **Drag & drop file loading** — drop files directly onto either viewer panel. VIDEPE detects the format automatically and guides you when multiple files are required.
+- **Drag & drop file loading** — drop files, folders or zips onto either viewer panel. VIDEPE detects the format automatically, sends each file to the panel that shows it (EEG or neuroimaging), and guides you when multiple files are required.
 - **Side-by-side split view** — EEG and neuroimaging panels with a draggable divider. Each panel can be independently maximised, restored, or reset, and the two panels can be swapped without reloading any data. Double-click or double-tap a resize bar (the divider, or the EEG plot and imaging canvas row handles) to reset it.
 - **Cross-platform** — runs entirely in the browser, no installation or plugins required. Works on modern desktop and mobile browsers. Dark/light mode follows OS preference, with a manual toggle always available.
 - **Open source** — licensed under [AGPL-3.0](LICENSE). The source code is publicly available on [GitHub](https://github.com/VIDEPE/videpe). All derivative works must remain open source. Bug reports, feature requests, and pull requests are welcome.
 
 ## Supported formats
 
-| Modality            | Formats                                                                  |
-| ------------------- | ------------------------------------------------------------------------ |
-| EEG                 | BrainVision (`.vhdr` + `.eeg`), EDF/EDF+ (`.edf`), Micromed TRC (`.trc`) |
-| Electrode positions | `.elc`, `*_electrodes.tsv`                                               |
-| Montages            | AnyWave, Cartool (`.mtg`)                                                |
-| Volumes             | NIfTI (`.nii`, `.nii.gz`), MGH/MGZ, DICOM (`.dcm`)                       |
-| Meshes              | GIFTI (`.gii`), PLY, OBJ                                                 |
-| Connectomes         | NiiVue connectome (`.jcon`, `.json`)                                     |
+| Modality            | Formats                                                                                |
+| ------------------- | -------------------------------------------------------------------------------------- |
+| EEG                 | BrainVision (`.vhdr` + `.eeg`), EDF/EDF+ (`.edf`), Micromed TRC (`.trc`), XDF (`.xdf`) |
+| Electrode positions | `.elc`, `*_electrodes.tsv`                                                             |
+| Montages            | AnyWave, Cartool (`.mtg`)                                                              |
+| Volumes             | NIfTI (`.nii`, `.nii.gz`), MGH/MGZ, DICOM (`.dcm`)                                     |
+| Meshes              | GIFTI (`.gii`), PLY, OBJ                                                               |
+| Connectomes         | NiiVue connectome (`.jcon`, `.json`)                                                   |
 
 Other volume and mesh formats NiiVue reads (e.g. `.nrrd`, `.mha`, `.stl`, `.vtk`, `.trk`) load too. See [docs/neuroimaging-viewer.md](docs/neuroimaging-viewer.md) for how the viewer loads imaging files and how to add new formats.
 

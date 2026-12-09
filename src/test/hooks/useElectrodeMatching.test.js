@@ -47,6 +47,52 @@ const TEN_TWENTY_OLD_NAMES = TEN_TWENTY_NAMES.map(
 );
 // 10-20 plus some 10-05 half positions ("h" names) — only in fsaverage_1005
 const TEN_FIVE_NAMES = [...TEN_TWENTY_NAMES, 'AFF1h', 'FFC1h', 'FFC2h', 'FCC3h'];
+// ANT Waveguard 128 names, from both amplifiers, spelled as in a collaborator's channel map
+// (`Lm`/`Rm`, where the template has `LM`/`RM`)
+const WAVEGUARD_128_NAMES = [
+  'Lm',
+  'LE1',
+  'LD2',
+  'LC3',
+  'LB4',
+  'LA5',
+  'LL7',
+  'L9',
+  'Z4',
+  'R6',
+  'RR10',
+  'RA2',
+  'RB1',
+  'RC6',
+  'RD5',
+  'Rm',
+  'RE4',
+  'Z14',
+  'L14',
+  'LD7',
+];
+// ANT Waveguard 256 names
+const WAVEGUARD_256_NAMES = [
+  'Z1L',
+  'Z19L',
+  'L1Z',
+  'L20Z',
+  'L1L',
+  'L19L',
+  'L1A',
+  'L7B',
+  'L8C',
+  'L9D',
+  'L10E',
+  'L8F',
+  'L7G',
+  'L5H',
+  'Z1Z',
+  'Z10Z',
+  'Z1R',
+  'Z12R',
+  'Z12Z',
+];
 // A short recording: every channel matches a template, but fewer than the 19 that the
 // status LED needs to call a standard-template match good
 const SHORT_TEN_TWENTY_NAMES = ['Fp1', 'Fp2', 'Cz'];
@@ -146,6 +192,8 @@ describe('useElectrodeMatching — bundled templates', () => {
     ],
     ['EGI 256, E-prefixed', egiChannelNames(256), 'template_EGI256_prefix_E'],
     ['EGI 256, bare numbers', egiChannelNames(256, ''), 'template_EGI256'],
+    ['ANT Waveguard 128', WAVEGUARD_128_NAMES, 'template_ANT_Waveguard128'],
+    ['ANT Waveguard 256', WAVEGUARD_256_NAMES, 'template_ANT_Waveguard256'],
     // More matched channels beats a higher share of the template used: the 128 net would
     // use 128/130 of its positions vs 200/258 for the 256 net, but leave E129–E200 unmatched
     [

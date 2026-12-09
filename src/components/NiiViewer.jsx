@@ -1,11 +1,18 @@
-import { useRef, useState, useCallback, useEffect, useMemo, useReducer } from 'react';
+import {
+  useRef,
+  useState,
+  useCallback,
+  useEffect,
+  useMemo,
+  useReducer,
+  useImperativeHandle,
+} from 'react';
 import { cn } from '../utils/utils';
 import { SLICE_TYPE } from '@niivue/niivue';
 import { move } from '@dnd-kit/helpers';
 import toast from 'react-hot-toast';
-import { BoomBox, Slice } from 'lucide-react';
+import { BoomBox, Gauge, Slice } from 'lucide-react';
 
-const NII_LOADING_TOAST_ID = 'nii-viewer-loading'; // fixed id so loading/success toasts update in place rather than stacking
 const MIN_CANVAS_HEIGHT = 350; // px — matches the canvas row's original fixed floor
 // Static — doesn't depend on any component state/props — so it lives at module scope rather
 // than being rebuilt on every render.
@@ -28,6 +35,7 @@ import {
   ESI_LAYER_URL,
   ELECTRODE_LAYER_URL,
   applyColormap,
+  NII_LOADING_TOAST_ID,
 } from '../utils/NiiViewer.utils';
 import {
   isFileMeshLayer,
@@ -47,6 +55,7 @@ import { FileDropZone } from '../components/FileDropZone';
 import { useCanvasAutoLayout } from '@/hooks/useCanvasAutoLayout';
 import { useRowResize } from '@/hooks/useRowResize';
 import { useSharedNiiVueInstance } from '@/hooks/useSharedNiiVueInstance';
+import { usePerformanceMode } from '@/hooks/usePerformanceMode';
 import { useLoadingToast } from '@/hooks/useLoadingToast';
 import { useLayerLoader } from '@/hooks/useLayerLoader';
 import { useElectrodeConnectome } from '@/hooks/useElectrodeConnectome';
@@ -204,6 +213,8 @@ export const NiiViewer = ({
   onLoadError,
   clickedEegChannelPos, // {pos: {x,y,z}, clickId} The location of the clicked Eeg Channel the niiviewer cursor should move to
   nvTopoRef,
+  appendImagingFilesRef, // hands appendImagingFiles to PatientView, so drops on other zones can append images too
+  onFiles, // the shared intake (useFileIntake): routes this zone's drops to the EEG or imaging panel
 }) => {
   // ─── State ─────────────────────────────────────────────────────────────────
   // layerState holds every layer (the `layers` prop's files, files dropped here, the electrode
@@ -222,7 +233,7 @@ export const NiiViewer = ({
   // alone can't distinguish success from failure (it's just "in flight" vs "not"), so this is
   // what tells useLoadingToast below not to show its misleading "Imaging data loaded!" success
   // toast right alongside the real error toast(s) for the same failure. Reset to false whenever
-  // a new `layers` prop load starts (see the effect below) or handleImagingFiles starts a new
+  // a new `layers` prop load starts (see the effect below) or appendImagingFiles starts a new
   // internal-dropzone load, then flipped true by whichever failure branch actually hits.
   const [hasLoadError, setHasLoadError] = useState(false);
   const [activeSliceType, setActiveSliceType] = useState(SLICE_TYPE.MULTIPLANAR);
@@ -272,6 +283,9 @@ export const NiiViewer = ({
     fileMeshesRef,
     onHas3DExtentChange,
   });
+  // Lower-resolution rendering for slow devices; auto-on when the window is narrow.
+  // Called after useSharedNiiVueInstance so its first sync runs once nv is attached.
+  const { isPerformanceMode, handlePerformanceModeToggle } = usePerformanceMode({ nvRef });
   // Loading/success toast tracking isLoading, suppressed in favor of the error toast(s) below
   // when the load that just finished failed.
   useLoadingToast(isLoading, NII_LOADING_TOAST_ID, hasLoadError);
@@ -438,7 +452,7 @@ export const NiiViewer = ({
   );
 
   // Loads files dropped into this component's own drop zone, appending them alongside whatever's already loaded.
-  const handleImagingFiles = async (files) => {
+  const appendImagingFiles = async (files) => {
     if (!nvRef.current) return;
     setIsLoading(true);
     setHasLoadError(false); // this internal-dropzone path never touches `layers`, so the effect above won't reset it
@@ -446,7 +460,7 @@ export const NiiViewer = ({
     try {
       // A dropped .dcm file runs dcm2niix conversion inside filesToLayers, which can reject on
       // corrupt/unsupported data — every other format just wraps the File in a blob: URL and
-      // can't fail. PatientView's own handleImagingFiles guards the same call for the same reason.
+      // can't fail. PatientView's loadImagingFiles guards the same call for the same reason.
       newLayers = await filesToLayers(files);
     } catch (err) {
       setHasLoadError(true);
@@ -517,6 +531,11 @@ export const NiiViewer = ({
     }
     requestAnimationFrame(() => setIsLoading(false)); // wait one frame before clearing spinner
   };
+
+  // Hands appendImagingFiles to PatientView, so drops on other zones can append images too
+  // useImperativeHandle avoids the 'cannot access refs during render' warning by letting React
+  // set the ref itself once the render is shown (and clear it on unmount), not during render
+  useImperativeHandle(appendImagingFilesRef, () => appendImagingFiles);
 
   // Reorders the cards after a drag, and moves the matching NVImage in nv if an image volume was moved.
   const handleReorder = useCallback(
@@ -680,7 +699,7 @@ export const NiiViewer = ({
         {/* No accepted_formats: NiiVue reads dozens of formats beyond the listed ones, and an
             accept list would hide those in the file picker (see src/utils/imagingFormats.js). */}
         <FileDropZone
-          onFiles={handleImagingFiles}
+          onFiles={onFiles}
           label="Browse or drop volumes / meshes / connectomes"
           compact
         />
@@ -767,6 +786,21 @@ export const NiiViewer = ({
               aria-pressed={isClipPlaneOn}
             >
               <Slice size={16} />
+            </button>
+            {/* Performance mode toggle — lower-resolution rendering, auto-on in narrow windows (see usePerformanceMode). */}
+            <button
+              type="button"
+              className="button size-circle"
+              onClick={handlePerformanceModeToggle}
+              title={
+                isPerformanceMode
+                  ? 'Performance mode (lower resolution) — click for full resolution'
+                  : 'Full resolution — click for performance mode (faster on slow devices)'
+              }
+              aria-label="Toggle performance mode"
+              aria-pressed={isPerformanceMode}
+            >
+              <Gauge size={16} />
             </button>
           </div>
         </div>

@@ -21,6 +21,10 @@ vi.mock('@/loaders/loadEegTrc', () => ({
   loadEegTrc: vi.fn(),
 }));
 
+vi.mock('@/loaders/loadEegXdf', () => ({
+  loadEegXdf: vi.fn(),
+}));
+
 const makeFile = (name) => new File([''], name);
 
 describe('checkEegFiles', () => {
@@ -96,14 +100,23 @@ describe('checkEegFiles', () => {
     expect(result.missing).toHaveLength(0);
     expect(result.warning).toBeNull();
   });
+
+  it('returns complete=true for a single .xdf file (XDF needs no companion files)', () => {
+    const result = checkEegFiles([makeFile('sub01.XDF')]);
+    expect(result.formatName).toMatch(/XDF/);
+    expect(result.complete).toBe(true);
+    expect(result.missing).toHaveLength(0);
+    expect(result.warning).toBeNull();
+  });
 });
 
 describe('EEG_FORMAT_EXTENSIONS', () => {
-  it('lists the extensions recognized by supported EEG formats, e.g. BrainVision, EDF and Micromed TRC', () => {
+  it('lists the extensions recognized by supported EEG formats, e.g. BrainVision, EDF, Micromed TRC and XDF', () => {
     expect(EEG_FORMAT_EXTENSIONS).toContain('.vhdr');
     expect(EEG_FORMAT_EXTENSIONS).toContain('.eeg');
     expect(EEG_FORMAT_EXTENSIONS).toContain('.edf');
     expect(EEG_FORMAT_EXTENSIONS).toContain('.trc');
+    expect(EEG_FORMAT_EXTENSIONS).toContain('.xdf');
   });
 
   it('does not include imaging or electrode-position/inverse-solution extensions', () => {
@@ -119,6 +132,7 @@ describe('getEegFormatName', () => {
     expect(getEegFormatName('sub01.EEG')).toMatch(/BrainVision/);
     expect(getEegFormatName('sub01.edf')).toMatch(/EDF/);
     expect(getEegFormatName('sub01.TRC')).toMatch(/Micromed/);
+    expect(getEegFormatName('sub01.xdf')).toMatch(/XDF/);
   });
 
   it('returns null for a file that belongs to no EEG format', () => {
@@ -140,6 +154,10 @@ describe('SUPPORTED_EEG_FORMATS', () => {
       name: expect.stringMatching(/Micromed/),
       extensions: ['.trc'],
     });
+    expect(SUPPORTED_EEG_FORMATS).toContainEqual({
+      name: expect.stringMatching(/XDF/),
+      extensions: ['.xdf'],
+    });
   });
 });
 
@@ -148,6 +166,7 @@ describe('SUPPORTED_EEG_FORMATS_TEXT', () => {
     expect(SUPPORTED_EEG_FORMATS_TEXT).toMatch(/BrainVision.*\(\.vhdr \+ \.eeg\)/);
     expect(SUPPORTED_EEG_FORMATS_TEXT).toMatch(/EDF.*\(\.edf\)/);
     expect(SUPPORTED_EEG_FORMATS_TEXT).toMatch(/Micromed.*\(\.trc\)/);
+    expect(SUPPORTED_EEG_FORMATS_TEXT).toMatch(/XDF.*\(\.xdf\)/);
   });
 });
 
@@ -204,7 +223,21 @@ describe('detectAndLoadEEG', () => {
     expect(loadEegEdf).not.toHaveBeenCalled();
   });
 
+  it('calls loadEegXdf with the .xdf file', async () => {
+    const { loadEegXdf } = await import('@/loaders/loadEegXdf');
+    const { loadEegTrc } = await import('@/loaders/loadEegTrc');
+    loadEegXdf.mockResolvedValue({ channelNames: ['Ch1'], fs: 1, tMax: 1, getChunk: vi.fn() });
+
+    await detectAndLoadEEG([makeFile('sub01.xdf')]);
+
+    expect(loadEegXdf).toHaveBeenCalledOnce();
+    expect(loadEegXdf).toHaveBeenCalledWith(expect.objectContaining({ name: 'sub01.xdf' }));
+    expect(loadEegTrc).not.toHaveBeenCalled();
+  });
+
   it('throws with a message listing supported formats for an unrecognized file set', () => {
-    expect(() => detectAndLoadEEG([makeFile('data.txt')])).toThrow(/BrainVision.*EDF.*Micromed/i);
+    expect(() => detectAndLoadEEG([makeFile('data.txt')])).toThrow(
+      /BrainVision.*EDF.*Micromed.*XDF/i
+    );
   });
 });

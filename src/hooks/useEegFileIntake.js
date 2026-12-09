@@ -10,6 +10,7 @@ import {
   SUPPORTED_EEG_FORMATS_TEXT,
   getEegFormatName,
 } from '../loaders/eegFormatRegistry';
+import { EEG_LOADING_TOAST_ID } from '../utils/eegViewerUtils';
 import { parseElectrodePositionFile } from '../loaders/parseElectrodePositionFile';
 import { parseMontageText } from '../loaders/parseMontageText';
 import { findDuplicateChannelNames } from '../utils/eegTopographyUtils';
@@ -239,11 +240,13 @@ export function useEegFileIntake({ setEeg, setIsLoading, onInverseSolutionFile }
 
       if (complete) {
         // All required files present — clear pending state and load.
-        // EegViewer shows its own loading/success toast once mounted, so this just
-        // detects the format and surfaces errors.
+        // Show the loading toast from the drop: reading a large recording's header can take
+        // seconds (e.g. indexing an XDF file), before EegViewer mounts and takes over the toast
+        // (same id) to turn it into its success message.
         setPendingEegFiles([]);
         setEegHint(null);
         setIsLoading(true);
+        toast.loading('Loading EEG data…', { id: EEG_LOADING_TOAST_ID });
         try {
           const parsed = await detectAndLoadEEG(deduped);
           // Reject outright rather than accept and silently mishandle — channelSettings,
@@ -257,7 +260,8 @@ export function useEegFileIntake({ setEeg, setIsLoading, onInverseSolutionFile }
           setEeg(parsed);
           isEegSet = true; // flip flag as EEG has been set
         } catch (err) {
-          toast.error(`Error loading EEG:\n${err.message}`);
+          // replaces the loading toast (same id), so it doesn't keep spinning
+          toast.error(`Error loading EEG:\n${err.message}`, { id: EEG_LOADING_TOAST_ID });
         } finally {
           setIsLoading(false);
         }

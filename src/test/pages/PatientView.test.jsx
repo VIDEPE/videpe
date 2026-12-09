@@ -17,7 +17,7 @@ import { checkEegFiles, detectAndLoadEEG } from '@/loaders/eegFormatRegistry';
 import { parseInverseSolutionFieldtrip } from '@/loaders/parseInverseSolutionFieldtrip';
 import { electricalSourceImaging } from '@/utils/electricalSourceImagingUtils';
 import { FileDropZone } from '@/components/FileDropZone';
-import { computeAzimuthElevation } from '@/utils/NiiViewer.utils';
+import { computeAzimuthElevation, NII_LOADING_TOAST_ID } from '@/utils/NiiViewer.utils';
 import { NiiViewer } from '@/components/NiiViewer';
 import { EegViewer } from '@/components/EegViewer';
 import { ShanoirSessionContext } from '@/shanoir/ShanoirSessionContext';
@@ -53,7 +53,7 @@ vi.mock('@/components/EegViewer', () => ({
       onElectrodeSnapshotChange,
       onChannelSnapshotChange,
       onChannelTypesChange,
-      onInverseSolutionFile,
+      onFiles,
       onTopoNvReady,
       onTopoHasContentChange,
       electrodeRenderEnabled,
@@ -155,12 +155,12 @@ vi.mock('@/components/EegViewer', () => ({
         {/* Simulates dropping a file on EegViewer's own persistent dropzone — unlike the
             initial "Drop EEG files" dropzone (which unmounts once EEG is loaded, freezing
             its onFiles closure), this prop is passed fresh on every PatientView re-render,
-            so it's the only way to exercise channelSnapshot-dependent behaviour in
-            onInverseSolutionFile after the channel snapshot has changed post-load. */}
+            so it's the only way to exercise channelSnapshot-dependent behaviour in the
+            inverse-solution handling after the channel snapshot has changed post-load. */}
         <button
           type="button"
           data-testid="trigger-inverse-solution-file"
-          onClick={() => onInverseSolutionFile?.(new File([''], 'sub-19_inversefilters.mat'))}
+          onClick={() => onFiles?.([new File([''], 'sub-19_inversefilters.mat')])}
         >
           trigger-inverse-solution-file
         </button>
@@ -563,7 +563,11 @@ describe('PatientView — EEG duplicate channel names', () => {
       await getEegOnFiles()([makeFile('sub01.vhdr'), makeFile('sub01.eeg')]);
     });
 
-    expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/duplicate channel name.*1/i));
+    // the error replaces the EEG loading toast (same id) — see useEegFileIntake
+    expect(toast.error).toHaveBeenCalledWith(
+      expect.stringMatching(/duplicate channel name.*1/i),
+      expect.objectContaining({ id: expect.any(String) })
+    );
     expect(screen.queryByTestId('eeg-viewer')).not.toBeInTheDocument();
   });
 
@@ -584,9 +588,12 @@ describe('PatientView — EEG duplicate channel names', () => {
   });
 });
 
-describe('PatientView — EEG dropzone rejects unsupported files', () => {
+// Every drop zone routes every file through the shared intake (useFileIntake), so an imaging
+// file dropped on the EEG zone ends up in the imaging viewer instead of being rejected
+describe("PatientView — files dropped on the other panel's zone", () => {
   beforeEach(() => {
     FileDropZone.mockClear();
+    NiiViewer.mockClear();
     toast.error.mockClear();
     checkEegFiles.mockClear();
     checkEegFiles.mockReturnValue({
@@ -597,15 +604,29 @@ describe('PatientView — EEG dropzone rejects unsupported files', () => {
     });
   });
 
-  it('toasts an error and never calls checkEegFiles when only an imaging file is dropped', async () => {
+  it('loads an imaging file dropped on the EEG zone in the imaging viewer, without checking it as EEG', async () => {
     renderPatientView();
 
     await act(async () => {
       await getEegOnFiles()([makeFile('sub-01_T1w.nii')]);
     });
 
-    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('sub-01_T1w.nii'));
+    expect(toast.error).not.toHaveBeenCalled();
     expect(checkEegFiles).not.toHaveBeenCalled();
+    expect(NiiViewer.mock.lastCall[0].layers.map((layer) => layer.name)).toEqual([
+      'sub-01_T1w.nii',
+    ]);
+  });
+
+  it('sends an EEG file dropped on the imaging zone to the EEG intake', async () => {
+    renderPatientView();
+
+    await act(async () => {
+      await getImagingOnFiles()([makeFile('sub01.vhdr')]);
+    });
+
+    expect(checkEegFiles.mock.lastCall[0].map((f) => f.name)).toEqual(['sub01.vhdr']);
+    expect(NiiViewer).not.toHaveBeenCalled();
   });
 
   it('does not hold an imaging file as a pending EEG file', async () => {
@@ -621,7 +642,7 @@ describe('PatientView — EEG dropzone rejects unsupported files', () => {
     expect(eegDropZoneProps.pendingFiles).toEqual([]);
   });
 
-  it('rejects an imaging file dropped alongside a valid partial EEG file, without including it in the pending set', async () => {
+  it('splits a mixed drop: the EEG file waits as pending, the imaging file loads', async () => {
     checkEegFiles.mockReturnValue({
       formatName: 'BrainVision',
       complete: false,
@@ -634,9 +655,12 @@ describe('PatientView — EEG dropzone rejects unsupported files', () => {
       await getEegOnFiles()([makeFile('sub01.vhdr'), makeFile('sub-01_T1w.nii')]);
     });
 
-    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('sub-01_T1w.nii'));
+    expect(toast.error).not.toHaveBeenCalled();
     const checkedFiles = checkEegFiles.mock.lastCall[0];
-    expect(checkedFiles.map((f) => f.name)).not.toContain('sub-01_T1w.nii');
+    expect(checkedFiles.map((f) => f.name)).toEqual(['sub01.vhdr']);
+    expect(NiiViewer.mock.lastCall[0].layers.map((layer) => layer.name)).toEqual([
+      'sub-01_T1w.nii',
+    ]);
   });
 });
 
@@ -896,6 +920,48 @@ describe('PatientView — imaging file-type detection', () => {
     expect(dicomLoader).toHaveBeenCalledTimes(1); // one call for the whole series, not per-file
     expect(NiiViewer.mock.lastCall[0].layers).toHaveLength(1);
     expect(NiiViewer.mock.lastCall[0].layers[0].type).toBe('ANAT');
+  });
+
+  it('shows the imaging loading toast as soon as a DICOM series starts converting, before NiiViewer mounts', async () => {
+    dicomLoader.mockReturnValue(new Promise(() => {})); // conversion still running
+    renderPatientView();
+    toast.loading.mockClear();
+
+    act(() => {
+      getImagingOnFiles()([makeFile('IM0001.dcm'), makeFile('IM0002.dcm')]);
+    });
+
+    await waitFor(() =>
+      expect(toast.loading).toHaveBeenCalledWith('Loading imaging data…', {
+        id: NII_LOADING_TOAST_ID,
+      })
+    );
+    expect(NiiViewer).not.toHaveBeenCalled();
+  });
+
+  it('replaces the imaging loading toast with the error when the DICOM conversion fails', async () => {
+    dicomLoader.mockRejectedValue(new Error('dcm2niix failed'));
+    renderPatientView();
+
+    await act(async () => {
+      await getImagingOnFiles()([makeFile('IM0001.dcm')]);
+    });
+
+    expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/dcm2niix failed/), {
+      id: NII_LOADING_TOAST_ID,
+    });
+  });
+
+  it('dismisses the imaging loading toast when the DICOM conversion yields no volumes', async () => {
+    dicomLoader.mockResolvedValue([]);
+    renderPatientView();
+    toast.dismiss.mockClear();
+
+    await act(async () => {
+      await getImagingOnFiles()([makeFile('IM0001.dcm')]);
+    });
+
+    expect(toast.dismiss).toHaveBeenCalledWith(NII_LOADING_TOAST_ID);
   });
 
   it('lists the imaging files by type in the initial dropzone: volumes, meshes, connectomes', () => {

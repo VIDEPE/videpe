@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useEegFileIntake } from '@/hooks/useEegFileIntake';
 import { detectAndLoadEEG } from '@/loaders/eegFormatRegistry';
+import { EEG_LOADING_TOAST_ID } from '@/utils/eegViewerUtils';
 
 // Covers what handleEegFiles resolves to — `true` only when an EEG recording was loaded
 // (setEeg called) — which callers that wait for EegViewer to render rely on (see
@@ -11,6 +12,7 @@ vi.mock('react-hot-toast', () => {
   const toast = vi.fn();
   toast.success = vi.fn();
   toast.error = vi.fn();
+  toast.loading = vi.fn();
   return { default: toast };
 });
 
@@ -125,8 +127,41 @@ describe('useEegFileIntake › handleEegFiles result', () => {
 
     expect(await drop(file('rec.vhdr'), file('rec.eeg'))).toBe(false);
     expect(setEeg).not.toHaveBeenCalled();
-    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('corrupt header'));
+    // the error replaces the loading toast, rather than appearing next to it
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('corrupt header'), {
+      id: EEG_LOADING_TOAST_ID,
+    });
     expect(setIsLoading).toHaveBeenLastCalledWith(false); // loading state is released
+  });
+
+  it('shows the EEG loading toast as soon as a complete recording starts loading, before the viewer mounts', async () => {
+    // reading a large recording's header can take seconds (e.g. indexing an XDF file); the
+    // viewer only shows its own loading toast after that, so the intake shows it from the drop,
+    // under the same id, for the viewer to take over
+    const toast = (await import('react-hot-toast')).default;
+    let finishLoading;
+    detectAndLoadEEG.mockReturnValue(new Promise((resolve) => (finishLoading = resolve)));
+    const { hook } = setup();
+
+    let dropped;
+    act(() => {
+      dropped = hook.result.current.handleEegFiles([file('rec.xdf')]);
+    });
+    expect(toast.loading).toHaveBeenCalledWith(expect.stringMatching(/loading eeg/i), {
+      id: EEG_LOADING_TOAST_ID,
+    });
+
+    await act(async () => {
+      finishLoading(PARSED_EEG);
+      await dropped;
+    });
+  });
+
+  it('shows no loading toast while a recording is still missing files', async () => {
+    const toast = (await import('react-hot-toast')).default;
+    const { drop } = setup();
+    expect(await drop(file('rec.vhdr'))).toBe(false);
+    expect(toast.loading).not.toHaveBeenCalled();
   });
 
   it('resolves to false when the recording has duplicate channel names', async () => {

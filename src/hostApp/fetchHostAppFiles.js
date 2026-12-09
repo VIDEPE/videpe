@@ -1,4 +1,4 @@
-import { isEegRecordingFile, sortFilesByViewer } from '@/utils/launchFiles';
+import { isEegRecordingFile, sortFileNamesByViewer } from '@/utils/launchFiles';
 
 /**
  * Downloads everything VIDEPE shows for one host-app launch, sorted into the files for the EEG
@@ -33,7 +33,7 @@ export async function fetchHostAppFiles({ client, signal }) {
   const { title, files } = await client.getSession(signal);
 
   // Route every file by its name before downloading anything
-  const { eegFiles, imagingFiles, skippedFiles } = sortFilesByViewer(files);
+  const { eegFiles, imagingFiles, skippedFiles } = sortFileNamesByViewer(files);
 
   // Helper function to download a group of files, in parallel
   const downloadAll = (entries) =>

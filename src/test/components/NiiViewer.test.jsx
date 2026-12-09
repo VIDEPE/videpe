@@ -1,4 +1,4 @@
-import { StrictMode } from 'react';
+import { StrictMode, useRef } from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, act, fireEvent, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -12,8 +12,23 @@ import {
   syncVolumesAndApplySettings,
   syncMeshesAndApplySettings,
 } from '@/utils/NiiViewer.utils';
-import { NiiViewer } from '@/components/NiiViewer';
+import { NiiViewer as NiiViewerComponent } from '@/components/NiiViewer';
 import { dicomLoader } from '@niivue/dicom-loader';
+
+// NiiViewer wired the way PatientView wires it: its drop zone hands files to onFiles (the shared
+// intake), which appends imaging through appendImagingFilesRef. Here every dropped file goes
+// straight back to that append handler, so these tests keep exercising NiiViewer's own loading.
+// The sorting itself is tested in useFileIntake.test.js and sortDroppedFiles.test.js.
+function NiiViewer(props) {
+  const appendImagingFilesRef = useRef(null);
+  return (
+    <NiiViewerComponent
+      {...props}
+      appendImagingFilesRef={appendImagingFilesRef}
+      onFiles={(files) => appendImagingFilesRef.current?.(files)}
+    />
+  );
+}
 // Mirrors the real @niivue/niivue MESH_EXTENSIONS list closely enough to exercise
 // isMeshExt's actual extension-based routing without pulling in the real package.
 const MOCK_MESH_EXTENSIONS = [
@@ -184,6 +199,7 @@ vi.mock('@niivue/niivue', () => ({
       getRadiologicalConvention: vi.fn(() => false),
       setRadiologicalConvention: vi.fn(),
       setClipPlane: vi.fn(),
+      setHighResolutionCapable: vi.fn(),
       setRenderAzimuthElevation: vi.fn(),
       // mm2frac/scene.crosshairPos back the ESI "snap the 3D crosshair to the peak source"
       // behavior (see useEsiLayer.js) — identity stand-in, tests assert on what's passed in.
@@ -1075,6 +1091,7 @@ describe('NiiViewer', () => {
           getRadiologicalConvention: vi.fn(() => false),
           setRadiologicalConvention: vi.fn(),
           setClipPlane: vi.fn(),
+          setHighResolutionCapable: vi.fn(),
           opts: { isColorbar: false, multiplanarShowRender: null, multiplanarEqualSize: true },
           sliceTypeMultiplanar: 1,
           volumes: [],
@@ -1109,6 +1126,7 @@ describe('NiiViewer', () => {
           getRadiologicalConvention: vi.fn(() => false),
           setRadiologicalConvention: vi.fn(),
           setClipPlane: vi.fn(),
+          setHighResolutionCapable: vi.fn(),
           opts: { isColorbar: false, multiplanarShowRender: null, multiplanarEqualSize: true },
           sliceTypeMultiplanar: 1,
           volumes: [],
@@ -1140,6 +1158,7 @@ describe('NiiViewer', () => {
           getRadiologicalConvention: vi.fn(() => false),
           setRadiologicalConvention: vi.fn(),
           setClipPlane: vi.fn(),
+          setHighResolutionCapable: vi.fn(),
           opts: { isColorbar: false, multiplanarShowRender: null, multiplanarEqualSize: true },
           sliceTypeMultiplanar: 1,
           volumes: [],
@@ -1173,6 +1192,7 @@ describe('NiiViewer', () => {
           getRadiologicalConvention: vi.fn(() => false),
           setRadiologicalConvention: vi.fn(),
           setClipPlane: vi.fn(),
+          setHighResolutionCapable: vi.fn(),
           opts: { isColorbar: false, multiplanarShowRender: null, multiplanarEqualSize: true },
           sliceTypeMultiplanar: 1,
           volumes: [],
@@ -1208,6 +1228,7 @@ describe('NiiViewer', () => {
           getRadiologicalConvention: vi.fn(() => false),
           setRadiologicalConvention: vi.fn(),
           setClipPlane: vi.fn(),
+          setHighResolutionCapable: vi.fn(),
           opts: { isColorbar: false, multiplanarShowRender: null, multiplanarEqualSize: true },
           sliceTypeMultiplanar: 1,
           volumes: [],
@@ -2059,6 +2080,27 @@ describe('NiiViewer', () => {
       fireEvent.click(handle);
       fireEvent.click(handle);
       expect(row.style.minHeight).toBe('350px'); // MIN_CANVAS_HEIGHT
+    });
+  });
+
+  // The narrow-window auto-enable/restore logic is unit-tested in usePerformanceMode.test.js.
+  // This only confirms the button is wired to the hook and through it to nv.
+  describe('performance mode toggle', () => {
+    it('switches nv to lower-resolution rendering and back', async () => {
+      vi.stubGlobal('devicePixelRatio', 2); // a HiDPI screen, where performance mode has an effect
+      const { Niivue } = await import('@niivue/niivue');
+      const nvRef = { current: new Niivue() };
+      render(<NiiViewer nvRef={nvRef} layers={[]} />);
+      const button = screen.getByRole('button', { name: 'Toggle performance mode' });
+      expect(button).toHaveAttribute('aria-pressed', 'false');
+
+      fireEvent.click(button);
+      expect(button).toHaveAttribute('aria-pressed', 'true');
+      expect(nvRef.current.setHighResolutionCapable).toHaveBeenLastCalledWith(-1); // ratio 1
+
+      fireEvent.click(button);
+      expect(button).toHaveAttribute('aria-pressed', 'false');
+      expect(nvRef.current.setHighResolutionCapable).toHaveBeenLastCalledWith(0); // browser ratio
     });
   });
 

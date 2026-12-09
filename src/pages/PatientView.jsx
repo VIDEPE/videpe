@@ -1,41 +1,43 @@
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { Link } from 'react-router-dom';
-import { ArrowLeft, Info } from 'lucide-react';
 import { Niivue, DRAG_MODE } from '@niivue/niivue';
+import { ArrowLeft, Info } from 'lucide-react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import toast from 'react-hot-toast';
+import { Link } from 'react-router-dom';
 // Components
-import { FullWidthLayout } from '../components/FullWidthLayout';
-import { ThemeToggle } from '../components/ThemeToggle';
 import { ColorBlindToggle } from '@/components/ColorBlindToggle';
-import { ResearchUseBadge } from '../components/VidepeLogo';
-import { VidepeTitle } from '../components/VidepeTitle';
-import { EegViewer } from '../components/EegViewer';
-import { NiiViewer } from '../components/NiiViewer';
-import { SplitPane } from '../components/SplitPane';
-import { FileDropZone } from '../components/FileDropZone';
+import { EegViewer } from '@/components/EegViewer';
+import { FileDropZone } from '@/components/FileDropZone';
+import { FullWidthLayout } from '@/components/FullWidthLayout';
+import { NiiViewer } from '@/components/NiiViewer';
+import { SplitPane } from '@/components/SplitPane';
+import { ThemeToggle } from '@/components/ThemeToggle';
+import { ResearchUseBadge } from '@/components/VidepeLogo';
+import { VidepeTitle } from '@/components/VidepeTitle';
 // Utils
-import { filesToLayers, rotateViews } from '../utils/NiiViewer.utils';
-import { IMAGING_DROPZONE_DESCRIPTION } from '@/utils/imagingFormats';
-import { cn } from '@/utils/utils';
-import { buildElectrodeLayer } from '../utils/eegTopographyUtils';
 import {
   EEG_FORMAT_EXTENSIONS,
   ELEC_POS_EXTENSIONS,
   INV_SOLUTIONS_EXTENSIONS,
   MONTAGE_EXTENSIONS,
   SUPPORTED_EEG_FORMATS,
-} from '../loaders/eegFormatRegistry';
+} from '@/loaders/eegFormatRegistry';
+import { buildElectrodeLayer } from '@/utils/eegTopographyUtils';
+import { IMAGING_DROPZONE_DESCRIPTION } from '@/utils/imagingFormats';
+import { filesToLayers, NII_LOADING_TOAST_ID, rotateViews } from '@/utils/NiiViewer.utils';
+import { cn } from '@/utils/utils';
 // Hooks
-import { useEegFileIntake } from '../hooks/useEegFileIntake';
-import { useElectricalSourceImaging } from '../hooks/useElectricalSourceImaging';
-import { useDemoData } from '../hooks/useDemoData';
-import { useShanoirSession } from '../shanoir/ShanoirSessionContext';
-import { useShanoirData } from '../shanoir/useShanoirData';
-import { useHostAppSession } from '../hostApp/HostAppSessionContext';
-import { useHostAppData } from '../hostApp/useHostAppData';
+import { useDemoData } from '@/hooks/useDemoData';
+import { useEegFileIntake } from '@/hooks/useEegFileIntake';
+import { useElectricalSourceImaging } from '@/hooks/useElectricalSourceImaging';
+import { useFileIntake } from '@/hooks/useFileIntake';
+import { useHostAppSession } from '@/hostApp/HostAppSessionContext';
+import { useHostAppData } from '@/hostApp/useHostAppData';
+import { useShanoirSession } from '@/shanoir/ShanoirSessionContext';
+import { useShanoirData } from '@/shanoir/useShanoirData';
+
 // Assets
-import shanoirLogo from '@/assets/shanoirLogoBlack.svg';
 import neuxelecLogo from '@/assets/neuxelec_logo.ico';
+import shanoirLogo from '@/assets/shanoirLogoBlack.svg';
 
 // Shared title styling — keeps "Neuroimaging" and the toggle's labels visually
 // consistent, and both header bars the same height (TrafficLightButtons are 16px tall).
@@ -140,7 +142,6 @@ export const PatientView = () => {
     customElecPosFileName,
     droppedMontage,
     handleElecPosFile,
-    handleMontageFile,
     handleEegFiles,
     resetIntake,
   } = useEegFileIntake({
@@ -194,6 +195,9 @@ export const PatientView = () => {
   const electrodeLayer = useMemo(() => {
     return electrodeRenderEnabled ? buildElectrodeLayer(electrodeSnapshot ?? {}) : null;
   }, [electrodeRenderEnabled, electrodeSnapshot]);
+
+  // NiiViewer puts its own add-to-the-loaded-images handler here, so files dropped on any zone can be appended to what's shown
+  const appendImagingFilesRef = useRef(null);
 
   // Whether the Neuroimaging pane currently has anything to show — same condition that
   // decides whether NiiViewer is mounted at all (below) and whether its reset button appears.
@@ -272,18 +276,31 @@ export const PatientView = () => {
   };
 
   // Handler for when imaging files are dropped or selected. It reads the files as ArrayBuffers and prepares them for visualization, updating state accordingly.
-  // NiiViewer shows its own loading/success toast once mounted, so this just sets layers and surfaces errors.
-  const handleImagingFiles = async (files) => {
+  // Shows the loading toast from the drop: converting a DICOM series can take seconds before
+  // NiiViewer mounts and takes over the toast (same id) to turn it into its success message.
+  const loadImagingFiles = async (files) => {
     setIsLoading(true);
+    toast.loading('Loading imaging data…', { id: NII_LOADING_TOAST_ID });
     try {
       const result = await filesToLayers(files);
       setLayers(result);
+      // nothing to show, so NiiViewer won't mount to take the toast over
+      if (result.length === 0) toast.dismiss(NII_LOADING_TOAST_ID);
     } catch (err) {
-      toast.error(`Error loading imaging data:\n${err.message}`);
+      // replaces the loading toast (same id), so it doesn't keep spinning
+      toast.error(`Error loading imaging data:\n${err.message}`, { id: NII_LOADING_TOAST_ID });
     } finally {
       setIsLoading(false);
     }
   };
+
+  const { handleFiles } = useFileIntake({
+    isEegLoaded: Boolean(eeg),
+    handleEegFiles,
+    loadImagingFiles,
+    appendImagingFilesRef,
+    isImagingLoaded: niiViewerHasContent,
+  });
 
   // Top-bar "Reset" button — clears both panels back to their empty drop zone state, as
   // if the page had just loaded. Superset of handleEegReset + handleNiiReset below, plus
@@ -488,8 +505,6 @@ export const PatientView = () => {
               esiSeegChannelNames={esiSeegChannelNames}
               droppedMontage={droppedMontage}
               onElecPosFile={handleElecPosFile}
-              onInverseSolutionFile={handleInverseSolutionFile}
-              onMontageFile={handleMontageFile}
               onElectrodeSnapshotChange={setElectrodeSnapshot}
               onChannelSnapshotChange={setChannelSnapshot}
               onChannelTypesChange={setChannelTypes}
@@ -499,11 +514,12 @@ export const PatientView = () => {
               esiEnabled={esiEnabled}
               onEsiEnabledChange={setEsiEnabled}
               onChannelPositionClick={handleChannelPositionClick}
+              onFiles={handleFiles}
             />
           ) : (
             <div className="h-full p-2">
               <FileDropZone
-                onFiles={handleEegFiles}
+                onFiles={handleFiles}
                 accepted_formats={EEG_DROPZONE_ACCEPTED_FORMATS}
                 label={'Drop EEG files'}
                 description={EEG_DROPZONE_DESCRIPTION}
@@ -539,13 +555,15 @@ export const PatientView = () => {
               onLoadError={handleLoadError}
               clickedEegChannelPos={clickedEegChannelPos}
               nvTopoRef={nvRef_eegtopo}
+              appendImagingFilesRef={appendImagingFilesRef}
+              onFiles={handleFiles}
             />
           ) : (
             <div className="h-full p-2">
               {/* No accepted_formats: NiiVue reads dozens of formats beyond the listed ones, and an
                   accept list would hide those in the file picker. The description says so. */}
               <FileDropZone
-                onFiles={handleImagingFiles}
+                onFiles={handleFiles}
                 label="Drop imaging files"
                 description={IMAGING_DROPZONE_DESCRIPTION}
                 className="h-full min-h-48"

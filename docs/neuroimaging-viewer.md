@@ -23,15 +23,17 @@ The layer state is the source of truth: NiiVue only draws what the cards say. Fo
 
 ### Where layers come from
 
-| Entry point                       | Route                                                                                           | Reducer action         |
-| --------------------------------- | ----------------------------------------------------------------------------------------------- | ---------------------- |
-| Initial "Drop imaging files" zone | `handleImagingFiles` in `PatientView.jsx` → `filesToLayers` → `layers` prop → `useLayerLoader`  | `LOAD_FILE_LAYERS`     |
-| Demo data                         | `useDemoData` → `layers` prop → `useLayerLoader`                                                | `LOAD_FILE_LAYERS`     |
-| Shanoir or host-app launch        | `selectImagingFiles` / `sortFilesByViewer` → `filesToLayers` → `layers` prop → `useLayerLoader` | `LOAD_FILE_LAYERS`     |
-| Compact dropzone under the cards  | `handleImagingFiles` in `NiiViewer.jsx` → `filesToLayers` → loaded directly                     | `APPEND_FILE_LAYERS`   |
-| EEG side (electrodes, ESI)        | `electrodeLayer` / `esiLayer` props → `useElectrodeConnectome` / `useEsiLayer`                  | `SYNC_GENERATED_LAYER` |
+| Entry point                          | Route                                                                                                                   | Reducer action         |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| Any drop zone, viewer empty          | `useFileIntake` → `loadImagingFiles` in `PatientView.jsx` → `filesToLayers` → `layers` prop → `useLayerLoader`          | `LOAD_FILE_LAYERS`     |
+| Any drop zone, viewer showing layers | `useFileIntake` → `appendImagingFilesRef` → `appendImagingFiles` in `NiiViewer.jsx` → `filesToLayers` → loaded directly | `APPEND_FILE_LAYERS`   |
+| Demo data                            | `useDemoData` → `layers` prop → `useLayerLoader`                                                                        | `LOAD_FILE_LAYERS`     |
+| Shanoir or host-app launch           | `selectImagingFiles` / `sortFileNamesByViewer` → `filesToLayers` → `layers` prop → `useLayerLoader`                     | `LOAD_FILE_LAYERS`     |
+| EEG side (electrodes, ESI)           | `electrodeLayer` / `esiLayer` props → `useElectrodeConnectome` / `useEsiLayer`                                          | `SYNC_GENERATED_LAYER` |
 
 `LOAD_FILE_LAYERS` replaces all file layers but keeps the generated ones; `APPEND_FILE_LAYERS` adds to what's already there.
+
+All four drop zones (both panels, empty or loaded) hand their files to `useFileIntake`. Dropped folders and zips are first read into plain files (`expandDroppedFiles`). `sortDroppedFiles` then splits the files: EEG files go to the EEG panel, known non-images (BIDS sidecars, text, documents) are skipped, and everything else comes here. NiiVue reports the files it can't read. `appendImagingFiles` lives in NiiViewer because it needs the viewer's own layer state, so NiiViewer hands it to PatientView through a ref (`useImperativeHandle`).
 
 ## Kind, owner and type
 
@@ -90,7 +92,7 @@ For volumes, `detectVolumeType` derives the type from the file name: first from 
 - **The initial dropzone's description:** a row per type, plus an "Other" row saying more formats work.
 - **Launches:** `LAUNCH_IMAGING_EXTENSIONS` is the whitelist for files handed over by Shanoir or a host app. A launch includes sidecars, so only listed formats are taken, and `.json` is left out so a BIDS sidecar isn't loaded as a connectome.
 
-The dropzones don't filter: a drop takes any file, and the file pickers have no `accept` list.
+Drops don't use these lists: `sortDroppedFiles` sends every file that isn't EEG or a known non-image to the viewer, and the imaging file pickers have no `accept` list.
 
 ## Adding a new file format
 
@@ -157,7 +159,7 @@ NiiVue reads dozens of formats. An `accept` list would hide the unlisted ones in
 
 ### Launches skip `.json`
 
-A launch hands over everything at once, including BIDS sidecars, which are `.json` files. Taking `.json` would load every sidecar as a broken connectome, so launches only take `.jcon`. A dropped `.json` is still taken, because the user chose that file.
+A launch hands over everything at once, including BIDS sidecars, which are `.json` files. Taking `.json` would load every sidecar as a broken connectome, so launches only take `.jcon`. A drop can read its files, so `sortDroppedFiles` takes a `.json` that holds a `nodes` key (a connectome) and skips the rest.
 
 ## Code
 
@@ -166,10 +168,13 @@ A launch hands over everything at once, including BIDS sidecars, which are `.jso
 | `src/utils/imagingFormats.js`          | The listed formats, the dropzone description and the launch whitelist                           |
 | `src/utils/NiiViewer.utils.js`         | `filesToLayers`, `detectVolumeType`, `getInitialLayerSettings`, the two `sync*AndApplySettings` |
 | `src/state/layerState.js`              | The layer state: reducer, actions, selectors and the layer checks                               |
-| `src/components/NiiViewer.jsx`         | The viewer: compact dropzone, setting changes, delete and reorder                               |
+| `src/components/NiiViewer.jsx`         | The viewer: appending dropped files, setting changes, delete and reorder                        |
 | `src/hooks/useLayerLoader.js`          | Loads the `layers` prop into the layer state and NiiVue                                         |
 | `src/hooks/useElectrodeConnectome.js`  | The generated electrode connectome                                                              |
 | `src/hooks/useEsiLayer.js`             | The generated ESI layer, in connectome or volume mode                                           |
 | `src/hooks/useSharedNiiVueInstance.js` | The NiiVue instance, and clearing it on unmount                                                 |
 | `src/components/ImagingControls.jsx`   | The cards and which controls each one shows                                                     |
 | `src/utils/launchFiles.js`             | Which launched files go to the neuroimaging viewer                                              |
+| `src/hooks/useFileIntake.js`           | The shared intake of all drop zones: sends each dropped file to its panel                       |
+| `src/utils/sortDroppedFiles.js`        | Which dropped files go to the neuroimaging viewer, the EEG panel, or are skipped                |
+| `src/loaders/expandDroppedFiles.js`    | Reads dropped folders and zips into plain files                                                 |
