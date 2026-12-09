@@ -436,6 +436,10 @@ export const AboutPage = () => {
                     clip plane in 3D render
                   </li>
                   <li>
+                    <strong>Performance mode</strong> — lower render resolution for smoother 3D on
+                    HiDPI screens and phones, on automatically in narrow windows
+                  </li>
+                  <li>
                     <strong>Connectome sizing</strong> — node/edge size sliders for ESI and SEEG
                     electrode connectomes
                   </li>

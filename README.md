@@ -1,6 +1,6 @@
 # VIDEPE
 
-![Version](https://img.shields.io/badge/version-0.26.0-blue)
+![Version](https://img.shields.io/badge/version-0.27.0-blue)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.23312820.svg)](https://doi.org/10.5281/zenodo.23312820)
 
 **V**isualization & **I**ntegration of **D**ata for **E**pilepsy **P**resurgical **E**valuation
@@ -73,6 +73,7 @@ Full multiplanar and 3D rendering powered by [NiiVue](https://niivue.com/). Load
 - Drag-to-reorder layers, with a modality subtype label shown on each volume
 - Slice view buttons for axial, coronal, sagittal, multiplanar, and 3D render
 - Radiological/neurological convention toggle and clip plane toggle (3D render view only)
+- Performance mode toggle — renders at screen-pixel rather than full HiDPI resolution for smoother 3D on high-density screens and phones; turns on automatically when the window is narrower than 640px
 - Adjustable node/edge size for connectome layers (ESI, SEEG electrode and connectome files)
 
 ### Built-in Demo
