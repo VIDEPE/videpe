@@ -48,7 +48,7 @@ const computeMargin = (provider, windowSize) => {
  * Loads and maintains a buffer of EEG data around the currently visible
  * window, so navigation within the buffer doesn't require reloading.
  *
- * Returns `{ timestamps, channels, isLoading }`. `timestamps`/`channels`
+ * Returns `{ timestamps, channels, bufferStart, bufferEnd, isLoading }`. `timestamps`/`channels`
  * remain the previous buffer's data while a reload is in flight, and are
  * swapped atomically once the new buffer resolves — there is no
  * intermediate empty/cleared state, avoiding a flash on screen.
@@ -170,9 +170,12 @@ export function useEegBuffer(provider, startTime, windowSize) {
   }, []);
 
   // Return the current buffer data and loading state. If a load is in flight, the previous buffer's data is returned until the new buffer resolves.
+  // bufferStart/bufferEnd are the exact requested range — unlike the Float32 timestamps, which round in long recordings.
   return {
     timestamps: buffer?.timestamps ?? null,
     channels: buffer?.channels ?? null,
+    bufferStart: buffer?.bufferStart ?? null,
+    bufferEnd: buffer?.bufferEnd ?? null,
     isLoading,
   };
 }

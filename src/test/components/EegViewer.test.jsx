@@ -95,6 +95,13 @@ Cz\t0.0\t0.0\t88.0
 // covered by useElectrodeMatching.test.js.
 vi.mock('@/assets/electrode_positions/fsaverage_1005.tsv?raw', () => ({ default: MOCK_TSV }));
 
+// The real filterMontageRows, wrapped in a spy so the loading spinner tests can hold a
+// filter run in progress — every other test runs the real thing.
+vi.mock('@/utils/eegViewerUtils', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, filterMontageRows: vi.fn(actual.filterMontageRows) };
+});
+
 // Montage templates the dropdown offers — empty by default; the "file-backed montage
 // templates" tests below fill it with their own test template. The real bundled templates
 // are covered by useMontageTemplates.test.js.
@@ -1715,6 +1722,102 @@ describe('EegViewer — loading toast', () => {
     unmount();
 
     expect(toast.dismiss).toHaveBeenCalledWith(loadingId);
+  });
+});
+
+describe('EegViewer — loading spinner', () => {
+  const spinner = () => screen.queryByTestId('eeg-loading-spinner');
+
+  // A promise plus the function that resolves it, to hold a load or filter run in progress
+  const deferred = () => {
+    let resolve;
+    const promise = new Promise((r) => (resolve = r));
+    return { promise, resolve };
+  };
+
+  it('shows a spinner while the first buffer loads, and hides it once the traces are drawn', async () => {
+    const provider = makeProvider();
+    const chunk = deferred();
+    const realGetChunk = provider.getChunk.getMockImplementation();
+    provider.getChunk.mockImplementationOnce((start, end) =>
+      chunk.promise.then(() => realGetChunk(start, end))
+    );
+    render(<EegViewer provider={provider} channelNames={provider.channelNames} />);
+
+    expect(spinner()).toBeInTheDocument();
+
+    await act(async () => chunk.resolve());
+    await waitFor(() => expect(spinner()).not.toBeInTheDocument());
+  });
+
+  it('shows a spinner after jumping past the buffered data, until the new buffer is drawn', async () => {
+    // 1000 s at 1 Hz: the first buffer (window 20 s + 15 windows of margin) ends at 320 s
+    const LONG_TMAX = 1000;
+    const times = Array.from({ length: LONG_TMAX }, (_, i) => i);
+    const chunk = deferred();
+    const getLongChunk = async (start, end) => {
+      const inRange = times.filter((t) => t >= start && t <= end);
+      return {
+        timestamps: Float32Array.from(inRange),
+        channels: channelNames.map(() => Float32Array.from(inRange, () => 1)),
+      };
+    };
+    const provider = {
+      channelNames,
+      fs: 1,
+      tMax: LONG_TMAX,
+      getChunk: vi
+        .fn(getLongChunk)
+        .mockImplementationOnce(getLongChunk) // first buffer: loads right away
+        .mockImplementationOnce((start, end) => chunk.promise.then(() => getLongChunk(start, end))),
+    };
+    const user = userEvent.setup();
+    await renderViewer(provider);
+    expect(spinner()).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Jump to end' }));
+    expect(spinner()).toBeInTheDocument();
+
+    // the reload is throttled, so wait until it has actually asked for the new buffer
+    await waitFor(() => expect(provider.getChunk).toHaveBeenCalledTimes(2));
+    await act(async () => chunk.resolve());
+    await waitFor(() => expect(spinner()).not.toBeInTheDocument());
+  });
+
+  it('hides the spinner at the very end of a long, high-rate recording', async () => {
+    // 10 h at 2048 Hz: Float32 sample times near the end round off by more than a sample,
+    // so the spinner must not judge coverage from them. Two samples per chunk stand in for the
+    // buffer; their times are rounded the way the loaders' Float32Arrays round them.
+    const fs = 2048;
+    const tMax = (36000 * fs + 4) / fs;
+    const getChunk = vi.fn(async (start, end) => ({
+      timestamps: Float32Array.from([start, end - 1 / fs]),
+      channels: channelNames.map(() => Float32Array.from([1, 1])),
+    }));
+    const user = userEvent.setup();
+    await renderViewer({ channelNames, fs, tMax, getChunk });
+
+    await user.click(screen.getByRole('button', { name: 'Jump to end' }));
+
+    await waitFor(() => expect(spinner()).not.toBeInTheDocument());
+  });
+
+  it('shows a spinner while the traces are re-filtered for a new montage', async () => {
+    const { filterMontageRows } = await import('@/utils/eegViewerUtils');
+    const user = userEvent.setup();
+    await renderViewer();
+    expect(spinner()).not.toBeInTheDocument();
+
+    const filterRun = deferred();
+    const realFilter = filterMontageRows.getMockImplementation();
+    filterMontageRows.mockImplementationOnce((...args) =>
+      filterRun.promise.then(() => realFilter(...args))
+    );
+    await user.selectOptions(screen.getByTestId('montage-template-select'), 'average');
+    expect(spinner()).toBeInTheDocument();
+
+    await act(async () => filterRun.resolve());
+    await waitFor(() => expect(spinner()).not.toBeInTheDocument());
   });
 });
 

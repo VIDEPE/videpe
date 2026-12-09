@@ -55,6 +55,19 @@ describe('useEegBuffer — initial load', () => {
     expect(result.current.channels).not.toBeNull();
   });
 
+  it('returns the exact time range the buffer was loaded for, null until it arrives', async () => {
+    const provider = makeProvider(10000);
+    const { result } = renderHook(() => useEegBuffer(provider, 500, WINDOW_SIZE));
+
+    expect(result.current.bufferStart).toBeNull();
+    expect(result.current.bufferEnd).toBeNull();
+
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    expect(result.current.bufferStart).toBe(500 - BUFFER_MARGIN);
+    expect(result.current.bufferEnd).toBe(500 + WINDOW_SIZE + BUFFER_MARGIN);
+  });
+
   it('clamps the buffer to [0, tMax] near the start of the recording', async () => {
     const provider = makeProvider(100);
     const { result } = renderHook(() => useEegBuffer(provider, 0, 20));
