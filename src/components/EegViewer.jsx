@@ -2,6 +2,7 @@
 import { createPortal } from 'react-dom';
 import UplotReact from 'uplot-react';
 import { cn } from '../utils/utils';
+import { LoadingSpinner } from '@/components/LoadingSpinner';
 import toast from 'react-hot-toast';
 import 'uplot/dist/uPlot.min.css';
 import { useTheme } from '@/hooks/useTheme';
@@ -1366,14 +1367,14 @@ export const EegViewer = ({
                 this floor, the whole viewer overflows into the pane's scroll container instead
                 of the plots collapsing to nothing. */}
             <div className="flex-1 relative" style={{ minHeight: MIN_CHANNEL_AREA_HEIGHT }}>
-              {/* Loading spinner overlay (same spinner as NiiViewer's) — pointer-events-none so
-                  the plots underneath can still be scrolled and clicked */}
+              {/* Loading spinner overlay — pointer-events-none so the plots underneath can
+                  still be scrolled and clicked */}
               {isTracesPending && (
                 <div
                   data-testid="eeg-loading-spinner"
                   className="absolute inset-0 z-10 flex items-center justify-center pointer-events-none"
                 >
-                  <div className="h-10 w-10 animate-spin rounded-full border-4 border-border border-t-primary" />
+                  <LoadingSpinner />
                 </div>
               )}
               {/* containerRef is on the scroll div itself: absolute inset-0 fixes its size so
