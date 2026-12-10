@@ -74,7 +74,6 @@ Full multiplanar and 3D rendering powered by [NiiVue](https://niivue.com/). Load
 - Slice view buttons for axial, coronal, sagittal, multiplanar, and 3D render
 - Radiological/neurological convention toggle and clip plane toggle (3D render view only)
 - Performance mode toggle — renders at screen-pixel rather than full HiDPI resolution for smoother 3D on high-density screens and phones; turns on automatically when the window is narrower than 640px
-- Expand toggle — hides the layer settings so the canvas fills the whole panel
 - Adjustable node/edge size for connectome layers (ESI, SEEG electrode and connectome files)
 
 ### Built-in Demo
