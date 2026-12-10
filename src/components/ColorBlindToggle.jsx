@@ -3,7 +3,7 @@ import { useColorBlindMode } from '@/hooks/useColorBlindMode';
 
 // App-wide colorblind colormap toggle — switches every blue-white-red voltage map (EEG
 // topography, electrode matrix, 3D connectome voltages) to the cividis variant. Sized to sit
-// under the ThemeToggle in the PatientView header.
+// next to the ThemeToggle in the PatientView header.
 export const ColorBlindToggle = ({ className = '' }) => {
   const { isColorBlindMode, toggleColorBlindMode } = useColorBlindMode();
 

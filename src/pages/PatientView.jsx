@@ -1,5 +1,5 @@
 import { Niivue, DRAG_MODE } from '@niivue/niivue';
-import { ArrowLeft, Info } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ChevronUp, Info } from 'lucide-react';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import toast from 'react-hot-toast';
 import { Link } from 'react-router-dom';
@@ -91,6 +91,15 @@ export const PatientView = () => {
       document.removeEventListener('drop', prevent);
     };
   }, []);
+
+  // Banner collapse state: always starts expanded (not remembered across reloads). isBannerExpanding
+  // is true while the expand animation runs, as the content must stay clipped until it has finished.
+  const [isBannerCollapsed, setIsBannerCollapsed] = useState(false);
+  const [isBannerExpanding, setIsBannerExpanding] = useState(false);
+  const toggleBanner = () => {
+    setIsBannerExpanding(isBannerCollapsed);
+    setIsBannerCollapsed(!isBannerCollapsed);
+  };
 
   const [eeg, setEeg] = useState(null); // recording provider: { channelNames, fs, tMax, getChunk }
   const [eegSourceName, setEegSourceName] = useState(null); // name of the EEG recording loaded by a launching app (Shanoir: the dataset, host app: the file), shown in the EEG panel header
@@ -355,120 +364,176 @@ export const PatientView = () => {
 
   return (
     <FullWidthLayout>
-      {/* Top bar: 3-column grid with equal side columns (1fr | auto | 1fr), so the title stays
-          centered on the screen however wide the left/right content is */}
-      <div className="shrink-0 grid grid-cols-[1fr_auto_1fr] items-start border-b border-border">
-        {/* Left column: Back + the demo buttons (or, when launched: About + where the data came from) in normal flow — top bar never scrolls so fixed isn't needed */}
-        {/* self-stretch: full banner height, so the launched-mode logo row can center in the space below the About button */}
-        <div className="self-stretch flex flex-col items-start gap-2.5 px-5 py-2 z-10">
-          {isLaunched ? (
-            /* Launched from Shanoir or a host app: no Back (leaving the patient view would discard
-               the loaded data), but the About page in a new tab. BASE_URL drops the launch URL's
-               ?examinationId, so that tab opens plain VIDEPE instead of signing in and loading again.
-               (A host-app token isn't in the URL any more, and a new tab doesn't get this tab's
-               sessionStorage, so that tab doesn't relaunch either.) */
-            <a
-              href={`${import.meta.env.BASE_URL}#/about`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="button button-neutral flex items-center gap-2 whitespace-nowrap"
-              title="Opens in a new tab"
-            >
-              <Info size={16} /> About VIDEPE
-            </a>
-          ) : (
-            <Link
-              to="/"
-              className="button button-neutral flex items-center gap-2 whitespace-nowrap"
-            >
-              <ArrowLeft size={16} /> Back
-            </Link>
+      {/* Banner, collapsible to a slim strip */}
+      <div className="shrink-0 relative min-h-6 border-b border-border">
+        {/* Strip title, shown while collapsed */}
+        <span
+          data-testid="banner-strip-title"
+          aria-hidden={!isBannerCollapsed}
+          className={cn(
+            'absolute inset-x-0 top-0 h-6 flex items-center justify-center',
+            'text-sm font-medium text-heading select-none pointer-events-none',
+            'transition-opacity duration-200',
+            isBannerCollapsed ? 'opacity-100' : 'opacity-0'
           )}
-          {/* Normal VIDEPE Top button layout (Back + Demo buttons) */}
-          {shanoirSession ? (
-            /* Launched from Shanoir: the Shanoir logo instead of the demo/reset button.
-               max-w-none on the logos: Tailwind's base img max-width: 100% makes the grid count an
-               image as 0 wide when sizing the column, so it overlapped the title column's badge.
-               flex-wrap: on narrow screens the text moves below the logo instead of widening the page.
-               flex-1 content-center: fills the space below the About button, centered in it */
-            <div className="flex-1 flex flex-wrap content-center items-baseline gap-x-2 gap-y-1">
-              <img
-                src={shanoirLogo}
-                alt="Shanoir logo"
-                className="app-logo h-7 w-auto max-w-none"
-              />
-              <span className="text-xs text-foreground">
-                Examination ID: {shanoirSession.examinationId}
-              </span>
-            </div>
-          ) : hostAppSession ? (
-            /* Launched from a host app: its name and the launch's title, as plain text — no
-               logo, as the Shanoir logo is reserved for the official Shanoir collaboration.
-               Only NeuXelec has its own logo: an icon without the name in it, so the name stays,
-               and no app-logo class, as that would invert the logo's colors in dark mode.
-               flex-1 content-center: fills the space below the About button, centered in it */
-            <div className="flex-1 flex flex-wrap content-center items-center gap-x-2 gap-y-1">
-              {/* No flex-wrap: the logo and "Opened from …" always stay side by side */}
-              <div className="flex items-center gap-2">
-                {hostAppSession.appName === 'NeuXelec' && (
-                  <img src={neuxelecLogo} alt="NeuXelec logo" className="h-7 w-auto max-w-none" />
+        >
+          VIDEPE
+        </span>
+
+        {/* Banner content, animated like the imaging layer cards */}
+        <div
+          className={cn(
+            'grid transition-[grid-template-rows] duration-200 ease-in-out',
+            isBannerCollapsed ? 'grid-rows-[0fr]' : 'grid-rows-[1fr]'
+          )}
+          aria-hidden={isBannerCollapsed}
+          inert={isBannerCollapsed}
+          onTransitionEnd={(e) => {
+            if (e.target === e.currentTarget) setIsBannerExpanding(false);
+          }}
+        >
+          {/* Not clipped once open, so the RUO disclaimer card can open below the banner */}
+          <div className={cn((isBannerCollapsed || isBannerExpanding) && 'overflow-hidden')}>
+            {/* Top bar: 3-column grid with equal side columns (1fr | auto | 1fr), so the title stays
+                centered on the screen however wide the left/right content is */}
+            <div className="grid grid-cols-[1fr_auto_1fr] items-start">
+              {/* Left column: Back + the demo buttons (or, when launched: About + where the data came from) in normal flow — top bar never scrolls so fixed isn't needed */}
+              {/* self-stretch: full banner height, so the launched-mode logo row can center in the space below the About button */}
+              <div className="self-stretch flex flex-col items-start gap-2.5 px-5 py-2 z-10">
+                {isLaunched ? (
+                  /* Launched from Shanoir or a host app: no Back (leaving the patient view would discard
+                     the loaded data), but the About page in a new tab. BASE_URL drops the launch URL's
+                     ?examinationId, so that tab opens plain VIDEPE instead of signing in and loading again.
+                     (A host-app token isn't in the URL any more, and a new tab doesn't get this tab's
+                     sessionStorage, so that tab doesn't relaunch either.) */
+                  <a
+                    href={`${import.meta.env.BASE_URL}#/about`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="button button-neutral flex items-center gap-2 whitespace-nowrap"
+                    title="Opens in a new tab"
+                  >
+                    <Info size={16} /> About VIDEPE
+                  </a>
+                ) : (
+                  <Link
+                    to="/"
+                    className="button button-neutral flex items-center gap-2 whitespace-nowrap"
+                  >
+                    <ArrowLeft size={16} /> Back
+                  </Link>
                 )}
-                <span className="text-xs font-bold text-foreground">
-                  Opened from {hostAppSession.appName}
-                </span>
+                {/* Normal VIDEPE Top button layout (Back + Demo buttons) */}
+                {shanoirSession ? (
+                  /* Launched from Shanoir: the Shanoir logo instead of the demo/reset button.
+                     max-w-none on the logos: Tailwind's base img max-width: 100% makes the grid count an
+                     image as 0 wide when sizing the column, so it overlapped the title column's badge.
+                     flex-wrap: on narrow screens the text moves below the logo instead of widening the page.
+                     flex-1 content-center: fills the space below the About button, centered in it */
+                  <div className="flex-1 flex flex-wrap content-center items-baseline gap-x-2 gap-y-1">
+                    <img
+                      src={shanoirLogo}
+                      alt="Shanoir logo"
+                      className="app-logo h-7 w-auto max-w-none"
+                    />
+                    <span className="text-xs text-foreground">
+                      Examination ID: {shanoirSession.examinationId}
+                    </span>
+                  </div>
+                ) : hostAppSession ? (
+                  /* Launched from a host app: its name and the launch's title, as plain text — no
+                     logo, as the Shanoir logo is reserved for the official Shanoir collaboration.
+                     Only NeuXelec has its own logo: an icon without the name in it, so the name stays,
+                     and no app-logo class, as that would invert the logo's colors in dark mode.
+                     flex-1 content-center: fills the space below the About button, centered in it */
+                  <div className="flex-1 flex flex-wrap content-center items-center gap-x-2 gap-y-1">
+                    {/* No flex-wrap: the logo and "Opened from …" always stay side by side */}
+                    <div className="flex items-center gap-2">
+                      {hostAppSession.appName === 'NeuXelec' && (
+                        <img
+                          src={neuxelecLogo}
+                          alt="NeuXelec logo"
+                          className="h-7 w-auto max-w-none"
+                        />
+                      )}
+                      <span className="text-xs font-bold text-foreground">
+                        Opened from {hostAppSession.appName}
+                      </span>
+                    </div>
+                    {hostAppTitle && (
+                      <span className="text-xs text-foreground italic">{hostAppTitle}</span>
+                    )}
+                  </div>
+                ) : (eeg || layers.length > 0 || pendingEegFiles.length > 0) && !loadingDemo ? (
+                  /* Normal VIDEPE with data loaded: one Reset button in place of the demo buttons.
+                     Not while a demo loads, as its EEG is set before its volumes: the demo buttons
+                     stay until the whole demo has loaded */
+                  <button
+                    type="button"
+                    className="button whitespace-nowrap"
+                    onClick={handleReset}
+                    disabled={isLoading || isShanoirLoading || isHostAppLoading}
+                    title="Reset both viewers"
+                  >
+                    Reset
+                  </button>
+                ) : (
+                  /* Normal VIDEPE without data: the EEG and iEEG demo buttons side by side. Both are
+                     disabled while either loads; only the clicked one says "Loading…" */
+                  <div className="flex gap-2">
+                    {DEMO_BUTTONS.map(({ key, label, title }) => (
+                      <button
+                        key={key}
+                        type="button"
+                        className={cn(
+                          'button whitespace-nowrap',
+                          loadingDemo !== key && 'button-neutral'
+                        )}
+                        onClick={() => handleLoadDemo(key)}
+                        disabled={isLoading || isShanoirLoading || isHostAppLoading}
+                        title={loadingDemo === key ? `Loading ${label} data…` : title}
+                      >
+                        {loadingDemo === key ? 'Loading…' : label}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
-              {hostAppTitle && (
-                <span className="text-xs text-foreground italic">{hostAppTitle}</span>
-              )}
+
+              {/* Center column: title, centered on the screen because the side columns are equally wide */}
+              <div className="flex flex-col items-center justify-center py-2 text-center select-none pointer-events-none">
+                {/* revealFrom="lg": the opened title also needs room for the side columns' content */}
+                <VidepeTitle revealFrom="lg" className="!mt-1.5 !mb-0" />{' '}
+                {/* ! is needed to overwrite the H1 class margins */}
+                <ResearchUseBadge className="pb-0.5" />
+              </div>
+
+              {/* Right column: colorblind and theme toggles */}
+              <div className="flex flex-row items-start justify-end px-1 pt-2">
+                <ColorBlindToggle className="" />
+                <ThemeToggle className="" />
+              </div>
             </div>
-          ) : (eeg || layers.length > 0 || pendingEegFiles.length > 0) && !loadingDemo ? (
-            /* Normal VIDEPE with data loaded: one Reset button in place of the demo buttons.
-               Not while a demo loads, as its EEG is set before its volumes: the demo buttons
-               stay until the whole demo has loaded */
-            <button
-              type="button"
-              className="button whitespace-nowrap"
-              onClick={handleReset}
-              disabled={isLoading || isShanoirLoading || isHostAppLoading}
-              title="Reset both viewers"
-            >
-              Reset
-            </button>
-          ) : (
-            /* Normal VIDEPE without data: the EEG and iEEG demo buttons side by side. Both are
-               disabled while either loads; only the clicked one says "Loading…" */
-            <div className="flex gap-2">
-              {DEMO_BUTTONS.map(({ key, label, title }) => (
-                <button
-                  key={key}
-                  type="button"
-                  className={cn(
-                    'button whitespace-nowrap',
-                    loadingDemo !== key && 'button-neutral'
-                  )}
-                  onClick={() => handleLoadDemo(key)}
-                  disabled={isLoading || isShanoirLoading || isHostAppLoading}
-                  title={loadingDemo === key ? `Loading ${label} data…` : title}
-                >
-                  {loadingDemo === key ? 'Loading…' : label}
-                </button>
-              ))}
-            </div>
+          </div>
+        </div>
+
+        {/* Collapse/expand button, above the panel header's X (right-3 + w-4: SplitPane's header padding and the X's width) */}
+        <div
+          className={cn(
+            'absolute right-3 h-6 w-4 flex items-center justify-center z-20',
+            isBannerCollapsed ? 'bottom-0' : 'bottom-1'
           )}
-        </div>
-
-        {/* Center column: title, centered on the screen because the side columns are equally wide */}
-        <div className="flex flex-col items-center justify-center py-2 text-center select-none pointer-events-none">
-          {/* revealFrom="lg": the opened title also needs room for the side columns' content */}
-          <VidepeTitle revealFrom="lg" className="!mt-1.5 !mb-0" />{' '}
-          {/* ! is needed to overwrite the H1 class margins */}
-          <ResearchUseBadge className="pb-0.5" />
-        </div>
-
-        {/* Right column: theme and colorblind toggles, spread evenly over the banner's height */}
-        <div className="self-stretch flex flex-col items-end justify-evenly px-5">
-          <ThemeToggle className="" />
-          <ColorBlindToggle className="-mt-2" />
+        >
+          <button
+            type="button"
+            onClick={toggleBanner}
+            className="button button-outline size-icon"
+            title={isBannerCollapsed ? 'Expand banner' : 'Collapse banner'}
+            aria-label={isBannerCollapsed ? 'Expand banner' : 'Collapse banner'}
+            aria-expanded={!isBannerCollapsed}
+          >
+            {isBannerCollapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+          </button>
         </div>
       </div>
 
