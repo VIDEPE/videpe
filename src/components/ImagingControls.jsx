@@ -748,7 +748,11 @@ export const ImagingControls = ({ entries, onSettingChange, onReorder, onDeleteL
   return (
     // onDragEnd fires when the user releases a drag; we forward it to onReorder (a callback prop from NiiViewer) so the parent can update layer order state and reload NiiVue
     <DragDropProvider onDragEnd={onReorder}>
-      <div className="flex flex-col gap-1 py-1 px-1">
+      {/* Card list, scrolls past its cap (fits one expanded card, and shows part of a 5th card as a scroll hint) or NiiViewer's panel cap */}
+      <div
+        data-testid="layer-card-list"
+        className="flex flex-col gap-1 py-1 px-1 min-h-0 max-h-[calc(9.25rem_+_8px)] overflow-y-auto themed-scrollbar"
+      >
         {entries.map(({ layer, settings }, index) => (
           <SortableSettingsCard
             key={layer.url}

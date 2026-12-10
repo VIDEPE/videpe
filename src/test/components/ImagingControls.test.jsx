@@ -37,6 +37,17 @@ const renderControls = (layers, settings, onSettingChange = vi.fn(), onDeleteLay
   );
 
 describe('ImagingControls', () => {
+  // jsdom has no layout, so the scrolling is checked on the classes
+  it('scrolls the card list when it is taller than the space it gets', () => {
+    renderControls([makeVolume('MRI', '/mri.nii')], [makeSettings()]);
+    expect(screen.getByTestId('layer-card-list')).toHaveClass('overflow-y-auto', 'min-h-0');
+  });
+
+  it('caps the card list at a height that still fits one fully expanded card', () => {
+    renderControls([makeVolume('MRI', '/mri.nii')], [makeSettings()]);
+    expect(screen.getByTestId('layer-card-list')).toHaveClass('max-h-[calc(9.25rem_+_8px)]');
+  });
+
   describe('header row', () => {
     it('renders one card per volume showing the volume label', () => {
       renderControls(

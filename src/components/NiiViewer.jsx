@@ -689,8 +689,9 @@ export const NiiViewer = ({
 
   return (
     <div className="h-full flex flex-col pb-2.5 px-2 gap-2">
-      {/* Controls panel, with a compact drop zone below it for loading additional files while the NiiViewer is active */}
-      <div className="flex flex-col">
+      {/* Controls panel, with a compact drop zone below it for loading additional files while the NiiViewer is active.
+          Capped at 30% of the viewer's height on short panes; shrink-0, so a growing canvas can't squeeze it */}
+      <div data-testid="nii-controls-panel" className="flex flex-col gap-1 max-h-[30%] shrink-0">
         <ImagingControls
           entries={layerState.entries}
           onSettingChange={handleSettingChange}
