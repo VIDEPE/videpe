@@ -2060,6 +2060,44 @@ describe('NiiViewer', () => {
     });
   });
 
+  describe('expand canvas toggle', () => {
+    const setup = async () => {
+      const { Niivue } = await import('@niivue/niivue');
+      render(<NiiViewer nvRef={{ current: new Niivue() }} layers={[]} />);
+      return screen.getByRole('button', { name: 'Expand canvas' });
+    };
+
+    it('starts off, with the layer controls panel shown', async () => {
+      const button = await setup();
+      expect(button).toHaveAttribute('aria-pressed', 'false');
+      expect(screen.getByTestId('nii-controls-panel')).not.toHaveClass('hidden');
+    });
+
+    it('hides the layer controls panel so the canvas fills the pane, and shows it again', async () => {
+      const button = await setup();
+      fireEvent.click(button);
+      expect(button).toHaveAttribute('aria-pressed', 'true');
+      // hidden rather than unmounted, so the cards keep their state (e.g. which one is expanded)
+      expect(screen.getByTestId('nii-controls-panel')).toHaveClass('hidden');
+      // top padding, so the canvas doesn't touch the top of the pane
+      expect(screen.getByTestId('nii-canvas-row').parentElement).toHaveClass('pt-2');
+
+      fireEvent.click(button);
+      expect(screen.getByTestId('nii-canvas-row').parentElement).not.toHaveClass('pt-2');
+      expect(button).toHaveAttribute('aria-pressed', 'false');
+      expect(screen.getByTestId('nii-controls-panel')).not.toHaveClass('hidden');
+    });
+
+    it('sits above the view buttons', async () => {
+      const button = await setup();
+      const viewGroup = screen.getByRole('group', { name: 'View' });
+      // DOCUMENT_POSITION_FOLLOWING: the view group comes after the toggle in the document
+      expect(
+        button.compareDocumentPosition(viewGroup) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+    });
+  });
+
   describe('canvas resize handle', () => {
     const setup = async () => {
       const { Niivue } = await import('@niivue/niivue');
