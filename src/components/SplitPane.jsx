@@ -2,6 +2,7 @@ import { useRef, useState, useEffect, useCallback } from 'react';
 import { TrafficLightButtons } from './TrafficLightButtons';
 import { usePointerDrag } from '@/hooks/usePointerDrag';
 import { useDoubleClickToDefault } from '@/hooks/useSingleAndDoubleClick';
+import { emptySpaceDoubleClickProps } from '@/utils/emptySpaceDoubleClick';
 
 export const COLUMN_BREAKPOINT = 640; // px — matches Tailwind's 'sm' breakpoint; below this the panels stack vertically
 const MIN_PANEL_PX = 150; // minimum panel height in column mode — clamp tightens on short screens automatically
@@ -147,7 +148,10 @@ export const SplitPane = ({
 
   // Helper to render the header for each panel, with label and control buttons
   const panelHeader = (label, side, onReset) => (
-    <div className="shrink-0 flex items-center justify-between px-3 py-1 border-b border-border bg-surface">
+    <div
+      className="shrink-0 flex items-center justify-between px-3 py-1 border-b border-border bg-surface"
+      {...emptySpaceDoubleClickProps(() => toggleMaximize(side))}
+    >
       {/* min-w-0: lets the label shrink (and truncate) instead of pushing the buttons away */}
       <h2 style={{ margin: 0 }} className="min-w-0 select-none pointer-events-none">
         {label}
@@ -157,6 +161,7 @@ export const SplitPane = ({
         isSwapped={swapped}
         onMaximize={() => toggleMaximize(side)}
         isMaximized={maximized === side}
+        maximizeHint="or double-click the header"
         onClose={onReset}
         closeTitle="Reset viewer"
       />

@@ -24,6 +24,7 @@ import {
 import { buildElectrodeLayer } from '@/utils/eegTopographyUtils';
 import { IMAGING_DROPZONE_DESCRIPTION } from '@/utils/imagingFormats';
 import { filesToLayers, NII_LOADING_TOAST_ID, rotateViews } from '@/utils/NiiViewer.utils';
+import { emptySpaceDoubleClickProps } from '@/utils/emptySpaceDoubleClick';
 import { cn } from '@/utils/utils';
 // Hooks
 import { useDemoData } from '@/hooks/useDemoData';
@@ -365,7 +366,11 @@ export const PatientView = () => {
   return (
     <FullWidthLayout>
       {/* Banner, collapsible to a slim strip */}
-      <div className="shrink-0 relative min-h-6 border-b border-border">
+      <div
+        data-testid="banner"
+        className="shrink-0 relative min-h-6 border-b border-border"
+        {...emptySpaceDoubleClickProps(toggleBanner)}
+      >
         {/* Strip title, shown while collapsed */}
         <span
           data-testid="banner-strip-title"
@@ -528,7 +533,11 @@ export const PatientView = () => {
             type="button"
             onClick={toggleBanner}
             className="button button-outline size-icon"
-            title={isBannerCollapsed ? 'Expand banner' : 'Collapse banner'}
+            title={
+              isBannerCollapsed
+                ? 'Expand banner (or double-click the strip)'
+                : 'Collapse banner (or double-click empty banner space)'
+            }
             aria-label={isBannerCollapsed ? 'Expand banner' : 'Collapse banner'}
             aria-expanded={!isBannerCollapsed}
           >

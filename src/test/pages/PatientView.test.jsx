@@ -421,6 +421,49 @@ describe('PatientView — collapsible banner', () => {
     );
     expect(screen.getByRole('link', { name: /back/i })).toBeInTheDocument();
   });
+
+  it('mentions the double-click in the button tooltip', async () => {
+    renderPatientView();
+    expect(screen.getByRole('button', { name: 'Collapse banner' })).toHaveAttribute(
+      'title',
+      expect.stringMatching(/double-click/i)
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Collapse banner' }));
+    expect(screen.getByRole('button', { name: 'Expand banner' })).toHaveAttribute(
+      'title',
+      expect.stringMatching(/double-click/i)
+    );
+  });
+
+  it('collapses and expands on a double-click on empty banner space', () => {
+    renderPatientView();
+    fireEvent.doubleClick(screen.getByTestId('banner'));
+    expect(screen.getByRole('button', { name: 'Expand banner' })).toBeInTheDocument();
+
+    fireEvent.doubleClick(screen.getByTestId('banner'));
+    expect(screen.getByRole('button', { name: 'Collapse banner' })).toBeInTheDocument();
+  });
+
+  it('ignores a double-click on a button or link in the banner', () => {
+    renderPatientView();
+    fireEvent.doubleClick(screen.getByRole('button', { name: 'EEG Demo' }));
+    fireEvent.doubleClick(screen.getByRole('link', { name: /back/i }));
+    expect(screen.getByRole('button', { name: 'Collapse banner' })).toBeInTheDocument();
+  });
+
+  it('ignores a double-click on the collapse button itself', () => {
+    renderPatientView();
+    fireEvent.doubleClick(screen.getByRole('button', { name: 'Collapse banner' }));
+    expect(screen.getByRole('button', { name: 'Collapse banner' })).toBeInTheDocument();
+  });
+
+  it('ignores a double-click on the RUO disclaimer text, so words can still be selected', () => {
+    renderPatientView();
+    const badge = screen.getByRole('button', { name: /for research use only/i });
+    const card = document.getElementById(badge.getAttribute('aria-controls'));
+    fireEvent.doubleClick(card.querySelector('p'));
+    expect(screen.getByRole('button', { name: 'Collapse banner' })).toBeInTheDocument();
+  });
 });
 
 describe('PatientView — button label', () => {
