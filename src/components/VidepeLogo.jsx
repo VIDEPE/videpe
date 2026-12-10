@@ -109,7 +109,8 @@ export function ResearchUseBadge({ className = '' }) {
         aria-controls={cardId}
         onClick={() => setIsOpen(!isOpen)}
         className={cn(
-          'text-xs text-foreground/40 hover:text-foreground cursor-pointer',
+          // leading-tight: an arbitrary text size doesn't set a line height, so it would inherit the page's 26px
+          'text-[0.65rem] leading-tight text-foreground/40 hover:text-foreground cursor-pointer',
           'border border-border/60 rounded-full hover:border-border',
           'px-2 py-0.5'
         )}

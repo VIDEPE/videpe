@@ -359,7 +359,7 @@ export const PatientView = () => {
           centered on the screen however wide the left/right content is */}
       <div className="shrink-0 grid grid-cols-[1fr_auto_1fr] items-start border-b border-border">
         {/* Left column: Back + the demo buttons (or, when launched: About + where the data came from) in normal flow — top bar never scrolls so fixed isn't needed */}
-        <div className="flex flex-col items-start gap-2 px-5 py-3 z-10">
+        <div className="flex flex-col items-start gap-2.5 px-5 py-2 z-10">
           {isLaunched ? (
             /* Launched from Shanoir or a host app: no Back (leaving the patient view would discard
                the loaded data), but the About page in a new tab. BASE_URL drops the launch URL's
@@ -389,7 +389,7 @@ export const PatientView = () => {
                max-w-none on the logos: Tailwind's base img max-width: 100% makes the grid count an
                image as 0 wide when sizing the column, so it overlapped the title column's badge.
                flex-wrap: on narrow screens the text moves below the logo instead of widening the page */
-            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 pt-2">
+            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 pt-1">
               <img
                 src={shanoirLogo}
                 alt="Shanoir logo"
@@ -404,7 +404,7 @@ export const PatientView = () => {
                logo, as the Shanoir logo is reserved for the official Shanoir collaboration.
                Only NeuXelec has its own logo: an icon without the name in it, so the name stays,
                and no app-logo class, as that would invert the logo's colors in dark mode */
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-2">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-1">
               {/* No flex-wrap: the logo and "Opened from …" always stay side by side */}
               <div className="flex items-center gap-2">
                 {hostAppSession.appName === 'NeuXelec' && (
@@ -456,18 +456,16 @@ export const PatientView = () => {
 
         {/* Center column: title, centered on the screen because the side columns are equally wide */}
         <div className="flex flex-col items-center justify-center py-2 text-center select-none pointer-events-none">
-          {/* revealFrom="xl": the opened title also needs room for the side columns' content */}
-          <VidepeTitle revealFrom="lg" className="!mb-2" />{' '}
+          {/* revealFrom="lg": the opened title also needs room for the side columns' content */}
+          <VidepeTitle revealFrom="lg" className="!mt-1.5 !mb-0" />{' '}
           {/* ! is needed to overwrite the H1 class margins */}
           <ResearchUseBadge className="pb-0.5" />
         </div>
 
-        {/* Right column: ThemeToggle rendered inline (not fixed) — top bar never scrolls so fixed isn't needed,
-            and inline keeps it locked to the layout as the window resizes. The app-wide colorblind
-            colormap toggle sits right below it. */}
-        <div className="flex flex-col items-end px-5 pt-3">
+        {/* Right column: theme and colorblind toggles, spread evenly over the banner's height */}
+        <div className="self-stretch flex flex-col items-end justify-evenly px-5">
           <ThemeToggle className="" />
-          <ColorBlindToggle className="-mt-1" />
+          <ColorBlindToggle className="-mt-2" />
         </div>
       </div>
 
