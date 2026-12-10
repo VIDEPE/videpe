@@ -1,4 +1,4 @@
-// A double-click on these is ignored: i.e. meant controls with their own click behaviour, and text mean to be selectable
+// A double-click on these is ignored: controls with their own click behaviour, and text meant to be selectable.
 // To exclude any other element, such as a drag handle, add data-no-double-click to it.
 const NOT_EMPTY_SPACE = 'button, a, input, select, textarea, .select-text, [data-no-double-click]';
 
