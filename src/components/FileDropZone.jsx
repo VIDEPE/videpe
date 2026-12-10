@@ -27,15 +27,16 @@ export const FileDropZone = ({
 
   const handleDragLeave = () => setIsDraggingOver(false);
 
-  // Expands dropped/picked files, folders and zips, then hands the files to onFiles in one call
+  // Expands dropped/picked files, folders and zips, then hands them to onFiles in one call
   const handleSources = async (sources) => {
     const { items, errors } = await expandDroppedFiles(sources);
     // one toast.error per error, naming it (test: the message contains e.g. 'broken.zip')
     errors.forEach((err) => {
       toast.error(`Couldn't open ${err.name}:\n${err.message}`);
     });
-    // pass the files of each item
-    if (items.length > 0) onFiles(items.map((item) => item.file));
+    // pass { file, path } items: the path in the drop tells the intake where each file came from
+    // (e.g. which BIDS subject and folder)
+    if (items.length > 0) onFiles(items);
   };
 
   const handleDrop = (e) => {

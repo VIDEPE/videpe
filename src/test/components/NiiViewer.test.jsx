@@ -15,17 +15,18 @@ import {
 import { NiiViewer as NiiViewerComponent } from '@/components/NiiViewer';
 import { dicomLoader } from '@niivue/dicom-loader';
 
-// NiiViewer wired the way PatientView wires it: its drop zone hands files to onFiles (the shared
-// intake), which appends imaging through appendImagingFilesRef. Here every dropped file goes
-// straight back to that append handler, so these tests keep exercising NiiViewer's own loading.
-// The sorting itself is tested in useFileIntake.test.js and sortDroppedFiles.test.js.
+// NiiViewer wired the way PatientView wires it: its drop zone hands { file, path } items to
+// onFiles (the shared intake), which appends imaging through appendImagingFilesRef. Here every
+// dropped file goes straight back to that append handler, so these tests keep exercising
+// NiiViewer's own loading. The sorting itself is tested in useFileIntake.test.js and
+// sortDroppedFiles.test.js.
 function NiiViewer(props) {
   const appendImagingFilesRef = useRef(null);
   return (
     <NiiViewerComponent
       {...props}
       appendImagingFilesRef={appendImagingFilesRef}
-      onFiles={(files) => appendImagingFilesRef.current?.(files)}
+      onFiles={(items) => appendImagingFilesRef.current?.(items.map((item) => item.file))}
     />
   );
 }

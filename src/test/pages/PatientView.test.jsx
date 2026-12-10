@@ -160,7 +160,14 @@ vi.mock('@/components/EegViewer', () => ({
         <button
           type="button"
           data-testid="trigger-inverse-solution-file"
-          onClick={() => onFiles?.([new File([''], 'sub-19_inversefilters.mat')])}
+          onClick={() =>
+            onFiles?.([
+              {
+                file: new File([''], 'sub-19_inversefilters.mat'),
+                path: 'sub-19_inversefilters.mat',
+              },
+            ])
+          }
         >
           trigger-inverse-solution-file
         </button>
@@ -336,16 +343,23 @@ vi.mock('@/utils/electricalSourceImagingUtils', async (importOriginal) => {
 
 const makeFile = (name) => new File([''], name);
 
-// Returns the onFiles prop from the most recent render of the EEG drop zone
+// A drop zone hands on { file, path } items; a loose file's path is its name
+const asDropItems = (files) => files.map((file) => ({ file, path: file.name }));
+
+// Returns the onFiles prop from the most recent render of the EEG drop zone, taking plain Files
+// (wrapped as the zone would)
 const getEegOnFiles = () => {
   const calls = FileDropZone.mock.calls.filter(([p]) => p.label === 'Drop EEG files');
-  return calls.at(-1)[0].onFiles;
+  const onFiles = calls.at(-1)[0].onFiles;
+  return (files) => onFiles(asDropItems(files));
 };
 
-// Returns the onFiles prop from the most recent render of the imaging drop zone
+// Returns the onFiles prop from the most recent render of the imaging drop zone, taking plain
+// Files (wrapped as the zone would)
 const getImagingOnFiles = () => {
   const calls = FileDropZone.mock.calls.filter(([p]) => p.label === 'Drop imaging files');
-  return calls.at(-1)[0].onFiles;
+  const onFiles = calls.at(-1)[0].onFiles;
+  return (files) => onFiles(asDropItems(files));
 };
 
 // The two demo buttons, shown side by side while nothing is loaded (the clicked one says

@@ -2104,7 +2104,9 @@ describe('EegViewer — persistent electrode position dropzone', () => {
       .closest('div[class]');
     fireEvent.drop(zone, { dataTransfer: { files: [mtgFile] } });
 
-    await waitFor(() => expect(onFiles).toHaveBeenCalledWith([mtgFile]));
+    await waitFor(() =>
+      expect(onFiles).toHaveBeenCalledWith([{ file: mtgFile, path: 'my_montage.mtg' }])
+    );
   });
 
   it('hands a picked file to onFiles', async () => {
@@ -2122,7 +2124,7 @@ describe('EegViewer — persistent electrode position dropzone', () => {
     const input = document.querySelector('input[type="file"]');
     await userEvent.upload(input, file);
 
-    await waitFor(() => expect(onFiles).toHaveBeenCalledWith([file]));
+    await waitFor(() => expect(onFiles).toHaveBeenCalledWith([{ file, path: 'custom.elc' }]));
   });
 
   // StatusLed's own props→color/title mapping is unit-tested directly in
@@ -2441,7 +2443,13 @@ describe('EegViewer — persistent electrode position dropzone', () => {
       .closest('div[class]');
     fireEvent.drop(zone, { dataTransfer: { files: [elcFile, matFile, niiFile] } });
 
-    await waitFor(() => expect(onFiles).toHaveBeenCalledWith([elcFile, matFile, niiFile]));
+    await waitFor(() =>
+      expect(onFiles).toHaveBeenCalledWith([
+        { file: elcFile, path: 'positions.elc' },
+        { file: matFile, path: 'sub-19_inversefilters.mat' },
+        { file: niiFile, path: 'sub-01_T1w.nii' },
+      ])
+    );
     expect(onFiles).toHaveBeenCalledOnce();
     expect(toast.error).not.toHaveBeenCalled();
   });

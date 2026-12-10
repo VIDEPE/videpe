@@ -15,8 +15,9 @@ import { sortDroppedFiles } from '@/utils/sortDroppedFiles';
  * @param {{ current: ((files: File[]) => Promise) | null }} options.appendImagingFilesRef - set by
  *   NiiViewer to its own handler, which adds layers to the ones already shown.
  * @param {boolean} options.isImagingLoaded - NiiViewer is shown, so imaging is appended.
- * @returns {{ handleFiles: (files: File[]) => Promise<void> }} the onFiles for every drop zone;
- *   resolves once both viewers have finished loading.
+ * @returns {{ handleFiles: (items: { file: File, path: string }[]) => Promise<void> }} the
+ *   onFiles for every drop zone, taking the zone's { file, path } items (path = where the file
+ *   was in the drop); resolves once both viewers have finished loading.
  */
 export function useFileIntake({
   isEegLoaded,
@@ -25,7 +26,10 @@ export function useFileIntake({
   appendImagingFilesRef,
   isImagingLoaded,
 }) {
-  const handleFiles = async (files) => {
+  const handleFiles = async (items) => {
+    // The viewers only need the Files; the paths are for choosing what to load (BIDS)
+    const files = items.map((item) => item.file);
+
     // Split by viewer: EEG intake files, imaging files, and known non-images (see sortDroppedFiles)
     const { eegFiles, imagingFiles, skippedFiles } = await sortDroppedFiles(files);
 
