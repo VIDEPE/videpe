@@ -364,9 +364,9 @@ export const PatientView = () => {
 
   return (
     <FullWidthLayout>
-      {/* Banner, collapsible to a slim strip (min-h-6: a bit taller than the collapse button) */}
+      {/* Banner, collapsible to a slim strip */}
       <div className="shrink-0 relative min-h-6 border-b border-border">
-        {/* Slim strip title: only shown while the banner is collapsed */}
+        {/* Strip title, shown while collapsed */}
         <span
           data-testid="banner-strip-title"
           aria-hidden={!isBannerCollapsed}
@@ -380,8 +380,7 @@ export const PatientView = () => {
           VIDEPE
         </span>
 
-        {/* Banner content: animates its grid row between 0fr and 1fr, like the imaging layer cards.
-            inert while collapsed, so Tab and screen readers skip the hidden buttons */}
+        {/* Banner content, animated like the imaging layer cards */}
         <div
           className={cn(
             'grid transition-[grid-template-rows] duration-200 ease-in-out',
@@ -393,8 +392,7 @@ export const PatientView = () => {
             if (e.target === e.currentTarget) setIsBannerExpanding(false);
           }}
         >
-          {/* Clipped only while collapsed or expanding: once open, the RUO disclaimer card has to
-              overflow below the banner */}
+          {/* Not clipped once open, so the RUO disclaimer card can open below the banner */}
           <div className={cn((isBannerCollapsed || isBannerExpanding) && 'overflow-hidden')}>
             {/* Top bar: 3-column grid with equal side columns (1fr | auto | 1fr), so the title stays
                 centered on the screen however wide the left/right content is */}
@@ -510,26 +508,33 @@ export const PatientView = () => {
                 <ResearchUseBadge className="pb-0.5" />
               </div>
 
-              {/* Right column: theme and colorblind toggles, spread evenly over the banner's height */}
-              <div className="self-stretch flex flex-col items-end justify-evenly px-5">
+              {/* Right column: colorblind and theme toggles */}
+              <div className="flex flex-row items-start justify-end px-1 pt-2">
+                <ColorBlindToggle className="" />
                 <ThemeToggle className="" />
-                <ColorBlindToggle className="-mt-2" />
               </div>
             </div>
           </div>
         </div>
 
-        {/* Collapse/expand button: bottom-right corner, so it stays in place in the collapsed strip */}
-        <button
-          type="button"
-          onClick={toggleBanner}
-          className="button size-icon absolute right-1 bottom-1 z-20"
-          title={isBannerCollapsed ? 'Expand banner' : 'Collapse banner'}
-          aria-label={isBannerCollapsed ? 'Expand banner' : 'Collapse banner'}
-          aria-expanded={!isBannerCollapsed}
+        {/* Collapse/expand button, above the panel header's X (right-3 + w-4: SplitPane's header padding and the X's width) */}
+        <div
+          className={cn(
+            'absolute right-3 h-6 w-4 flex items-center justify-center z-20',
+            isBannerCollapsed ? 'bottom-0' : 'bottom-1'
+          )}
         >
-          {isBannerCollapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
-        </button>
+          <button
+            type="button"
+            onClick={toggleBanner}
+            className="button button-outline size-icon"
+            title={isBannerCollapsed ? 'Expand banner' : 'Collapse banner'}
+            aria-label={isBannerCollapsed ? 'Expand banner' : 'Collapse banner'}
+            aria-expanded={!isBannerCollapsed}
+          >
+            {isBannerCollapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+          </button>
+        </div>
       </div>
 
       <SplitPane
