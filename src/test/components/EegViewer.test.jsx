@@ -2895,7 +2895,7 @@ describe('EegViewer — file-backed montage templates', () => {
 
   it("shows the template's 10-20 names after the channel names while it is selected", async () => {
     montageTemplatesMock.current = [
-      { ...makeTemplate(TEMPLATE_MTG_TEXT), tenTwentyNames: { EEG1: 'Fp1', EEG2: 'F7' } },
+      { ...makeTemplate(TEMPLATE_MTG_TEXT), channelToTenTwenty: { EEG1: 'Fp1', EEG2: 'F7' } },
     ];
     await renderViewer();
 

@@ -408,13 +408,13 @@ describe('buildMontageDisplayRows', () => {
 
   it('adds the 10-20 names in brackets after the channel and reference', () => {
     const montageChannels = [{ id: 'row-1', channel: 'EEG1', reference: 'EEG2', color: null }];
-    const tenTwentyNames = { EEG1: 'Fp1', EEG2: 'F7' };
+    const channelToTenTwenty = { EEG1: 'Fp1', EEG2: 'F7' };
     const rows = buildMontageDisplayRows(
       channelNames,
       noneBad,
       montageChannels,
       undefined,
-      tenTwentyNames
+      channelToTenTwenty
     );
     expect(rows[0].name).toBe('EEG1 (Fp1) - EEG2 (F7)');
   });

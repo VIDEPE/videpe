@@ -216,16 +216,20 @@ export function isMontageRowDrawable(row, channelNames) {
  * @param {{rows: Array<{channel: string, reference: string|null}>, channelTypes: Object}} montage
  *   a parsed montage, see parseMontageText.
  * @param {string[]} channelNames - the recording's channel names.
- * @param {Object<string, string>} [channelAliases] - other names a montage channel can have
- *   in the recording, e.g. `{ F8: 'E2' }`.
+ * @param {Object<string, string>} [tenTwentyToChannel] - the recording's name for each 10-20
+ *   name a montage uses, when the recording names it differently, e.g. `{ F8: 'E2' }`.
  * @returns {{rows: Array, channelTypes: Object}} the same montage in the recording's spelling.
  */
-export function remapMontageToRecording({ rows, channelTypes }, channelNames, channelAliases = {}) {
+export function remapMontageToRecording(
+  { rows, channelTypes },
+  channelNames,
+  tenTwentyToChannel = {}
+) {
   // normalise the recording channel names
   const recordingNames = new Map(channelNames.map((name) => [normalizeChannelName(name), name]));
   // the aliases' names are normalised here, so a table can use the normal spelling ({ F8: 'E2' })
   const aliases = new Map(
-    Object.entries(channelAliases).map(([name, alias]) => [normalizeChannelName(name), alias])
+    Object.entries(tenTwentyToChannel).map(([name, alias]) => [normalizeChannelName(name), alias])
   );
 
   // finds the recording's spelling of a montage name; returns the name unchanged if there's no match
@@ -311,8 +315,8 @@ export function buildRecordingMontageTemplates(montages = [], channelNames) {
  *   non-bad channel. A `null`/missing filter value means "follow the global filter".
  * @param {Object.<string, {highPass: number|null, lowPass: number|null, notch: number|null}>} [globalFilters] -
  *   the global filters per channel type (see DEFAULT_GLOBAL_FILTERS, the default: all off).
- * @param {Object<string, string>} [tenTwentyNames] - 10-20 name per recording channel, shown in
- *   brackets after the channel's name in the montage rows (see useMontageTemplates).
+ * @param {Object<string, string>} [channelToTenTwenty] - 10-20 name per recording channel, shown
+ *   in brackets after the channel's name in the montage rows (see useMontageTemplates).
  * @returns {{
  *   id: string,
  *   name: string,
@@ -331,11 +335,11 @@ export function buildMontageDisplayRows(
   channelSettings,
   montageChannels,
   globalFilters = DEFAULT_GLOBAL_FILTERS,
-  tenTwentyNames = {}
+  channelToTenTwenty = {}
 ) {
   // channel name with its 10-20 name in brackets, when it has one: 'E37 (Fp1)'
   const withTenTwentyName = (name) =>
-    tenTwentyNames[name] ? `${name} (${tenTwentyNames[name]})` : name;
+    channelToTenTwenty[name] ? `${name} (${channelToTenTwenty[name]})` : name;
 
   // No montage set => return all non-bad channel names
   if (montageChannels.length === 0) {

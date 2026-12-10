@@ -443,9 +443,9 @@ export const EegViewer = ({
   const [globalFilters, setGlobalFilters] = useState(DEFAULT_GLOBAL_FILTERS);
 
   // While a bundled 10-20 template is selected, its channels' 10-20 names are shown in brackets
-  // after the recording's names (the other montages have no tenTwentyNames)
-  const tenTwentyNames = useMemo(
-    () => fileMontages.find(({ id }) => id === montageTemplate)?.tenTwentyNames,
+  // after the recording's names (the other montages have no channelToTenTwenty)
+  const channelToTenTwenty = useMemo(
+    () => fileMontages.find(({ id }) => id === montageTemplate)?.channelToTenTwenty,
     [fileMontages, montageTemplate]
   );
 
@@ -460,9 +460,9 @@ export const EegViewer = ({
         channelSettings,
         montageChannels,
         globalFilters,
-        tenTwentyNames
+        channelToTenTwenty
       ),
-    [channelNames, channelSettings, montageChannels, globalFilters, tenTwentyNames]
+    [channelNames, channelSettings, montageChannels, globalFilters, channelToTenTwenty]
   );
 
   // Flags whether are there is currently a global filter or montage active
