@@ -30,12 +30,24 @@ describe('VidepeTitle', () => {
     expect(word.className).toContain('md:group-hover/title:grid-cols-[1fr]');
   });
 
-  it('reveals the words from a later breakpoint when asked (the header, with its side content)', () => {
-    const { container } = render(<VidepeTitle revealFrom="xl" />);
-    const word = container.querySelector('[aria-hidden="true"]');
-    expect(word.className).toContain('xl:group-hover/title:grid-cols-[1fr]');
-    expect(word.className).not.toContain('md:group-hover/title:grid-cols-[1fr]');
-  });
+  // Each revealFrom value uses only its own breakpoint's reveal classes
+  const BREAKPOINTS = [
+    ['sm', 640],
+    ['md', 768],
+    ['lg', 1024],
+    ['xl', 1280],
+  ];
+  it.each(BREAKPOINTS)(
+    'with revealFrom="%s", reveals the words from a %ipx-wide screen',
+    (breakpoint) => {
+      const { container } = render(<VidepeTitle revealFrom={breakpoint} />);
+      const word = container.querySelector('[aria-hidden="true"]');
+      expect(word.className).toContain(`${breakpoint}:group-hover/title:grid-cols-[1fr]`);
+      for (const [other] of BREAKPOINTS.filter(([bp]) => bp !== breakpoint)) {
+        expect(word.className).not.toContain(`${other}:group-hover/title:grid-cols-[1fr]`);
+      }
+    }
+  );
 
   it('passes className through to the heading', () => {
     render(<VidepeTitle className="!mb-2" />);

@@ -17,13 +17,22 @@ const SIZES = {
     icon: 220,
     name: '!mb-0 !text-6xl',
     subtitle: 'text-lg text-foreground/60 tracking-wide text-center',
+    badge: 'large', // a BADGE_SIZES key
   },
   small: {
     icon: 160,
     // tracking: the h1's -1.68px ÷ the landing name's 67.5px (text-6xl at the 18px desktop root)
     name: 'text-4xl font-medium tracking-[-0.025em] mt-4 text-heading',
     subtitle: 'text-sm text-foreground/60 tracking-wide text-center',
+    badge: 'small',
   },
+};
+
+// The two text sizes of the RUO badge
+const BADGE_SIZES = {
+  large: 'text-xs',
+  // leading-tight: an arbitrary text size doesn't set a line height, so it would inherit the page's 26px
+  small: 'text-[0.65rem] leading-tight',
 };
 
 /**
@@ -59,7 +68,7 @@ export function VidepeLogo({ size = 'small', asHeading = false }) {
       </div>
       {/* Disclaimer Badge, sits outside aria-hidden, so it's always read out in accessibility mode, 
       also when the rest is decorative. RUO disclaimer is important */}
-      <ResearchUseBadge className="mt-1" />
+      <ResearchUseBadge size={styles.badge} className="mt-1" />
     </div>
   );
 }
@@ -75,9 +84,10 @@ export function VidepeLogo({ size = 'small', asHeading = false }) {
  * discard the loaded data.
  *
  * @param {Object} props
+ * @param {'large'|'small'} [props.size='small'] - the text size, see BADGE_SIZES.
  * @param {string} [props.className] - extra classes, e.g. spacing for where it's placed.
  */
-export function ResearchUseBadge({ className = '' }) {
+export function ResearchUseBadge({ size = 'small', className = '' }) {
   const [isOpen, setIsOpen] = useState(false);
   const badgeRef = useRef(null);
   const cardId = useId(); // links the button to the card it opens, for screen readers
@@ -109,7 +119,8 @@ export function ResearchUseBadge({ className = '' }) {
         aria-controls={cardId}
         onClick={() => setIsOpen(!isOpen)}
         className={cn(
-          'text-xs text-foreground/40 hover:text-foreground cursor-pointer',
+          BADGE_SIZES[size],
+          'text-foreground/40 hover:text-foreground cursor-pointer',
           'border border-border/60 rounded-full hover:border-border',
           'px-2 py-0.5'
         )}

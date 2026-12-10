@@ -21,6 +21,11 @@ const NBSP = String.fromCharCode(0xa0);
 // The hover classes per breakpoint, for the column that opens (column) and the text that fades in
 // (word). Written out in full, as Tailwind only generates classes it finds whole in the source
 const REVEAL_CLASSES = {
+  sm: {
+    column:
+      'sm:group-hover/title:grid-cols-[1fr] sm:group-hover/title:[transition-delay:var(--reveal-delay)]',
+    word: 'sm:group-hover/title:opacity-100 sm:group-hover/title:[transition-delay:var(--reveal-delay)]',
+  },
   md: {
     column:
       'md:group-hover/title:grid-cols-[1fr] md:group-hover/title:[transition-delay:var(--reveal-delay)]',
@@ -62,9 +67,9 @@ const REVEAL_CLASSES = {
  * @param {'h1'|'span'} [as='h1'] - the element to render: 'h1' when it's the page's heading,
  *   'span' when it's decorative (VidepeLogo on the start-up pages, where the page's own <h1>
  *   carries the message)
- * @param {'md'|'lg'|'xl'} [revealFrom='md'] - the breakpoint from which hovering reveals the
- *   words: 'md' (768px) for the logo, 'xl' (1280px) for PatientView's header, which also needs
- *   room for its side content
+ * @param {'sm'|'md'|'lg'|'xl'} [revealFrom='md'] - the breakpoint from which hovering reveals
+ *   the words: 'sm' (640px), 'md' (768px) for the logo, 'lg' (1024px) for PatientView's header,
+ *   which also needs room for its side content, 'xl' (1280px)
  * @param {string} [className] - extra classes for the element (e.g. margin or size overrides)
  */
 export function VidepeTitle({ as: Tag = 'h1', revealFrom = 'md', className }) {
