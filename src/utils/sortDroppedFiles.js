@@ -55,15 +55,25 @@ async function isConnectomeJson(file) {
   }
 }
 
+/**
+ * Whether a file is known by its name never to be an image (sidecars, text, documents). Also
+ * used by the BIDS index (indexBidsFiles), which sorts by name only.
+ *
+ * @param {string} fileName - e.g. 'sub-01_ses-1_events.vmrk' (case-insensitive).
+ * @returns {boolean}
+ */
+export function isKnownNonImage(fileName) {
+  const name = fileName.toLowerCase();
+  return SKIPPED_NAMES.includes(name) || SKIPPED_EXTENSIONS.some((ext) => name.endsWith(ext));
+}
+
 // Which viewer gets one file: 'eeg', 'imaging' or 'skipped'
 async function getViewer(file) {
   const name = file.name.toLowerCase();
   if (isEegIntakeFile(name)) return 'eeg';
   if (name.endsWith('.tsv')) return (await isElectrodePositionTsv(file)) ? 'eeg' : 'skipped';
   if (name.endsWith('.json')) return (await isConnectomeJson(file)) ? 'imaging' : 'skipped';
-  if (SKIPPED_NAMES.includes(name) || SKIPPED_EXTENSIONS.some((ext) => name.endsWith(ext))) {
-    return 'skipped';
-  }
+  if (isKnownNonImage(name)) return 'skipped';
   return 'imaging';
 }
 
