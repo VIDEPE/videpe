@@ -406,6 +406,31 @@ describe('buildMontageDisplayRows', () => {
     });
   });
 
+  it('adds the 10-20 names in brackets after the channel and reference', () => {
+    const montageChannels = [{ id: 'row-1', channel: 'EEG1', reference: 'EEG2', color: null }];
+    const channelToTenTwenty = { EEG1: 'Fp1', EEG2: 'F7' };
+    const rows = buildMontageDisplayRows(
+      channelNames,
+      noneBad,
+      montageChannels,
+      undefined,
+      channelToTenTwenty
+    );
+    expect(rows[0].name).toBe('EEG1 (Fp1) - EEG2 (F7)');
+  });
+
+  it('only adds a 10-20 name to the channels that have one', () => {
+    const montageChannels = [
+      { id: 'row-1', channel: 'EEG1', reference: 'average', color: null },
+      { id: 'row-2', channel: 'EEG2', reference: 'EEG3', color: null },
+    ];
+    const rows = buildMontageDisplayRows(channelNames, noneBad, montageChannels, undefined, {
+      EEG1: 'Fp1',
+      EEG3: 'Cz',
+    });
+    expect(rows.map((r) => r.name)).toEqual(['EEG1 (Fp1) - Avg', 'EEG2 - EEG3 (Cz)']);
+  });
+
   it('keeps an "average"/"median" reference row instead of dropping it as an unknown channel', () => {
     const montageChannels = [
       { id: 'row-1', channel: 'EEG1', reference: 'average', color: null },

@@ -95,6 +95,13 @@ Cz\t0.0\t0.0\t88.0
 // covered by useElectrodeMatching.test.js.
 vi.mock('@/assets/electrode_positions/fsaverage_1005.tsv?raw', () => ({ default: MOCK_TSV }));
 
+// The real filterMontageRows, wrapped in a spy so the loading spinner tests can hold a
+// filter run in progress — every other test runs the real thing.
+vi.mock('@/utils/eegViewerUtils', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, filterMontageRows: vi.fn(actual.filterMontageRows) };
+});
+
 // Montage templates the dropdown offers — empty by default; the "file-backed montage
 // templates" tests below fill it with their own test template. The real bundled templates
 // are covered by useMontageTemplates.test.js.
@@ -1718,6 +1725,102 @@ describe('EegViewer — loading toast', () => {
   });
 });
 
+describe('EegViewer — loading spinner', () => {
+  const spinner = () => screen.queryByTestId('eeg-loading-spinner');
+
+  // A promise plus the function that resolves it, to hold a load or filter run in progress
+  const deferred = () => {
+    let resolve;
+    const promise = new Promise((r) => (resolve = r));
+    return { promise, resolve };
+  };
+
+  it('shows a spinner while the first buffer loads, and hides it once the traces are drawn', async () => {
+    const provider = makeProvider();
+    const chunk = deferred();
+    const realGetChunk = provider.getChunk.getMockImplementation();
+    provider.getChunk.mockImplementationOnce((start, end) =>
+      chunk.promise.then(() => realGetChunk(start, end))
+    );
+    render(<EegViewer provider={provider} channelNames={provider.channelNames} />);
+
+    expect(spinner()).toBeInTheDocument();
+
+    await act(async () => chunk.resolve());
+    await waitFor(() => expect(spinner()).not.toBeInTheDocument());
+  });
+
+  it('shows a spinner after jumping past the buffered data, until the new buffer is drawn', async () => {
+    // 1000 s at 1 Hz: the first buffer (window 20 s + 15 windows of margin) ends at 320 s
+    const LONG_TMAX = 1000;
+    const times = Array.from({ length: LONG_TMAX }, (_, i) => i);
+    const chunk = deferred();
+    const getLongChunk = async (start, end) => {
+      const inRange = times.filter((t) => t >= start && t <= end);
+      return {
+        timestamps: Float32Array.from(inRange),
+        channels: channelNames.map(() => Float32Array.from(inRange, () => 1)),
+      };
+    };
+    const provider = {
+      channelNames,
+      fs: 1,
+      tMax: LONG_TMAX,
+      getChunk: vi
+        .fn(getLongChunk)
+        .mockImplementationOnce(getLongChunk) // first buffer: loads right away
+        .mockImplementationOnce((start, end) => chunk.promise.then(() => getLongChunk(start, end))),
+    };
+    const user = userEvent.setup();
+    await renderViewer(provider);
+    expect(spinner()).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Jump to end' }));
+    expect(spinner()).toBeInTheDocument();
+
+    // the reload is throttled, so wait until it has actually asked for the new buffer
+    await waitFor(() => expect(provider.getChunk).toHaveBeenCalledTimes(2));
+    await act(async () => chunk.resolve());
+    await waitFor(() => expect(spinner()).not.toBeInTheDocument());
+  });
+
+  it('hides the spinner at the very end of a long, high-rate recording', async () => {
+    // 10 h at 2048 Hz: Float32 sample times near the end round off by more than a sample,
+    // so the spinner must not judge coverage from them. Two samples per chunk stand in for the
+    // buffer; their times are rounded the way the loaders' Float32Arrays round them.
+    const fs = 2048;
+    const tMax = (36000 * fs + 4) / fs;
+    const getChunk = vi.fn(async (start, end) => ({
+      timestamps: Float32Array.from([start, end - 1 / fs]),
+      channels: channelNames.map(() => Float32Array.from([1, 1])),
+    }));
+    const user = userEvent.setup();
+    await renderViewer({ channelNames, fs, tMax, getChunk });
+
+    await user.click(screen.getByRole('button', { name: 'Jump to end' }));
+
+    await waitFor(() => expect(spinner()).not.toBeInTheDocument());
+  });
+
+  it('shows a spinner while the traces are re-filtered for a new montage', async () => {
+    const { filterMontageRows } = await import('@/utils/eegViewerUtils');
+    const user = userEvent.setup();
+    await renderViewer();
+    expect(spinner()).not.toBeInTheDocument();
+
+    const filterRun = deferred();
+    const realFilter = filterMontageRows.getMockImplementation();
+    filterMontageRows.mockImplementationOnce((...args) =>
+      filterRun.promise.then(() => realFilter(...args))
+    );
+    await user.selectOptions(screen.getByTestId('montage-template-select'), 'average');
+    expect(spinner()).toBeInTheDocument();
+
+    await act(async () => filterRun.resolve());
+    await waitFor(() => expect(spinner()).not.toBeInTheDocument());
+  });
+});
+
 // ── Montage / re-referencing ──────────────────────────────────────────────────
 // CHANNEL_DATA per sample: EEG1=[1,2,3,4], EEG2=[4,5,6,7], EEG3=[7,8,9,10].
 // Cross-channel mean per sample is [4,5,6,7], so e.g. average-referenced
@@ -2788,6 +2891,21 @@ describe('EegViewer — file-backed montage templates', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Montage' }));
     expect(screen.getByTestId('channel-type-EEG1')).toHaveValue('seeg');
     expect(screen.getByTestId('channel-type-EEG2')).toHaveValue('eeg');
+  });
+
+  it("shows the template's 10-20 names after the channel names while it is selected", async () => {
+    montageTemplatesMock.current = [
+      { ...makeTemplate(TEMPLATE_MTG_TEXT), channelToTenTwenty: { EEG1: 'Fp1', EEG2: 'F7' } },
+    ];
+    await renderViewer();
+
+    await userEvent.selectOptions(screen.getByTestId('montage-template-select'), 'test-template');
+    expect(screen.getByText('EEG1 (Fp1)')).toBeTruthy();
+    expect(screen.getByText('EEG2 (F7) - EEG1 (Fp1)')).toBeTruthy();
+
+    // CAR is not a 10-20 template, so the plain names come back
+    await userEvent.selectOptions(screen.getByTestId('montage-template-select'), 'average');
+    expect(screen.queryByText(/\(Fp1\)/)).toBeNull();
   });
 
   it('keeps showing the template selected once applied, since the loaded rows do exactly match it', async () => {

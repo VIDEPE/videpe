@@ -1,6 +1,6 @@
 # VIDEPE
 
-![Version](https://img.shields.io/badge/version-0.27.0-blue)
+![Version](https://img.shields.io/badge/version-0.28.0-blue)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.23312820.svg)](https://doi.org/10.5281/zenodo.23312820)
 
 **V**isualization & **I**ntegration of **D**ata for **E**pilepsy **P**resurgical **E**valuation
@@ -43,7 +43,7 @@ High-performance multichannel viewer built on [uPlot](https://github.com/leeoniy
 - **Built for big recordings** — only part of the file is kept in memory, and drawing and filtering run in the background, so hour-long, high-channel-count recordings stay smooth
 
 - **Montage Editor** — a dedicated window for channel selection, re-referencing and building custom EEG montages.
-  - Re-reference on the fly or select preset montage (e.g. double banana)
+  - Re-reference on the fly or select preset montage (e.g. double banana) — while a preset is selected, each channel name is followed by its 10-20 name in brackets, e.g. `E18 (Fp2)`
   - Select and flag channels (bad-channel, per-channel type)
   - Build referenced or bipolar montage rows with custom per-row colors, reorder and sort them, and the waveform view switches to showing exactly those rows.
   - Per-row filter overrides — a row's own high-pass, low-pass or notch wins over the global filter of its channel type (e.g. for an ECG channel); empty fields show the global value greyed out.

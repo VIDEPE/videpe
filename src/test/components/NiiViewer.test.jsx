@@ -2041,6 +2041,63 @@ describe('NiiViewer', () => {
     });
   });
 
+  // jsdom has no layout, so the cap is checked on the classes
+  describe('layer controls panel', () => {
+    it('is capped in height, so many layer cards scroll instead of squeezing the canvas', async () => {
+      const { Niivue } = await import('@niivue/niivue');
+      render(<NiiViewer nvRef={{ current: new Niivue() }} layers={[]} />);
+      expect(screen.getByTestId('nii-controls-panel')).toHaveClass('max-h-[30%]');
+    });
+
+    // Regression: with min-h-0 the panel shrank to nothing when the canvas grew (dragging the
+    // resize handle, or the canvas's minimum height on short mobile screens)
+    it('never shrinks to make room for the canvas', async () => {
+      const { Niivue } = await import('@niivue/niivue');
+      render(<NiiViewer nvRef={{ current: new Niivue() }} layers={[]} />);
+      const panel = screen.getByTestId('nii-controls-panel');
+      expect(panel).toHaveClass('shrink-0');
+      expect(panel).not.toHaveClass('min-h-0');
+    });
+  });
+
+  describe('expand canvas toggle', () => {
+    const setup = async () => {
+      const { Niivue } = await import('@niivue/niivue');
+      render(<NiiViewer nvRef={{ current: new Niivue() }} layers={[]} />);
+      return screen.getByRole('button', { name: 'Expand canvas' });
+    };
+
+    it('starts off, with the layer controls panel shown', async () => {
+      const button = await setup();
+      expect(button).toHaveAttribute('aria-pressed', 'false');
+      expect(screen.getByTestId('nii-controls-panel')).not.toHaveClass('hidden');
+    });
+
+    it('hides the layer controls panel so the canvas fills the pane, and shows it again', async () => {
+      const button = await setup();
+      fireEvent.click(button);
+      expect(button).toHaveAttribute('aria-pressed', 'true');
+      // hidden rather than unmounted, so the cards keep their state (e.g. which one is expanded)
+      expect(screen.getByTestId('nii-controls-panel')).toHaveClass('hidden');
+      // top padding, so the canvas doesn't touch the top of the pane
+      expect(screen.getByTestId('nii-canvas-row').parentElement).toHaveClass('pt-2');
+
+      fireEvent.click(button);
+      expect(screen.getByTestId('nii-canvas-row').parentElement).not.toHaveClass('pt-2');
+      expect(button).toHaveAttribute('aria-pressed', 'false');
+      expect(screen.getByTestId('nii-controls-panel')).not.toHaveClass('hidden');
+    });
+
+    it('sits above the view buttons', async () => {
+      const button = await setup();
+      const viewGroup = screen.getByRole('group', { name: 'View' });
+      // DOCUMENT_POSITION_FOLLOWING: the view group comes after the toggle in the document
+      expect(
+        button.compareDocumentPosition(viewGroup) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+    });
+  });
+
   describe('canvas resize handle', () => {
     const setup = async () => {
       const { Niivue } = await import('@niivue/niivue');

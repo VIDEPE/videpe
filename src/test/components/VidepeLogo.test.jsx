@@ -50,6 +50,25 @@ describe('ResearchUseBadge', () => {
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(getBadge()).toHaveAttribute('aria-expanded', 'false');
   });
+
+  // jsdom has no layout, so the size is checked on the text-size classes
+  it('uses the small text size by default', () => {
+    render(<ResearchUseBadge />);
+    expect(getBadge()).toHaveClass('text-[0.65rem]', 'leading-tight');
+    expect(getBadge()).not.toHaveClass('text-xs');
+  });
+
+  it('uses the large text size when asked', () => {
+    render(<ResearchUseBadge size="large" />);
+    expect(getBadge()).toHaveClass('text-xs');
+    expect(getBadge()).not.toHaveClass('text-[0.65rem]');
+  });
+
+  it('passes className through to its wrapper, not the button', () => {
+    render(<ResearchUseBadge className="mt-1" />);
+    expect(getBadge().parentElement).toHaveClass('mt-1');
+    expect(getBadge()).not.toHaveClass('mt-1');
+  });
 });
 
 describe('VidepeLogo', () => {
@@ -72,5 +91,15 @@ describe('VidepeLogo', () => {
   it('keeps the badge readable by screen readers when the rest of the logo is decorative', () => {
     render(<VidepeLogo />);
     expect(getBadge().closest('[aria-hidden="true"]')).toBeNull();
+  });
+
+  it('shows the large badge with the large logo (the landing page)', () => {
+    render(<VidepeLogo size="large" />);
+    expect(getBadge()).toHaveClass('text-xs');
+  });
+
+  it('shows the small badge with the small logo (the start-up pages)', () => {
+    render(<VidepeLogo size="small" />);
+    expect(getBadge()).toHaveClass('text-[0.65rem]');
   });
 });

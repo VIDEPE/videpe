@@ -14,6 +14,7 @@ import {
 } from '@/utils/NiiViewer.utils';
 import { isFileConnectomeLayer } from '@/state/layerState';
 import { useDoubleClickToDefault } from '@/hooks/useSingleAndDoubleClick';
+import { emptySpaceDoubleClickProps } from '@/utils/emptySpaceDoubleClick';
 import { cn } from '@/utils/utils';
 
 // Bounds for the connectome Node/Edge size sliders. Node radius = node.sizeValue (0-1, data-
@@ -310,13 +311,17 @@ function SortableSettingsCard({
       className={`min-w-0 rounded border border-border bg-surface transition-opacity ${isDragging ? 'opacity-60' : ''}`}
     >
       {/* Always-visible header row */}
-      <div className="flex items-center gap-1.5 px-2 py-1">
+      <div
+        className="flex items-center gap-1.5 px-2 py-1"
+        {...emptySpaceDoubleClickProps(onToggleExpand)}
+      >
         {/* Drag handle for reorderable (image-volume) layers — span rather than SVG (icon) so
             it can be focusable and gives a reliable pointer-event target. Fixed layers
             (meshes/connectomes) show a lock instead, at the same size so cards stay aligned. */}
         {isReorderable ? (
           <span
             ref={handleRef}
+            data-no-double-click // extra attribute so emptySpaceDoubleClickProps interprets it as non-empty space
             className="cursor-grab active:cursor-grabbing touch-none shrink-0"
             aria-label={`Drag to reorder ${label}`}
             title={`Drag to reorder ${label} relative to other layers`}
@@ -361,7 +366,7 @@ function SortableSettingsCard({
           type="button"
           onClick={onToggleExpand}
           className="button size-icon"
-          title={isExpanded ? `Collapse layer: ${label}` : `Expand layer: ${label}`}
+          title={`${isExpanded ? 'Collapse' : 'Expand'} layer: ${label} (or double-click the header)`}
           aria-label={isExpanded ? `Collapse layer: ${label}` : `Expand layer: ${label}`}
           aria-expanded={isExpanded}
         >
@@ -743,7 +748,11 @@ export const ImagingControls = ({ entries, onSettingChange, onReorder, onDeleteL
   return (
     // onDragEnd fires when the user releases a drag; we forward it to onReorder (a callback prop from NiiViewer) so the parent can update layer order state and reload NiiVue
     <DragDropProvider onDragEnd={onReorder}>
-      <div className="flex flex-col gap-1 py-1 px-1">
+      {/* Card list, scrolls past its cap (fits one expanded card, and shows part of a 5th card as a scroll hint) or NiiViewer's panel cap */}
+      <div
+        data-testid="layer-card-list"
+        className="flex flex-col gap-1 py-1 px-1 min-h-0 max-h-[calc(9.25rem_+_8px)] overflow-y-auto themed-scrollbar"
+      >
         {entries.map(({ layer, settings }, index) => (
           <SortableSettingsCard
             key={layer.url}

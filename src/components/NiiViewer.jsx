@@ -8,10 +8,11 @@ import {
   useImperativeHandle,
 } from 'react';
 import { cn } from '../utils/utils';
+import { LoadingSpinner } from '@/components/LoadingSpinner';
 import { SLICE_TYPE } from '@niivue/niivue';
 import { move } from '@dnd-kit/helpers';
 import toast from 'react-hot-toast';
-import { BoomBox, Gauge, Slice } from 'lucide-react';
+import { BoomBox, Expand, Gauge, Shrink, Slice } from 'lucide-react';
 
 const MIN_CANVAS_HEIGHT = 350; // px — matches the canvas row's original fixed floor
 // Static — doesn't depend on any component state/props — so it lives at module scope rather
@@ -286,6 +287,9 @@ export const NiiViewer = ({
   // Lower-resolution rendering for slow devices; auto-on when the window is narrow.
   // Called after useSharedNiiVueInstance so its first sync runs once nv is attached.
   const { isPerformanceMode, handlePerformanceModeToggle } = usePerformanceMode({ nvRef });
+
+  // Expanded canvas: the layer controls panel is hidden, so the canvas fills the whole pane
+  const [isCanvasExpanded, setIsCanvasExpanded] = useState(false);
   // Loading/success toast tracking isLoading, suppressed in favor of the error toast(s) below
   // when the load that just finished failed.
   useLoadingToast(isLoading, NII_LOADING_TOAST_ID, hasLoadError);
@@ -687,9 +691,17 @@ export const NiiViewer = ({
   // ─── Render ─────────────────────────────────────────────────────────────────
 
   return (
-    <div className="h-full flex flex-col pb-2.5 px-2 gap-2">
-      {/* Controls panel, with a compact drop zone below it for loading additional files while the NiiViewer is active */}
-      <div className="flex flex-col">
+    // pt-2 when expanded matches the gap above the resize handle, so the canvas doesn't touch the top of the pane
+    <div className={cn('h-full flex flex-col pb-2.5 px-2 gap-2', isCanvasExpanded && 'pt-2')}>
+      {/* Controls panel, with a compact drop zone below it for loading additional files while the NiiViewer is active.
+          Capped at 30% of the viewer's height on short panes; shrink-0, so a growing canvas can't squeeze it */}
+      <div
+        data-testid="nii-controls-panel"
+        className={cn(
+          'flex flex-col gap-1 max-h-[30%] shrink-0',
+          isCanvasExpanded && 'hidden' // hidden, not unmounted, so the cards keep their state
+        )}
+      >
         <ImagingControls
           entries={layerState.entries}
           onSettingChange={handleSettingChange}
@@ -720,7 +732,7 @@ export const NiiViewer = ({
               data-testid="loading-spinner"
               className="absolute inset-0 z-10 flex items-center justify-center"
             >
-              <div className="h-10 w-10 animate-spin rounded-full border-4 border-border border-t-primary" />
+              <LoadingSpinner />
             </div>
           )}
           <canvas ref={canvasRef} className="absolute inset-0" />
@@ -732,6 +744,22 @@ export const NiiViewer = ({
               'rounded-r-md border-r-1 border-t-1 border-b-1 border-border'
             )}
           >
+            {/* Expand canvas toggle: hides the layer controls so the canvas fills the pane */}
+            <button
+              type="button"
+              className="button size-circle"
+              onClick={() => setIsCanvasExpanded(!isCanvasExpanded)}
+              title={
+                isCanvasExpanded
+                  ? 'Show the layer settings'
+                  : 'Expand the canvas (hide the layer settings)'
+              }
+              aria-label="Expand canvas"
+              aria-pressed={isCanvasExpanded}
+            >
+              {isCanvasExpanded ? <Shrink size={16} /> : <Expand size={16} />}
+            </button>
+
             {/* Viewer controls with Ax, Co, Sa, MP and 3D buttons — the 2D ones are greyed
                 out and inert without an image volume loaded (3D/connectome-only scenes
                 have no slices to show), per the hasImageVolumes effect above. Grouped in one

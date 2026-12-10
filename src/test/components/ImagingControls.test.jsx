@@ -37,6 +37,17 @@ const renderControls = (layers, settings, onSettingChange = vi.fn(), onDeleteLay
   );
 
 describe('ImagingControls', () => {
+  // jsdom has no layout, so the scrolling is checked on the classes
+  it('scrolls the card list when it is taller than the space it gets', () => {
+    renderControls([makeVolume('MRI', '/mri.nii')], [makeSettings()]);
+    expect(screen.getByTestId('layer-card-list')).toHaveClass('overflow-y-auto', 'min-h-0');
+  });
+
+  it('caps the card list at a height that still fits one fully expanded card', () => {
+    renderControls([makeVolume('MRI', '/mri.nii')], [makeSettings()]);
+    expect(screen.getByTestId('layer-card-list')).toHaveClass('max-h-[calc(9.25rem_+_8px)]');
+  });
+
   describe('header row', () => {
     it('renders one card per volume showing the volume label', () => {
       renderControls(
@@ -125,6 +136,35 @@ describe('ImagingControls', () => {
         'aria-hidden',
         'true'
       );
+    });
+
+    it('expands and collapses on a double-click on the header row', () => {
+      renderControls([makeVolume('MRI', '/mri.nii')], [makeSettings()]);
+      fireEvent.doubleClick(screen.getByText('MRI'));
+      expect(screen.getByRole('button', { name: /collapse.*mri/i })).toBeInTheDocument();
+
+      fireEvent.doubleClick(screen.getByText('MRI'));
+      expect(screen.getByRole('button', { name: /expand.*mri/i })).toBeInTheDocument();
+    });
+
+    it('mentions the double-click in the expand and collapse tooltips', async () => {
+      renderControls([makeVolume('MRI', '/mri.nii')], [makeSettings()]);
+      expect(screen.getByRole('button', { name: /expand.*mri/i })).toHaveAttribute(
+        'title',
+        'Expand layer: MRI (or double-click the header)'
+      );
+      await userEvent.click(screen.getByRole('button', { name: /expand.*mri/i }));
+      expect(screen.getByRole('button', { name: /collapse.*mri/i })).toHaveAttribute(
+        'title',
+        'Collapse layer: MRI (or double-click the header)'
+      );
+    });
+
+    it('ignores a double-click on the header buttons and the drag handle', () => {
+      renderControls([makeVolume('MRI', '/mri.nii')], [makeSettings()]);
+      fireEvent.doubleClick(screen.getByRole('button', { name: /hide layer.*mri/i }));
+      fireEvent.doubleClick(screen.getByLabelText(/drag to reorder mri/i));
+      expect(screen.getByRole('button', { name: /expand.*mri/i })).toBeInTheDocument();
     });
 
     it('expanding one card collapses another', async () => {
