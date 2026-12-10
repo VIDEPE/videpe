@@ -359,7 +359,8 @@ export const PatientView = () => {
           centered on the screen however wide the left/right content is */}
       <div className="shrink-0 grid grid-cols-[1fr_auto_1fr] items-start border-b border-border">
         {/* Left column: Back + the demo buttons (or, when launched: About + where the data came from) in normal flow — top bar never scrolls so fixed isn't needed */}
-        <div className="flex flex-col items-start gap-2.5 px-5 py-2 z-10">
+        {/* self-stretch: full banner height, so the launched-mode logo row can center in the space below the About button */}
+        <div className="self-stretch flex flex-col items-start gap-2.5 px-5 py-2 z-10">
           {isLaunched ? (
             /* Launched from Shanoir or a host app: no Back (leaving the patient view would discard
                the loaded data), but the About page in a new tab. BASE_URL drops the launch URL's
@@ -388,8 +389,9 @@ export const PatientView = () => {
             /* Launched from Shanoir: the Shanoir logo instead of the demo/reset button.
                max-w-none on the logos: Tailwind's base img max-width: 100% makes the grid count an
                image as 0 wide when sizing the column, so it overlapped the title column's badge.
-               flex-wrap: on narrow screens the text moves below the logo instead of widening the page */
-            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 pt-1">
+               flex-wrap: on narrow screens the text moves below the logo instead of widening the page.
+               flex-1 content-center: fills the space below the About button, centered in it */
+            <div className="flex-1 flex flex-wrap content-center items-baseline gap-x-2 gap-y-1">
               <img
                 src={shanoirLogo}
                 alt="Shanoir logo"
@@ -403,8 +405,9 @@ export const PatientView = () => {
             /* Launched from a host app: its name and the launch's title, as plain text — no
                logo, as the Shanoir logo is reserved for the official Shanoir collaboration.
                Only NeuXelec has its own logo: an icon without the name in it, so the name stays,
-               and no app-logo class, as that would invert the logo's colors in dark mode */
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-1">
+               and no app-logo class, as that would invert the logo's colors in dark mode.
+               flex-1 content-center: fills the space below the About button, centered in it */
+            <div className="flex-1 flex flex-wrap content-center items-center gap-x-2 gap-y-1">
               {/* No flex-wrap: the logo and "Opened from …" always stay side by side */}
               <div className="flex items-center gap-2">
                 {hostAppSession.appName === 'NeuXelec' && (
