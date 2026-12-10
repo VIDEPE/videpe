@@ -383,6 +383,46 @@ describe('PatientView — header', () => {
   });
 });
 
+describe('PatientView — collapsible banner', () => {
+  // The slim strip's title, shown while the banner is collapsed
+  const stripTitle = () => screen.getByTestId('banner-strip-title');
+
+  it('starts expanded, with a collapse button', () => {
+    renderPatientView();
+    const button = screen.getByRole('button', { name: 'Collapse banner' });
+    expect(button).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('link', { name: /back/i })).toBeInTheDocument();
+    expect(stripTitle()).toHaveAttribute('aria-hidden', 'true');
+  });
+
+  it('collapses to a slim strip with the VIDEPE title', async () => {
+    renderPatientView();
+    await userEvent.click(screen.getByRole('button', { name: 'Collapse banner' }));
+
+    const button = screen.getByRole('button', { name: 'Expand banner' });
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    // the banner's content is hidden from screen readers and Tab while collapsed
+    expect(screen.queryByRole('link', { name: /back/i })).toBeNull();
+    expect(
+      screen.getByRole('link', { name: /back/i, hidden: true }).closest('[inert]')
+    ).not.toBeNull();
+    expect(stripTitle()).toHaveTextContent('VIDEPE');
+    expect(stripTitle()).not.toHaveAttribute('aria-hidden', 'true');
+  });
+
+  it('expands again on a second click', async () => {
+    renderPatientView();
+    await userEvent.click(screen.getByRole('button', { name: 'Collapse banner' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Expand banner' }));
+
+    expect(screen.getByRole('button', { name: 'Collapse banner' })).toHaveAttribute(
+      'aria-expanded',
+      'true'
+    );
+    expect(screen.getByRole('link', { name: /back/i })).toBeInTheDocument();
+  });
+});
+
 describe('PatientView — button label', () => {
   beforeEach(() => {
     FileDropZone.mockClear();
