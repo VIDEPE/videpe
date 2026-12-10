@@ -71,14 +71,14 @@ describe('SplitPane — unrelated mouseup', () => {
 describe('SplitPane — maximize', () => {
   it('maximizing left sets left to 100% and right to 0%', () => {
     renderPane();
-    fireEvent.click(within(getLeftHeader()).getByTitle('Maximize'));
+    fireEvent.click(within(getLeftHeader()).getByRole('button', { name: 'Maximize' }));
     expect(getLeftPanel().style.width).toBe('100%');
     expect(getRightPanel().style.width).toBe('0%');
   });
 
   it('maximizing right sets right to 100% and left to 0%', () => {
     renderPane();
-    fireEvent.click(within(getRightHeader()).getByTitle('Maximize'));
+    fireEvent.click(within(getRightHeader()).getByRole('button', { name: 'Maximize' }));
     expect(getRightPanel().style.width).toBe('100%');
     expect(getLeftPanel().style.width).toBe('0%');
   });
@@ -86,22 +86,57 @@ describe('SplitPane — maximize', () => {
   it('clicking maximize again restores both panels to 50%', () => {
     renderPane();
     const leftHeader = getLeftHeader();
-    fireEvent.click(within(leftHeader).getByTitle('Maximize'));
-    fireEvent.click(within(leftHeader).getByTitle('Restore'));
+    fireEvent.click(within(leftHeader).getByRole('button', { name: 'Maximize' }));
+    fireEvent.click(within(leftHeader).getByRole('button', { name: 'Restore' }));
     expect(getLeftPanel().style.width).toBe('50%');
     expect(getRightPanel().style.width).toBe('50%');
   });
 
   it('hides the divider when maximized', () => {
     renderPane();
-    fireEvent.click(within(getLeftHeader()).getByTitle('Maximize'));
+    fireEvent.click(within(getLeftHeader()).getByRole('button', { name: 'Maximize' }));
     expect(getDivider()).not.toBeInTheDocument();
   });
 
   it('hides the swap button when maximized', () => {
     renderPane();
-    fireEvent.click(within(getLeftHeader()).getByTitle('Maximize'));
+    fireEvent.click(within(getLeftHeader()).getByRole('button', { name: 'Maximize' }));
     expect(screen.queryByTitle('Swap panels')).not.toBeInTheDocument();
+  });
+});
+
+describe('SplitPane — double-click on a panel header', () => {
+  it('maximizes the panel on a double-click on empty header space, and restores it on another', () => {
+    renderPane();
+    fireEvent.doubleClick(getRightHeader());
+    expect(getRightPanel().style.width).toBe('100%');
+
+    fireEvent.doubleClick(getRightHeader());
+    expect(getRightPanel().style.width).toBe('50%');
+  });
+
+  it('also maximizes on a double-click on the panel title', () => {
+    renderPane();
+    fireEvent.doubleClick(screen.getByRole('heading', { name: 'EEG' }));
+    expect(getLeftPanel().style.width).toBe('100%');
+  });
+
+  it('ignores a double-click on the header buttons', () => {
+    renderPane();
+    fireEvent.doubleClick(within(getLeftHeader()).getByTitle('Swap panels'));
+    expect(getLeftPanel().style.width).toBe('50%');
+  });
+
+  it('mentions the double-click in the maximize and restore tooltips', () => {
+    renderPane();
+    const maximize = within(getLeftHeader()).getByRole('button', { name: 'Maximize' });
+    expect(maximize).toHaveAttribute('title', 'Maximize (or double-click the header)');
+
+    fireEvent.click(maximize);
+    expect(within(getLeftHeader()).getByRole('button', { name: 'Restore' })).toHaveAttribute(
+      'title',
+      'Restore (or double-click the header)'
+    );
   });
 });
 

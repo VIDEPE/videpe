@@ -127,6 +127,35 @@ describe('ImagingControls', () => {
       );
     });
 
+    it('expands and collapses on a double-click on the header row', () => {
+      renderControls([makeVolume('MRI', '/mri.nii')], [makeSettings()]);
+      fireEvent.doubleClick(screen.getByText('MRI'));
+      expect(screen.getByRole('button', { name: /collapse.*mri/i })).toBeInTheDocument();
+
+      fireEvent.doubleClick(screen.getByText('MRI'));
+      expect(screen.getByRole('button', { name: /expand.*mri/i })).toBeInTheDocument();
+    });
+
+    it('mentions the double-click in the expand and collapse tooltips', async () => {
+      renderControls([makeVolume('MRI', '/mri.nii')], [makeSettings()]);
+      expect(screen.getByRole('button', { name: /expand.*mri/i })).toHaveAttribute(
+        'title',
+        'Expand layer: MRI (or double-click the header)'
+      );
+      await userEvent.click(screen.getByRole('button', { name: /expand.*mri/i }));
+      expect(screen.getByRole('button', { name: /collapse.*mri/i })).toHaveAttribute(
+        'title',
+        'Collapse layer: MRI (or double-click the header)'
+      );
+    });
+
+    it('ignores a double-click on the header buttons and the drag handle', () => {
+      renderControls([makeVolume('MRI', '/mri.nii')], [makeSettings()]);
+      fireEvent.doubleClick(screen.getByRole('button', { name: /hide layer.*mri/i }));
+      fireEvent.doubleClick(screen.getByLabelText(/drag to reorder mri/i));
+      expect(screen.getByRole('button', { name: /expand.*mri/i })).toBeInTheDocument();
+    });
+
     it('expanding one card collapses another', async () => {
       renderControls(
         [makeVolume('MRI', '/mri.nii'), makeVolume('PET', '/pet.nii')],

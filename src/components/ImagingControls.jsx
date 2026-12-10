@@ -14,6 +14,7 @@ import {
 } from '@/utils/NiiViewer.utils';
 import { isFileConnectomeLayer } from '@/state/layerState';
 import { useDoubleClickToDefault } from '@/hooks/useSingleAndDoubleClick';
+import { emptySpaceDoubleClickProps } from '@/utils/emptySpaceDoubleClick';
 import { cn } from '@/utils/utils';
 
 // Bounds for the connectome Node/Edge size sliders. Node radius = node.sizeValue (0-1, data-
@@ -310,13 +311,17 @@ function SortableSettingsCard({
       className={`min-w-0 rounded border border-border bg-surface transition-opacity ${isDragging ? 'opacity-60' : ''}`}
     >
       {/* Always-visible header row */}
-      <div className="flex items-center gap-1.5 px-2 py-1">
+      <div
+        className="flex items-center gap-1.5 px-2 py-1"
+        {...emptySpaceDoubleClickProps(onToggleExpand)}
+      >
         {/* Drag handle for reorderable (image-volume) layers — span rather than SVG (icon) so
             it can be focusable and gives a reliable pointer-event target. Fixed layers
             (meshes/connectomes) show a lock instead, at the same size so cards stay aligned. */}
         {isReorderable ? (
           <span
             ref={handleRef}
+            data-no-double-click // extra attribute so emptySpaceDoubleClickProps interprets it as non-empty space
             className="cursor-grab active:cursor-grabbing touch-none shrink-0"
             aria-label={`Drag to reorder ${label}`}
             title={`Drag to reorder ${label} relative to other layers`}
@@ -361,7 +366,7 @@ function SortableSettingsCard({
           type="button"
           onClick={onToggleExpand}
           className="button size-icon"
-          title={isExpanded ? `Collapse layer: ${label}` : `Expand layer: ${label}`}
+          title={`${isExpanded ? 'Collapse' : 'Expand'} layer: ${label} (or double-click the header)`}
           aria-label={isExpanded ? `Collapse layer: ${label}` : `Expand layer: ${label}`}
           aria-expanded={isExpanded}
         >

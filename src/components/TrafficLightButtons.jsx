@@ -20,6 +20,7 @@ const btn =
  * @param {boolean}   [isSwapped]   - Whether the panels are currently swapped; drives the aria-pressed state.
  * @param {function}  [onMaximize]  - Called when the yellow button is clicked. Omit to hide the button.
  * @param {boolean}   [isMaximized] - Whether the panel is currently maximized; switches the icon (Maximize2 ↔ Minimize2) and drives aria-pressed.
+ * @param {string}    [maximizeHint] - Extra tooltip text for the yellow button, e.g. "or double-click the header".
  * @param {function}  [onClose]     - Called when the red button is clicked. Omit to hide the button.
  * @param {string}    [closeTitle]  - Tooltip and aria-label for the red button. Defaults to "Close".
  */
@@ -28,9 +29,11 @@ export function TrafficLightButtons({
   isSwapped,
   onMaximize,
   isMaximized,
+  maximizeHint,
   onClose,
   closeTitle = 'Close',
 }) {
+  const maximizeLabel = isMaximized ? 'Restore' : 'Maximize';
   return (
     <div className="flex items-center gap-1.5">
       {onSwap && (
@@ -50,8 +53,8 @@ export function TrafficLightButtons({
           type="button"
           className={`${btn} hover:bg-[#FFBD2E]`}
           onClick={onMaximize}
-          title={isMaximized ? 'Restore' : 'Maximize'}
-          aria-label={isMaximized ? 'Restore' : 'Maximize'}
+          title={maximizeHint ? `${maximizeLabel} (${maximizeHint})` : maximizeLabel}
+          aria-label={maximizeLabel}
           aria-pressed={isMaximized}
         >
           {isMaximized ? <Minimize2 size={ICON_SIZE} /> : <Maximize2 size={ICON_SIZE} />}
