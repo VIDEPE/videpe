@@ -442,13 +442,27 @@ export const EegViewer = ({
   // filter value overrides these per field (see buildMontageDisplayRows / resolveRowFilters).
   const [globalFilters, setGlobalFilters] = useState(DEFAULT_GLOBAL_FILTERS);
 
+  // While a bundled 10-20 template is selected, its channels' 10-20 names are shown in brackets
+  // after the recording's names (the other montages have no channelToTenTwenty)
+  const channelToTenTwenty = useMemo(
+    () => fileMontages.find(({ id }) => id === montageTemplate)?.channelToTenTwenty,
+    [fileMontages, montageTemplate]
+  );
+
   // Rows to render in the channel-plot area: one per non-bad channel (in channelNames
   // order) when no montage rows are configured, or the configured montage rows once any
   // exist — each named "channel - reference" (or just "channel" when unreferenced) and
   // filtered to drop rows whose channel/reference is bad. See buildMontageDisplayRows.
   const displayRows = useMemo(
-    () => buildMontageDisplayRows(channelNames, channelSettings, montageChannels, globalFilters),
-    [channelNames, channelSettings, montageChannels, globalFilters]
+    () =>
+      buildMontageDisplayRows(
+        channelNames,
+        channelSettings,
+        montageChannels,
+        globalFilters,
+        channelToTenTwenty
+      ),
+    [channelNames, channelSettings, montageChannels, globalFilters, channelToTenTwenty]
   );
 
   // Flags whether are there is currently a global filter or montage active
