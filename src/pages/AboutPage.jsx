@@ -375,7 +375,8 @@ export const AboutPage = () => {
                   </li>
                   <li>
                     <strong>Presets</strong> — e.g. Downsampled to 10-20, Double Banana, or
-                    Longitudal/Transversal BipPolar — from the EEG sidebar
+                    Longitudal/Transversal BipPolar — from the EEG sidebar; while one is selected,
+                    each channel name is followed by its 10-20 name in brackets, e.g. E18 (Fp2)
                   </li>
                   <li>
                     <strong>Safety check</strong> — rows with a missing channel or reference are
