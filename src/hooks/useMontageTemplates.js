@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { parseMontageText } from '@/loaders/parseMontageText';
 import { isMontageRowDrawable, remapMontageToRecording } from '@/utils/eegViewerUtils';
+import { normalizeChannelName } from '@/utils/eegTopographyUtils';
 
 // montage templates
 // ?raw: import the file's contents as a string (bundled at build time), instead of its URL
@@ -70,6 +71,25 @@ export const MONTAGE_TEMPLATES = [
   },
 ].map(({ text, ...template }) => ({ ...template, ...parseMontageText(text) }));
 
+// The 10-20 name of each recording channel that has a different name in the recording, taken
+// from the channel map (channelAliases), so it keeps the map's spelling: { E37: 'Fp1', T3: 'T7' }
+function buildTenTwentyNames(channelNames, channelAliases) {
+  // lookup of the recording's own spelling by normalised name: { e37: 'E37', vref: 'VREF', ... }
+  const recordingNames = new Map(channelNames.map((name) => [normalizeChannelName(name), name]));
+  return Object.fromEntries(
+    // the channel map goes 10-20 name → recording name: [['Fp1', 'E37'], ['Cz', 'VREF'], ...]
+    Object.entries(channelAliases)
+      // flip each pair to [recording's spelling, 10-20 name]: ['E37', 'Fp1'];
+      // the recording's spelling is undefined when the recording lacks that channel
+      .map(([tenTwentyName, alias]) => [
+        recordingNames.get(normalizeChannelName(alias)),
+        tenTwentyName,
+      ])
+      // drop the channels the recording doesn't have, then turn the pairs into { E37: 'Fp1', ... }
+      .filter(([recordingName]) => recordingName !== undefined)
+  );
+}
+
 /**
  * The montage templates to offer for this recording, in the recording's own channel spelling
  * (see remapMontageToRecording), so applying one needs no further conversion. A template is
@@ -83,7 +103,9 @@ export const MONTAGE_TEMPLATES = [
  * @param {string[]} params.channelNames - the recording's channel names.
  * @param {string} params.standardTemplateId - id of the best-matching electrode template.
  * @param {boolean} params.detectedIsSeeg - whether the recording was detected as SEEG.
- * @returns {Array<{id: string, name: string, rows: Array, channelTypes: Object}>}
+ * @returns {Array<{id: string, name: string, rows: Array, channelTypes: Object,
+ *   tenTwentyNames: Object<string, string>}>} `tenTwentyNames`: the 10-20 name of each recording
+ *   channel named differently (see buildTenTwentyNames), shown after the channel names.
  */
 export function useMontageTemplates({ channelNames, standardTemplateId, detectedIsSeeg }) {
   return useMemo(() => {
@@ -93,10 +115,12 @@ export function useMontageTemplates({ channelNames, standardTemplateId, detected
 
     // rewrite each montage to the recording's channel names and add the dropdown prefix
     const { namePrefix, channelAliases } = namingSystem;
+    const tenTwentyNames = buildTenTwentyNames(channelNames, channelAliases);
     const remappedTemplates = MONTAGE_TEMPLATES.map((template) => ({
       ...template,
       ...remapMontageToRecording(template, channelNames, channelAliases),
       name: `${namePrefix}${template.name}`,
+      tenTwentyNames,
     }));
 
     // only keep the montages with at least one row that can be drawn for this recording

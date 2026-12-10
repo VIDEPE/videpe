@@ -2893,6 +2893,21 @@ describe('EegViewer — file-backed montage templates', () => {
     expect(screen.getByTestId('channel-type-EEG2')).toHaveValue('eeg');
   });
 
+  it("shows the template's 10-20 names after the channel names while it is selected", async () => {
+    montageTemplatesMock.current = [
+      { ...makeTemplate(TEMPLATE_MTG_TEXT), tenTwentyNames: { EEG1: 'Fp1', EEG2: 'F7' } },
+    ];
+    await renderViewer();
+
+    await userEvent.selectOptions(screen.getByTestId('montage-template-select'), 'test-template');
+    expect(screen.getByText('EEG1 (Fp1)')).toBeTruthy();
+    expect(screen.getByText('EEG2 (F7) - EEG1 (Fp1)')).toBeTruthy();
+
+    // CAR is not a 10-20 template, so the plain names come back
+    await userEvent.selectOptions(screen.getByTestId('montage-template-select'), 'average');
+    expect(screen.queryByText(/\(Fp1\)/)).toBeNull();
+  });
+
   it('keeps showing the template selected once applied, since the loaded rows do exactly match it', async () => {
     await renderViewer();
 

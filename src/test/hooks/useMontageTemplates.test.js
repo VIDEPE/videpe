@@ -170,6 +170,19 @@ describe('useMontageTemplates — templates offered for a recording', () => {
     }
   );
 
+  it('gives the current 10-20 name of the old T3–T6 names', () => {
+    const channelNames = ['T3', 'T4', 'T5', 'T6', 'Fp1'];
+    const { result } = setup({ channelNames, standardTemplateId: 'standard_1020' });
+    expect(result.current[0].tenTwentyNames).toEqual({ T3: 'T7', T4: 'T8', T5: 'P7', T6: 'P8' });
+  });
+
+  // A recording that already uses the 10-20 names needs no second name, whatever its spelling
+  it('has no 10-20 names when the recording uses them itself', () => {
+    const channelNames = TEN_TWENTY_NAMES.map((name) => name.toUpperCase());
+    const { result } = setup({ channelNames, standardTemplateId: 'standard_1020' });
+    result.current.forEach(({ tenTwentyNames }) => expect(tenTwentyNames).toEqual({}));
+  });
+
   describe.each(EGI_256_RECORDINGS)(
     'an EGI 256 recording with %s',
     (_, channelNames, standardTemplateId, prefix) => {
@@ -188,6 +201,19 @@ describe('useMontageTemplates — templates offered for a recording', () => {
         const { rows } = longBipolar([...channelNames, refName]);
         expect(rows.at(-2)).toMatchObject({ channel: `${prefix}21`, reference: refName });
         expect(rows.at(-1)).toMatchObject({ channel: refName, reference: `${prefix}101` });
+      });
+
+      // The 10-20 names come from the channel map, so they keep its spelling (Fp2, not FP2)
+      it("gives each recording channel's 10-20 name", () => {
+        const { tenTwentyNames } = longBipolar([...channelNames, 'VREF']);
+        expect(tenTwentyNames[`${prefix}18`]).toBe('Fp2');
+        expect(tenTwentyNames[`${prefix}226`]).toBe('F10');
+        expect(tenTwentyNames.VREF).toBe('Cz');
+      });
+
+      it('has no 10-20 name for channels outside the map', () => {
+        const { tenTwentyNames } = longBipolar(channelNames);
+        expect(tenTwentyNames).not.toHaveProperty(`${prefix}1`);
       });
 
       it('can draw every row of every montage', () => {
