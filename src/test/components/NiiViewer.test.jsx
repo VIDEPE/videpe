@@ -2046,7 +2046,17 @@ describe('NiiViewer', () => {
     it('is capped in height, so many layer cards scroll instead of squeezing the canvas', async () => {
       const { Niivue } = await import('@niivue/niivue');
       render(<NiiViewer nvRef={{ current: new Niivue() }} layers={[]} />);
-      expect(screen.getByTestId('nii-controls-panel')).toHaveClass('max-h-[30%]', 'min-h-0');
+      expect(screen.getByTestId('nii-controls-panel')).toHaveClass('max-h-[30%]');
+    });
+
+    // Regression: with min-h-0 the panel shrank to nothing when the canvas grew (dragging the
+    // resize handle, or the canvas's minimum height on short mobile screens)
+    it('never shrinks to make room for the canvas', async () => {
+      const { Niivue } = await import('@niivue/niivue');
+      render(<NiiViewer nvRef={{ current: new Niivue() }} layers={[]} />);
+      const panel = screen.getByTestId('nii-controls-panel');
+      expect(panel).toHaveClass('shrink-0');
+      expect(panel).not.toHaveClass('min-h-0');
     });
   });
 
