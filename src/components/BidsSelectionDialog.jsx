@@ -1,11 +1,12 @@
 import { useEffect, useId, useState } from 'react';
 import { TrafficLightButtons } from '@/components/TrafficLightButtons';
-import { getDefaultSelection } from '@/utils/indexBidsFiles';
+import { getCompanionDefaults, getSessionDefaults } from '@/utils/indexBidsFiles';
 
 // The selection screen for a dropped BIDS dataset that offers a choice (see needsSelection).
-// Top half: what to load, one recording or "None (imaging only)". Bottom half: the files that
-// means, pre-selected by getDefaultSelection (derivatives first) and changeable. Load hands the
-// picked { file, path } items back, to go through the usual routing.
+// Top half: which subject and session (one patient at a time). Bottom half: that session's files
+// (a recording or none, its companions, the images), pre-selected by getSessionDefaults and
+// getCompanionDefaults (derivatives first) and changeable. Load hands the picked { file, path }
+// items back, to go through the usual routing.
 
 // The companion slots of a recording, in the order they're shown
 const SLOTS = [
@@ -40,6 +41,19 @@ const subjectSessionLabel = ({ subject, session }) =>
 // 'derivatives/freesurfer · anat', or the source alone for files without a datatype folder
 const sourceLabel = ({ source, modality }) => (modality ? `${source} · ${modality}` : source);
 
+// The bottom half's defaults for a session: its recordings (the first selected), that
+// recording's companions, and its images
+function getSessionSelection(index, session) {
+  const { recording, imaging } = getSessionDefaults(index, session);
+  return {
+    session,
+    recordings: recording.candidates,
+    recording: recording.selected,
+    companions: getCompanionDefaults(index, recording.selected),
+    imaging,
+  };
+}
+
 // Groups items under a heading, keeping their order (they come sorted already)
 function groupBy(items, getHeading) {
   const groups = new Map();
@@ -59,9 +73,9 @@ function groupBy(items, getHeading) {
  */
 export function BidsSelectionDialog({ index, onLoad, onCancel }) {
   const titleId = useId();
-  const firstRecording = index.recordings[0] ?? null;
-  const [recording, setRecording] = useState(firstRecording);
-  const [selection, setSelection] = useState(() => getDefaultSelection(index, firstRecording));
+  // One state object, so a new session replaces the recording, companions and images at once
+  const [selection, setSelection] = useState(() => getSessionSelection(index, index.sessions[0]));
+  const { session, recordings, recording, companions, imaging } = selection;
 
   // Escape cancels, like the red X
   useEffect(() => {
@@ -72,18 +86,26 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [onCancel]);
 
-  // Another recording (or none) resets the bottom half to that recording's defaults
-  const chooseRecording = (next) => {
-    setRecording(next);
-    setSelection(getDefaultSelection(index, next));
-  };
+  // Another session (or subject) resets the whole bottom half to that session's defaults
+  const chooseSession = (next) => setSelection(getSessionSelection(index, next));
+
+  // Another recording (or none) resets the companions to that recording's; images stay as set
+  const chooseRecording = (next) =>
+    setSelection((current) => ({
+      ...current,
+      recording: next,
+      companions: getCompanionDefaults(index, next),
+    }));
 
   const chooseCompanion = (slot, path) =>
     setSelection((current) => ({
       ...current,
-      [slot]: {
-        ...current[slot],
-        selected: current[slot].candidates.find((f) => f.path === path) ?? null,
+      companions: {
+        ...current.companions,
+        [slot]: {
+          ...current.companions[slot],
+          selected: current.companions[slot].candidates.find((f) => f.path === path) ?? null,
+        },
       },
     }));
 
@@ -95,10 +117,10 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
       ),
     }));
 
-  const checkedImageItems = selection.imaging.filter((i) => i.checked).map((i) => i.file.item);
+  const checkedImageItems = imaging.filter((i) => i.checked).map((i) => i.file.item);
   const pickedItems = [
     ...(recording?.items ?? []),
-    ...SLOTS.map(({ key }) => selection[key].selected?.item).filter(Boolean),
+    ...SLOTS.map(({ key }) => companions[key].selected?.item).filter(Boolean),
     ...checkedImageItems,
   ];
 
@@ -125,62 +147,101 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
           <TrafficLightButtons onClose={onCancel} />
         </div>
 
-        {/* Top half: what to load */}
+        {/* Top half: which subject and session. A radio per subject, and for a subject with
+            sessions a radio per session below it: only the selected subject has a checked
+            session, its first when the subject is clicked */}
         <div
           role="radiogroup"
-          aria-label="Recordings"
+          aria-label="Subjects"
           className="shrink-0 max-h-[40vh] overflow-auto px-3 py-2 text-sm"
         >
-          <p className="text-xs font-semibold text-heading">RECORDINGS</p>
-          {groupBy(index.recordings, subjectSessionLabel).map(([heading, recordings]) => (
-            <div key={heading} className="mt-1">
-              <p className="text-xs text-heading">{heading}</p>
-              {recordings.map((r) => (
-                <label
-                  key={r.id}
-                  className="flex items-center gap-2 pl-3 cursor-pointer"
-                  title={r.id}
-                >
+          <p className="text-xs font-semibold text-heading">SUBJECTS</p>
+          {groupBy(index.sessions, (s) => s.subject).map(([subject, subjectSessions]) => {
+            const hasSessions = subjectSessions[0].session !== null;
+            return (
+              <div key={subject} className="mt-1">
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="radio"
+                    name={`${titleId}-subject`}
+                    aria-label={`sub-${subject}`}
+                    checked={session.subject === subject}
+                    onChange={() => chooseSession(subjectSessions[0])}
+                  />
+                  <span>sub-{subject}</span>
+                </label>
+                {/* Its own radio group, indented to line up with the subject name */}
+                {hasSessions &&
+                  subjectSessions.map((s) => (
+                    <label key={s.id} className="flex items-center gap-2 pl-6 cursor-pointer">
+                      <input
+                        type="radio"
+                        name={`${titleId}-session-${subject}`}
+                        aria-label={subjectSessionLabel(s)}
+                        checked={session === s}
+                        onChange={() => chooseSession(s)}
+                      />
+                      <span>ses-{s.session}</span>
+                    </label>
+                  ))}
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Bottom half: that session's files */}
+        <div className="flex-1 min-h-0 overflow-auto px-3 py-2 text-sm border-t border-border">
+          <p className="text-xs font-semibold text-heading">{subjectSessionLabel(session)}</p>
+
+          {/* Recording: one at most, grouped by source and datatype folder, or None */}
+          <div data-testid="bids-recording" className="mt-1">
+            <p className="text-xs text-heading">Recording</p>
+            {recordings.length === 0 ? (
+              <span className="pl-3 text-xs">— none found</span>
+            ) : (
+              <div role="radiogroup" aria-label="Recording">
+                {groupBy(recordings, sourceLabel).map(([heading, group]) => (
+                  <div key={heading} className="mt-1">
+                    <p className="text-xs text-foreground/70">{heading}</p>
+                    {group.map((r) => (
+                      <label
+                        key={r.id}
+                        className="flex items-center gap-2 pl-3 cursor-pointer"
+                        title={r.id}
+                      >
+                        <input
+                          type="radio"
+                          name={`${titleId}-recording`}
+                          checked={recording === r}
+                          onChange={() => chooseRecording(r)}
+                        />
+                        <span className="flex-1 truncate">{r.label}</span>{' '}
+                        <span className="w-24 text-xs">{getFormatLabel(r)}</span>{' '}
+                        <span className="w-16 text-xs text-right">
+                          {formatFileSize(totalSize(r.items))}
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                ))}
+                <label className="flex items-center gap-2 pl-3 mt-1 cursor-pointer">
                   <input
                     type="radio"
                     name={`${titleId}-recording`}
-                    checked={recording === r}
-                    onChange={() => chooseRecording(r)}
+                    checked={recording === null}
+                    onChange={() => chooseRecording(null)}
                   />
-                  <span className="flex-1 truncate">{r.label}</span>{' '}
-                  <span className="w-12 text-xs">{r.modality}</span>{' '}
-                  <span className="w-24 text-xs">{getFormatLabel(r)}</span>{' '}
-                  <span className="w-16 text-xs text-right">
-                    {formatFileSize(totalSize(r.items))}
-                  </span>
+                  <span>None</span>
                 </label>
-              ))}
-            </div>
-          ))}
-          <label className="flex items-center gap-2 mt-1 cursor-pointer">
-            <input
-              type="radio"
-              name={`${titleId}-recording`}
-              checked={recording === null}
-              onChange={() => chooseRecording(null)}
-            />
-            <span>None (imaging only)</span>
-          </label>
-        </div>
-
-        {/* Bottom half: the files the choice above means */}
-        <div className="flex-1 min-h-0 overflow-auto px-3 py-2 text-sm border-t border-border">
-          <p className="text-xs font-semibold text-heading">
-            {recording
-              ? `FOR ${subjectSessionLabel(recording)} · ${recording.modality ?? ''}`
-              : 'IMAGING'}
-          </p>
+              </div>
+            )}
+          </div>
 
           {/* Companions: a dropdown with "None" (even for one candidate, so it can be left out),
               or "none found" */}
           {recording &&
             SLOTS.map(({ key, label }) => {
-              const { candidates, selected } = selection[key];
+              const { candidates, selected } = companions[key];
               return (
                 <div
                   key={key}
@@ -210,33 +271,27 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
             })}
 
           {/* Imaging: checkboxes grouped by source and datatype folder */}
-          {selection.imaging.length > 0 && (
+          {imaging.length > 0 && (
             <div className="mt-2">
-              {recording && <p className="text-xs text-heading">Imaging</p>}
-              {groupBy(selection.imaging, (image) => sourceLabel(image.file)).map(
-                ([heading, images]) => (
-                  <div key={heading} className="mt-1">
-                    <p className="text-xs text-foreground/70">{heading}</p>
-                    {images.map(({ file, checked }) => (
-                      <label
-                        key={file.path}
-                        className="flex items-center gap-2 pl-3 cursor-pointer"
-                        title={file.path}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => toggleImage(file)}
-                        />
-                        <span className="flex-1 truncate">{file.item.file.name}</span>{' '}
-                        <span className="w-16 text-xs text-right">
-                          {formatFileSize(file.item.file.size)}
-                        </span>
-                      </label>
-                    ))}
-                  </div>
-                )
-              )}
+              <p className="text-xs text-heading">Imaging</p>
+              {groupBy(imaging, (image) => sourceLabel(image.file)).map(([heading, images]) => (
+                <div key={heading} className="mt-1">
+                  <p className="text-xs text-foreground/70">{heading}</p>
+                  {images.map(({ file, checked }) => (
+                    <label
+                      key={file.path}
+                      className="flex items-center gap-2 pl-3 cursor-pointer"
+                      title={file.path}
+                    >
+                      <input type="checkbox" checked={checked} onChange={() => toggleImage(file)} />
+                      <span className="flex-1 truncate">{file.item.file.name}</span>{' '}
+                      <span className="w-16 text-xs text-right">
+                        {formatFileSize(file.item.file.size)}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              ))}
             </div>
           )}
         </div>

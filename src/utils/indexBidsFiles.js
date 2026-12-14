@@ -9,10 +9,11 @@ import { isKnownNonImage } from '@/utils/sortDroppedFiles';
 // Indexes a dropped BIDS dataset (raw sub-*/[ses-*/]<datatype>/ plus derivatives/), from the
 // paths of the dropped files only, so the selection screen can offer what to load:
 //   - indexBidsFiles: every usable file, with its subject, session, datatype folder and source
-//     (raw or derivatives), and the recordings among them.
-//   - getDefaultSelection: what a recording comes with (electrodes, inverse solution, montage,
-//     images), and what's pre-checked. Derivatives come first: they're usually the processed
-//     version (e.g. coregistered electrodes), but the user sees and can change the choice.
+//     (raw or derivatives), the recordings among them, and the subjects and sessions.
+//   - getSessionDefaults: a session's recordings and images; getCompanionDefaults: what a
+//     recording comes with (electrodes, inverse solution, montage). Both say what's pre-selected.
+//     Derivatives come first: they're usually the processed version (e.g. coregistered
+//     electrodes), but the user sees and can change the choice.
 //   - needsSelection: whether the drop offers a choice at all, else everything loads as today.
 // Sorting is by name only: no file is read.
 
@@ -104,9 +105,11 @@ function findFolderEntity(folders, key) {
 // Plain string order (not localeCompare), so the order doesn't depend on the browser's locale
 const compareText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
+// Derivatives before raw
+const compareSource = (a, b) => Number(a.source === 'raw') - Number(b.source === 'raw');
+
 // Derivatives first, then by path
-const compareDerivativesFirst = (a, b) =>
-  Number(a.source === 'raw') - Number(b.source === 'raw') || compareText(a.path, b.path);
+const compareDerivativesFirst = (a, b) => compareSource(a, b) || compareText(a.path, b.path);
 
 // Subject and session labels by their numbers (19 before 123), with a fixed locale so the
 // order is the same in every browser
@@ -123,7 +126,8 @@ const isInverseFiltersFile = (file) => /_inversefilters\.mat$/i.test(file.path);
  * Indexes dropped files as a BIDS dataset. See the overview above.
  *
  * @param {{ file: File, path: string }[]} items - as the drop zones hand them on.
- * @returns {{ root: string, isBids: boolean, files: Object[], recordings: Object[] }}
+ * @returns {{ root: string, isBids: boolean, files: Object[], recordings: Object[],
+ *   sessions: Object[] }}
  *   - `root`: the dataset folder's path in the drop ('' when the drop is the root's contents).
  *   - `isBids`: whether the drop has a sub-* folder (BIDS-named loose files aren't enough).
  *   - `files`: the usable files with a subject, each { path (relative to the root), item,
@@ -131,6 +135,8 @@ const isInverseFiltersFile = (file) => /_inversefilters\.mat$/i.test(file.path);
  *     participants.tsv, code/) and sidecars are left out.
  *   - `recordings`: each { id, subject, session, modality, source, label, items }, with all its
  *     parts in `items` (e.g. BrainVision .vhdr + .eeg), sorted by subject, session and path.
+ *   - `sessions`: each { id, subject, session }, one per session of each subject (session null
+ *     for a subject without sessions), sorted by number.
  */
 export function indexBidsFiles(items) {
   const root = findRoot(items.map((item) => item.path));
@@ -186,6 +192,22 @@ export function indexBidsFiles(items) {
       compareText(a.id, b.id)
   );
 
+  // One entry per subject and session (what the screen's top half lists); a subject without
+  // sessions gets one entry, and session-less files of a subject with sessions belong to each
+  const sessionsBySubject = new Map();
+  for (const file of files) {
+    if (!sessionsBySubject.has(file.subject)) sessionsBySubject.set(file.subject, new Set());
+    if (file.session !== null) sessionsBySubject.get(file.subject).add(file.session);
+  }
+  const sessions = [...sessionsBySubject.entries()]
+    .flatMap(([subject, subjectSessions]) =>
+      subjectSessions.size > 0
+        ? [...subjectSessions].map((session) => ({ subject, session }))
+        : [{ subject, session: null }]
+    )
+    .sort((a, b) => compareLabel(a.subject, b.subject) || compareSession(a.session, b.session))
+    .map((s) => ({ id: `${s.subject}/${s.session ?? ''}`, ...s }));
+
   // A sub-* folder, not just sub- in a name: loose files with BIDS names are a plain drop
   const isBids = files.some((f) =>
     f.path
@@ -194,17 +216,18 @@ export function indexBidsFiles(items) {
       .some((d) => d.startsWith('sub-'))
   );
 
-  return { root, isBids, files, recordings };
+  return { root, isBids, files, recordings, sessions };
 }
 
-// Whether a file belongs with a recording: same subject, and the same session and datatype
-// folder when both have one (a session-less anat/ or a montage without a datatype folder fits all)
-function belongsTo(recording, file, { matchModality }) {
+// Whether a file (or recording) belongs with a session or recording: same subject, and the same
+// session and datatype folder when both have one (a session-less anat/ or a montage without a
+// datatype folder fits all)
+function belongsTo(target, file, { matchModality }) {
   const fits = (a, b) => a === null || b === null || a === b;
   return (
-    file.subject === recording.subject &&
-    fits(file.session, recording.session) &&
-    (!matchModality || fits(file.modality, recording.modality))
+    file.subject === target.subject &&
+    fits(file.session, target.session) &&
+    (!matchModality || fits(file.modality, target.modality))
   );
 }
 
@@ -219,24 +242,47 @@ function withDefaultChecks(images) {
 }
 
 /**
- * What the selection screen offers for one recording (or for none), and what it pre-selects.
+ * What the selection screen offers for one subject and session, and what it pre-selects.
  *
  * @param {ReturnType<typeof indexBidsFiles>} index
- * @param {Object|null} recording - one of index.recordings, or null for imaging only.
- * @returns {{ electrodes, inverseSolution, montage, imaging }} each companion as
- *   { candidates, selected } (derivatives first, the first one selected, or null; for the
- *   inverse solution *_inversefilters.mat first, and only such a file selected); imaging as
- *   [{ file, checked }]. Without a recording: no companions, and every image, checked only when
- *   the drop has one subject.
+ * @param {Object} session - one of index.sessions.
+ * @returns {{ recording, imaging }}
+ *   - `recording`: { candidates, selected }: the session's recordings (and the subject's
+ *     session-less ones), derivatives first, the first one selected (null without recordings).
+ *   - `imaging`: [{ file, checked }]: the session's images (and the subject's session-less
+ *     ones), derivatives first, the anat/ ones checked (see withDefaultChecks).
  */
-export function getDefaultSelection(index, recording) {
-  const ofKind = (kind) => index.files.filter((f) => f.kind === kind);
+export function getSessionDefaults(index, session) {
+  const candidates = index.recordings
+    .filter((r) => belongsTo(session, r, { matchModality: false }))
+    .sort((a, b) => compareSource(a, b) || compareText(a.id, b.id));
 
+  const images = index.files
+    .filter((f) => f.kind === 'imaging' && belongsTo(session, f, { matchModality: false }))
+    .sort(compareDerivativesFirst);
+
+  return {
+    recording: { candidates, selected: candidates[0] ?? null },
+    imaging: withDefaultChecks(images),
+  };
+}
+
+/**
+ * What the selection screen offers with one recording, and what it pre-selects.
+ *
+ * @param {ReturnType<typeof indexBidsFiles>} index
+ * @param {Object|null} recording - one of index.recordings, or null for none (no companions).
+ * @returns {{ electrodes, inverseSolution, montage }} each as { candidates, selected }: the files
+ *   of the recording's subject, session and datatype folder, derivatives first, the first one
+ *   selected (or null); for the inverse solution *_inversefilters.mat first, and only such a
+ *   file selected.
+ */
+export function getCompanionDefaults(index, recording) {
   // Preferred files come first and only they are pre-selected; the others can still be picked
   const companion = (kind, { isPreferred = () => true } = {}) => {
     const candidates = recording
-      ? ofKind(kind)
-          .filter((f) => belongsTo(recording, f, { matchModality: true }))
+      ? index.files
+          .filter((f) => f.kind === kind && belongsTo(recording, f, { matchModality: true }))
           .sort(
             (a, b) =>
               Number(!isPreferred(a)) - Number(!isPreferred(b)) || compareDerivativesFirst(a, b)
@@ -245,25 +291,10 @@ export function getDefaultSelection(index, recording) {
     return { candidates, selected: candidates.find(isPreferred) ?? null };
   };
 
-  let imaging;
-  if (recording) {
-    const images = ofKind('imaging')
-      .filter((f) => belongsTo(recording, f, { matchModality: false }))
-      .sort(compareDerivativesFirst);
-    imaging = withDefaultChecks(images);
-  } else {
-    const images = ofKind('imaging').sort(compareDerivativesFirst);
-    const oneSubject = new Set(index.files.map((f) => f.subject)).size === 1;
-    imaging = oneSubject
-      ? withDefaultChecks(images)
-      : images.map((file) => ({ file, checked: false }));
-  }
-
   return {
     electrodes: companion('electrodes'),
     inverseSolution: companion('inverseSolution', { isPreferred: isInverseFiltersFile }),
     montage: companion('montage'),
-    imaging,
   };
 }
 

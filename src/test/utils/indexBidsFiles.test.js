@@ -3,7 +3,8 @@ import {
   parseEntities,
   indexBidsFiles,
   needsSelection,
-  getDefaultSelection,
+  getSessionDefaults,
+  getCompanionDefaults,
 } from '@/utils/indexBidsFiles';
 
 // A dropped { file, path } item, as the drop zones hand it on. `size` (bytes) is set without
@@ -17,6 +18,8 @@ const items = (...paths) => paths.map((path) => item(path));
 
 const paths = (indexedFiles) => indexedFiles.map((f) => f.path);
 const findRecording = (index, id) => index.recordings.find((r) => r.id === id);
+const findSession = (index, subject, session) =>
+  index.sessions.find((s) => s.subject === subject && s.session === session);
 
 // A two-subject BIDS root, dropped as the folder `study`: raw data, derivatives with a
 // pipeline folder (loc, freesurfer) and without one (derivatives/sub-02/...)
@@ -181,12 +184,27 @@ describe('indexBidsFiles — recordings', () => {
   });
 });
 
-describe('getDefaultSelection — companions', () => {
+describe('indexBidsFiles — subjects and sessions', () => {
+  const sessionIds = (index) => index.sessions.map((s) => `${s.subject}/${s.session}`);
+
+  it('lists every session of every subject; files without a session belong to all of them', () => {
+    expect(sessionIds(indexBidsFiles(STUDY))).toEqual(['01/1', '01/2', '02/null']);
+  });
+
+  it('lists a subject with only images, and sorts subjects by number', () => {
+    const index = indexBidsFiles(
+      items('sub-123/eeg/sub-123_task-rest_eeg.edf', 'sub-19/anat/sub-19_T1w.nii.gz')
+    );
+    expect(sessionIds(index)).toEqual(['19/null', '123/null']);
+  });
+});
+
+describe('getCompanionDefaults', () => {
   const index = indexBidsFiles(STUDY);
   const rest = findRecording(index, 'sub-01/ses-1/ieeg/sub-01_ses-1_task-rest_ieeg');
 
   it('offers the electrode files of the same subject, session and modality, derivatives first', () => {
-    const { electrodes } = getDefaultSelection(index, rest);
+    const { electrodes } = getCompanionDefaults(index, rest);
     expect(paths(electrodes.candidates)).toEqual([
       'derivatives/loc/sub-01/ses-1/ieeg/sub-01_ses-1_space-T1w_electrodes.tsv',
       'sub-01/ses-1/ieeg/sub-01_ses-1_electrodes.tsv',
@@ -195,13 +213,13 @@ describe('getDefaultSelection — companions', () => {
   });
 
   it('offers a file without a modality folder, or without a session, to every matching recording', () => {
-    const { montage } = getDefaultSelection(index, rest);
+    const { montage } = getCompanionDefaults(index, rest);
     expect(paths(montage.candidates)).toEqual(['derivatives/videpe/sub-01/sub-01_bipolar.mtg']);
   });
 
   it('does not offer files of another subject, another session or another modality', () => {
     const sleep = findRecording(index, 'sub-01/ses-2/ieeg/sub-01_ses-2_task-sleep_ieeg');
-    const { electrodes, inverseSolution } = getDefaultSelection(index, sleep);
+    const { electrodes, inverseSolution } = getCompanionDefaults(index, sleep);
     expect(paths(electrodes.candidates)).toEqual(['sub-01/ses-2/ieeg/sub-01_ses-2_electrodes.tsv']);
     expect(inverseSolution.candidates).toEqual([]); // sub-02's .mat is not offered
     expect(inverseSolution.selected).toBeNull();
@@ -209,7 +227,7 @@ describe('getDefaultSelection — companions', () => {
 
   it('offers the inverse solution from derivatives without a pipeline folder', () => {
     const eeg = findRecording(index, 'sub-02/eeg/sub-02_task-rest_eeg');
-    const { inverseSolution } = getDefaultSelection(index, eeg);
+    const { inverseSolution } = getCompanionDefaults(index, eeg);
     expect(paths(inverseSolution.candidates)).toEqual([
       'derivatives/sub-02/eeg/sub-02_desc-eloreta_inversefilters.mat',
     ]);
@@ -225,7 +243,7 @@ describe('getDefaultSelection — companions', () => {
         'derivatives/ica/sub-01/eeg/sub-01_desc-infomax_mixing.mat'
       )
     );
-    const { inverseSolution } = getDefaultSelection(mats, mats.recordings[0]);
+    const { inverseSolution } = getCompanionDefaults(mats, mats.recordings[0]);
     expect(paths(inverseSolution.candidates)).toEqual([
       'derivatives/src/sub-01/eeg/sub-01_meth-eloreta_inversefilters.mat',
       'sub-01/eeg/sub-01_inversefilters.mat',
@@ -239,30 +257,62 @@ describe('getDefaultSelection — companions', () => {
     const mats = indexBidsFiles(
       items('sub-01/eeg/sub-01_task-rest_eeg.edf', 'sub-01/eeg/my_inverse.mat')
     );
-    const { inverseSolution } = getDefaultSelection(mats, mats.recordings[0]);
+    const { inverseSolution } = getCompanionDefaults(mats, mats.recordings[0]);
     expect(paths(inverseSolution.candidates)).toEqual(['sub-01/eeg/my_inverse.mat']);
     expect(inverseSolution.selected).toBeNull();
   });
 
   it('never offers sidecars or the BrainVision marker file', () => {
-    const selection = getDefaultSelection(index, rest);
+    const companions = getCompanionDefaults(index, rest);
+    const { imaging } = getSessionDefaults(index, findSession(index, '01', '1'));
     const offered = [
-      ...selection.electrodes.candidates,
-      ...selection.inverseSolution.candidates,
-      ...selection.montage.candidates,
-      ...selection.imaging.map((i) => i.file),
+      ...companions.electrodes.candidates,
+      ...companions.inverseSolution.candidates,
+      ...companions.montage.candidates,
+      ...imaging.map((i) => i.file),
     ].map((f) => f.path);
     expect(offered.some((p) => /\.(json|vmrk)$|_channels\.tsv$/.test(p))).toBe(false);
   });
 });
 
-describe('getDefaultSelection — imaging', () => {
+describe('getSessionDefaults — recordings', () => {
+  it('offers the recordings of the subject and session, derivatives first, the first one selected', () => {
+    const index = indexBidsFiles(
+      items(
+        'sub-01/ses-1/eeg/sub-01_ses-1_task-rest_eeg.vhdr',
+        'sub-01/ses-1/eeg/sub-01_ses-1_task-rest_eeg.eeg',
+        'sub-01/ses-1/ieeg/sub-01_ses-1_task-rest_ieeg.edf',
+        'derivatives/prep/sub-01/ses-1/eeg/sub-01_ses-1_task-rest_desc-cleaned_eeg.edf',
+        'sub-01/ses-2/eeg/sub-01_ses-2_task-rest_eeg.edf'
+      )
+    );
+    const { recording } = getSessionDefaults(index, findSession(index, '01', '1'));
+    expect(recording.candidates.map((r) => r.id)).toEqual([
+      'derivatives/prep/sub-01/ses-1/eeg/sub-01_ses-1_task-rest_desc-cleaned_eeg',
+      'sub-01/ses-1/eeg/sub-01_ses-1_task-rest_eeg',
+      'sub-01/ses-1/ieeg/sub-01_ses-1_task-rest_ieeg',
+    ]);
+    expect(recording.selected).toBe(recording.candidates[0]);
+  });
+
+  it('offers no recording for a subject with only images, and checks its anat/ images', () => {
+    const index = indexBidsFiles(
+      items('sub-01/eeg/sub-01_task-rest_eeg.edf', 'sub-02/anat/sub-02_T1w.nii.gz')
+    );
+    const { recording, imaging } = getSessionDefaults(index, findSession(index, '02', null));
+    expect(recording).toEqual({ candidates: [], selected: null });
+    expect(imaging).toEqual([expect.objectContaining({ checked: true })]);
+    expect(imaging[0].file.path).toBe('sub-02/anat/sub-02_T1w.nii.gz');
+  });
+});
+
+describe('getSessionDefaults — imaging', () => {
   const index = indexBidsFiles(STUDY);
-  const rest = findRecording(index, 'sub-01/ses-1/ieeg/sub-01_ses-1_task-rest_ieeg');
+  const ses1 = findSession(index, '01', '1');
   const checkedPaths = (imaging) => imaging.filter((i) => i.checked).map((i) => i.file.path);
 
   it('offers the images of the same subject and session (or without a session), derivatives first', () => {
-    const { imaging } = getDefaultSelection(index, rest);
+    const { imaging } = getSessionDefaults(index, ses1);
     expect(imaging.map((i) => i.file.path)).toEqual([
       'derivatives/freesurfer/sub-01/anat/T1.mgz',
       'derivatives/freesurfer/sub-01/anat/lh.pial',
@@ -273,7 +323,7 @@ describe('getDefaultSelection — imaging', () => {
   });
 
   it('checks the derivative anat/ images, and not the raw ones when derivatives exist', () => {
-    const { imaging } = getDefaultSelection(index, rest);
+    const { imaging } = getSessionDefaults(index, ses1);
     expect(checkedPaths(imaging)).toEqual([
       'derivatives/freesurfer/sub-01/anat/T1.mgz',
       'derivatives/freesurfer/sub-01/anat/lh.pial',
@@ -289,20 +339,13 @@ describe('getDefaultSelection — imaging', () => {
         'sub-01/func/sub-01_task-rest_bold.nii.gz'
       )
     );
-    const { imaging } = getDefaultSelection(raw, raw.recordings[0]);
+    const { imaging } = getSessionDefaults(raw, findSession(raw, '01', null));
     expect(checkedPaths(imaging)).toEqual(['sub-01/anat/sub-01_T1w.nii.gz']);
   });
 
-  it('without a recording, offers every image, checked only when the drop has one subject', () => {
-    const all = getDefaultSelection(index, null);
-    expect(all.imaging).toHaveLength(6);
-    expect(checkedPaths(all.imaging)).toEqual([]);
-    expect(all.electrodes.candidates).toEqual([]);
-
-    const single = indexBidsFiles(items('sub-01/anat/sub-01_T1w.nii.gz'));
-    expect(checkedPaths(getDefaultSelection(single, null).imaging)).toEqual([
-      'sub-01/anat/sub-01_T1w.nii.gz',
-    ]);
+  it('does not offer images of another subject or session', () => {
+    const { imaging } = getSessionDefaults(index, findSession(index, '02', null));
+    expect(imaging.map((i) => i.file.path)).toEqual(['sub-02/anat/sub-02_T1w.nii.gz']);
   });
 });
 

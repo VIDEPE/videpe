@@ -13,7 +13,8 @@ const item = (path, size = MB) => {
   return { file, path };
 };
 
-// Two subjects; sub-01 has two sessions, raw and derivative electrodes and images
+// sub-01 has two sessions, raw and derivative recordings, electrodes and images; sub-02 has
+// only a recording; sub-03 only an image
 const STUDY = [
   item('study/dataset_description.json'),
   item('study/sub-01/ses-1/ieeg/sub-01_ses-1_task-rest_ieeg.vhdr', 0.1 * MB),
@@ -22,6 +23,11 @@ const STUDY = [
   item('study/sub-01/ses-1/anat/sub-01_ses-1_T1w.nii.gz', 21 * MB),
   item('study/sub-01/ses-2/ieeg/sub-01_ses-2_task-sleep_ieeg.trc', 900 * MB),
   item('study/sub-02/eeg/sub-02_task-rest_eeg.edf', 20 * MB),
+  item('study/sub-03/anat/sub-03_T1w.nii.gz', 15 * MB),
+  item(
+    'study/derivatives/prep/sub-01/ses-1/ieeg/sub-01_ses-1_task-rest_desc-clean_ieeg.edf',
+    30 * MB
+  ),
   item('study/derivatives/loc/sub-01/ses-1/ieeg/sub-01_ses-1_space-T1w_electrodes.tsv'),
   item('study/derivatives/freesurfer/sub-01/anat/T1.mgz', 16 * MB),
   item('study/derivatives/freesurfer/sub-01/anat/lh.pial', 9 * MB),
@@ -36,44 +42,91 @@ function setup(items = STUDY) {
 }
 
 const loadedNames = (onLoad) => onLoad.mock.calls[0][0].map((i) => i.file.name).sort();
+const subjects = () => screen.getByRole('radiogroup', { name: /subjects/i });
+const recordings = () => screen.getByRole('radiogroup', { name: /recording/i });
+const chooseSession = (name) => fireEvent.click(within(subjects()).getByRole('radio', { name }));
 const imageBox = (name) => screen.getByRole('checkbox', { name: new RegExp(name) });
+const load = () => fireEvent.click(screen.getByRole('button', { name: 'Load' }));
 
-describe('BidsSelectionDialog — recordings', () => {
+describe('BidsSelectionDialog — subjects and sessions', () => {
   it('is a dialog titled with the dataset folder', () => {
     setup();
     expect(screen.getByRole('dialog', { name: /choose what to load/i })).toHaveTextContent('study');
   });
 
-  it('lists every recording under its subject and session, plus "None (imaging only)"', () => {
+  it('has a radio per subject, and per session below it, including a subject with only images', () => {
     setup();
-    const recordings = screen.getByRole('radiogroup', { name: /recordings/i });
-    expect(within(recordings).getByText('sub-01 · ses-1')).toBeInTheDocument();
-    expect(within(recordings).getByText('sub-01 · ses-2')).toBeInTheDocument();
-    expect(within(recordings).getByText('sub-02')).toBeInTheDocument();
-    expect(within(recordings).getAllByRole('radio')).toHaveLength(4);
     expect(
-      within(recordings).getByRole('radio', { name: /none \(imaging only\)/i })
-    ).toBeInTheDocument();
+      within(subjects())
+        .getAllByRole('radio')
+        .map((r) => r.getAttribute('aria-label'))
+    ).toEqual(['sub-01', 'sub-01 · ses-1', 'sub-01 · ses-2', 'sub-02', 'sub-03']);
   });
 
-  it('shows each recording with its modality, format and size', () => {
+  it('selects the first subject and its first session by default', () => {
     setup();
-    expect(
-      screen.getByRole('radio', { name: /task-rest.*ieeg.*BrainVision.*40 MB/ })
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole('radio', { name: /task-sleep.*ieeg.*TRC.*900 MB/ })
-    ).toBeInTheDocument();
-    expect(screen.getByRole('radio', { name: /task-rest.*eeg.*EDF.*20 MB/ })).toBeInTheDocument();
+    expect(within(subjects()).getByRole('radio', { name: 'sub-01' })).toBeChecked();
+    expect(within(subjects()).getByRole('radio', { name: 'sub-01 · ses-1' })).toBeChecked();
   });
 
-  it('selects the first recording by default', () => {
+  it('selects the subject too when one of its sessions is clicked', () => {
     setup();
-    expect(screen.getByRole('radio', { name: /task-rest.*ieeg/ })).toBeChecked();
+    chooseSession('sub-02');
+    chooseSession('sub-01 · ses-2');
+    expect(within(subjects()).getByRole('radio', { name: 'sub-01' })).toBeChecked();
+    expect(within(recordings()).getByRole('radio', { name: /task-sleep/ })).toBeChecked();
+  });
+
+  it('checks no session of a subject that is not selected', () => {
+    setup();
+    chooseSession('sub-02');
+    expect(within(subjects()).getByRole('radio', { name: 'sub-01 · ses-1' })).not.toBeChecked();
+    expect(within(subjects()).getByRole('radio', { name: 'sub-01 · ses-2' })).not.toBeChecked();
+  });
+
+  it('selects the first session when a subject with sessions is clicked', () => {
+    setup();
+    chooseSession('sub-01 · ses-2');
+    chooseSession('sub-02');
+    chooseSession('sub-01');
+    expect(within(subjects()).getByRole('radio', { name: 'sub-01 · ses-1' })).toBeChecked();
   });
 });
 
-describe('BidsSelectionDialog — files for the chosen recording', () => {
+describe('BidsSelectionDialog — recording', () => {
+  it("lists the session's recordings by source, with format and size, plus None", () => {
+    setup();
+    expect(screen.getByText('derivatives/prep · ieeg')).toBeInTheDocument();
+    expect(screen.getByText('raw · ieeg')).toBeInTheDocument();
+    const radios = within(recordings()).getAllByRole('radio');
+    expect(radios).toHaveLength(3);
+    expect(radios[0]).toHaveAccessibleName(/task-rest_desc-clean.*EDF.*30 MB/);
+    expect(radios[1]).toHaveAccessibleName(/task-rest.*BrainVision.*40 MB/);
+    expect(radios[2]).toHaveAccessibleName('None');
+  });
+
+  it('selects the derivative recording by default', () => {
+    setup();
+    expect(within(recordings()).getByRole('radio', { name: /desc-clean/ })).toBeChecked();
+  });
+
+  it("shows another session's recordings when it is chosen", () => {
+    setup();
+    chooseSession('sub-01 · ses-2');
+    expect(
+      within(recordings()).getByRole('radio', { name: /task-sleep.*TRC.*900 MB/ })
+    ).toBeChecked();
+  });
+
+  it('says "none found" for a subject without recordings', () => {
+    setup();
+    chooseSession('sub-03');
+    expect(screen.queryByRole('radiogroup', { name: /recording/i })).not.toBeInTheDocument();
+    expect(screen.getByTestId('bids-recording')).toHaveTextContent(/none found/i);
+  });
+});
+
+describe('BidsSelectionDialog — companions', () => {
   it('offers several electrode files in a dropdown, the derivative one selected', () => {
     setup();
     const electrodes = screen.getByRole('combobox', { name: /electrodes/i });
@@ -99,7 +152,6 @@ describe('BidsSelectionDialog — files for the chosen recording', () => {
         .getAllByRole('option')
         .map((o) => o.textContent)
     ).toEqual(['sub-01_bipolar.mtg · derivatives/videpe', 'None']);
-    expect(montage).toHaveValue('derivatives/videpe/sub-01/sub-01_bipolar.mtg');
   });
 
   it('shows "none found" for a slot without candidates', () => {
@@ -107,15 +159,14 @@ describe('BidsSelectionDialog — files for the chosen recording', () => {
     expect(screen.getByTestId('bids-slot-inverseSolution')).toHaveTextContent(/none found/i);
   });
 
-  it('loads no montage when "None" is picked for it', () => {
-    const { onLoad } = setup();
-    fireEvent.change(screen.getByRole('combobox', { name: /montage/i }), {
-      target: { value: '' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Load' }));
-    expect(loadedNames(onLoad)).not.toContain('sub-01_bipolar.mtg');
+  it('hides the companions when no recording is chosen', () => {
+    setup();
+    fireEvent.click(within(recordings()).getByRole('radio', { name: 'None' }));
+    expect(screen.queryByTestId('bids-slot-electrodes')).not.toBeInTheDocument();
   });
+});
 
+describe('BidsSelectionDialog — imaging', () => {
   it('lists the images with their sizes, the derivative anat/ ones checked', () => {
     setup();
     expect(imageBox('T1.mgz')).toBeChecked();
@@ -133,22 +184,21 @@ describe('BidsSelectionDialog — files for the chosen recording', () => {
     expect(screen.getByTestId('bids-imaging-total')).toHaveTextContent('1 image · 16 MB');
   });
 
-  it('shows the files of another recording when it is chosen', () => {
+  it("shows only the chosen subject's images", () => {
     setup();
-    fireEvent.click(screen.getByRole('radio', { name: /task-rest.*EDF/ }));
-    expect(screen.getByTestId('bids-slot-electrodes')).toHaveTextContent(/none found/i);
-    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    chooseSession('sub-03');
+    expect(screen.getAllByRole('checkbox')).toHaveLength(1);
+    expect(imageBox('sub-03_T1w')).toBeChecked();
   });
 });
 
 describe('BidsSelectionDialog — loading and cancelling', () => {
   it('loads the recording, the selected companions and the checked images', () => {
     const { onLoad } = setup();
-    fireEvent.click(screen.getByRole('button', { name: 'Load' }));
+    load();
     expect(loadedNames(onLoad)).toEqual(
       [
-        'sub-01_ses-1_task-rest_ieeg.vhdr',
-        'sub-01_ses-1_task-rest_ieeg.eeg',
+        'sub-01_ses-1_task-rest_desc-clean_ieeg.edf',
         'sub-01_ses-1_space-T1w_electrodes.tsv',
         'sub-01_bipolar.mtg',
         'T1.mgz',
@@ -159,41 +209,46 @@ describe('BidsSelectionDialog — loading and cancelling', () => {
     expect(onLoad.mock.calls[0][0][0].path).toMatch(/^study\//);
   });
 
-  it('follows the changes: another electrode file, "None", an image (un)checked', () => {
+  it('loads all parts of a BrainVision recording', () => {
+    const { onLoad } = setup();
+    fireEvent.click(within(recordings()).getByRole('radio', { name: /BrainVision/ }));
+    load();
+    expect(loadedNames(onLoad)).toEqual(
+      expect.arrayContaining([
+        'sub-01_ses-1_task-rest_ieeg.eeg',
+        'sub-01_ses-1_task-rest_ieeg.vhdr',
+      ])
+    );
+  });
+
+  it('follows the changes: another electrode file, no montage, images (un)checked', () => {
     const { onLoad } = setup();
     fireEvent.change(screen.getByRole('combobox', { name: /electrodes/i }), {
       target: { value: 'sub-01/ses-1/ieeg/sub-01_ses-1_electrodes.tsv' },
     });
+    fireEvent.change(screen.getByRole('combobox', { name: /montage/i }), { target: { value: '' } });
     fireEvent.click(imageBox('lh.pial'));
     fireEvent.click(imageBox('sub-01_ses-1_T1w'));
-    fireEvent.click(screen.getByRole('button', { name: 'Load' }));
+    load();
     const names = loadedNames(onLoad);
     expect(names).toContain('sub-01_ses-1_electrodes.tsv');
     expect(names).not.toContain('sub-01_ses-1_space-T1w_electrodes.tsv');
+    expect(names).not.toContain('sub-01_bipolar.mtg');
     expect(names).not.toContain('lh.pial');
     expect(names).toContain('sub-01_ses-1_T1w.nii.gz');
   });
 
-  it('loads no electrodes when "None" is picked', () => {
+  it('loads only images for a subject without recordings', () => {
     const { onLoad } = setup();
-    fireEvent.change(screen.getByRole('combobox', { name: /electrodes/i }), {
-      target: { value: '' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Load' }));
-    expect(loadedNames(onLoad).some((name) => name.endsWith('electrodes.tsv'))).toBe(false);
-  });
-
-  it('loads only the checked images with "None (imaging only)"', () => {
-    const { onLoad } = setup();
-    fireEvent.click(screen.getByRole('radio', { name: /none \(imaging only\)/i }));
-    fireEvent.click(imageBox('sub-01_ses-1_T1w'));
-    fireEvent.click(screen.getByRole('button', { name: 'Load' }));
-    expect(loadedNames(onLoad)).toEqual(['sub-01_ses-1_T1w.nii.gz']);
+    chooseSession('sub-03');
+    load();
+    expect(loadedNames(onLoad)).toEqual(['sub-03_T1w.nii.gz']);
   });
 
   it('disables Load while nothing is chosen', () => {
     setup();
-    fireEvent.click(screen.getByRole('radio', { name: /none \(imaging only\)/i }));
+    chooseSession('sub-02');
+    fireEvent.click(within(recordings()).getByRole('radio', { name: 'None' }));
     expect(screen.getByRole('button', { name: 'Load' })).toBeDisabled();
   });
 
