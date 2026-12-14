@@ -96,12 +96,31 @@ describe('indexBidsFiles — paths, subjects and sources', () => {
     ]);
   });
 
-  it('takes subject and session from the file name, or else from the folders', () => {
+  it('takes subject and session from the folders, or else from the file name', () => {
     const index = indexBidsFiles(STUDY);
     const t1 = index.files.find((f) => f.path.endsWith('freesurfer/sub-01/anat/T1.mgz'));
     expect(t1).toMatchObject({ subject: '01', session: null, modality: 'anat' });
     const ct = index.files.find((f) => f.path.endsWith('_CT.nii.gz'));
     expect(ct).toMatchObject({ subject: '01', session: '1', modality: 'anat' });
+  });
+
+  it('trusts the folders over a file name that disagrees with them', () => {
+    const index = indexBidsFiles(
+      items(
+        'sub-19/ieeg/sub-19_task-rest_ieeg.edf',
+        // Copied from sub-19 and not renamed: it belongs to sub-123 ses-1, where it was put
+        'derivatives/prep/sub-123/ses-1/anat/sub-19_ses-1_T1w.nii.gz'
+      )
+    );
+    expect(index.files[1]).toMatchObject({ subject: '123', session: '1' });
+    expect(index.sessions.map((s) => s.id)).toEqual(['19/', '123/1']);
+  });
+
+  it('takes subject and session from the file name when there are no such folders', () => {
+    const index = indexBidsFiles(
+      items('sub-01/ieeg/sub-01_ieeg.edf', 'derivatives/prep/sub-01_ses-2_inversefilters.mat')
+    );
+    expect(index.files[1]).toMatchObject({ subject: '01', session: '2' });
   });
 
   it('labels each file raw, derivatives/<pipeline>, or derivatives without a pipeline folder', () => {

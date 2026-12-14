@@ -154,14 +154,16 @@ export function indexBidsFiles(items) {
     const folders = path.split('/').slice(0, -1);
     const name = item.file.name;
     const entities = parseEntities(name);
-    const subject = entities.sub ?? findFolderEntity(folders, 'sub');
+    // The folders first: they're where the file was put, and a file name copied from another
+    // subject isn't always renamed. The name only for files without such folders (flat pipelines)
+    const subject = findFolderEntity(folders, 'sub') ?? entities.sub;
     const kind = getKind(name);
     if (!subject || !kind) continue;
     files.push({
       path,
       item,
       subject,
-      session: entities.ses ?? findFolderEntity(folders, 'ses'),
+      session: findFolderEntity(folders, 'ses') ?? entities.ses ?? null,
       modality: folders.findLast((f) => DATATYPES.includes(f)) ?? null,
       source: getSource(folders),
       entities,
