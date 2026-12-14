@@ -160,6 +160,21 @@ describe('indexBidsFiles — recordings', () => {
     });
   });
 
+  it('sorts subjects and sessions by number, so sub-19 comes before sub-123', () => {
+    const index = indexBidsFiles(
+      items(
+        'sub-123/eeg/sub-123_task-rest_eeg.edf',
+        'sub-19/ses-10/eeg/sub-19_ses-10_task-rest_eeg.edf',
+        'sub-19/ses-2/eeg/sub-19_ses-2_task-rest_eeg.edf'
+      )
+    );
+    expect(index.recordings.map((r) => `${r.subject}/${r.session}`)).toEqual([
+      '19/2',
+      '19/10',
+      '123/null',
+    ]);
+  });
+
   it('labels a recording without entities by its file name without extension', () => {
     const index = indexBidsFiles(items('sub-01/eeg/recording.vhdr', 'sub-01/eeg/recording.eeg'));
     expect(index.recordings[0].label).toBe('recording');

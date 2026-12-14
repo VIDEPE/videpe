@@ -108,8 +108,12 @@ const compareText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const compareDerivativesFirst = (a, b) =>
   Number(a.source === 'raw') - Number(b.source === 'raw') || compareText(a.path, b.path);
 
-// null (no session) first, then by name
-const compareSession = (a, b) => compareText(a ?? '', b ?? '');
+// Subject and session labels by their numbers (19 before 123), with a fixed locale so the
+// order is the same in every browser
+const compareLabel = new Intl.Collator('en', { numeric: true }).compare;
+
+// null (no session) first, then by label
+const compareSession = (a, b) => compareLabel(a ?? '', b ?? '');
 
 // Every .mat can be an inverse solution, but derivatives also hold other .mat files (leadfields,
 // ICA mixing matrices): only *_inversefilters.mat is pre-selected, the rest has to be picked
@@ -177,7 +181,7 @@ export function indexBidsFiles(items) {
   }
   const recordings = [...recordingsById.values()].sort(
     (a, b) =>
-      compareText(a.subject, b.subject) ||
+      compareLabel(a.subject, b.subject) ||
       compareSession(a.session, b.session) ||
       compareText(a.id, b.id)
   );
