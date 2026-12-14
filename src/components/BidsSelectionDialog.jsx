@@ -1,4 +1,4 @@
-import { ChevronRight } from 'lucide-react';
+import { Activity, Brain, ChevronRight, Folder, FolderOpen, User } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 import { TrafficLightButtons } from '@/components/TrafficLightButtons';
 import { getCompanionDefaults, getSessionDefaults } from '@/utils/indexBidsFiles';
@@ -58,13 +58,39 @@ function getSessionSelection(index, session) {
   };
 }
 
-// A section header (SUBJECTS, RECORDING, IMAGING): small bold capitals over a thin divider, so
-// the sections stand apart from the source headings inside them
-function SectionHeader({ children }) {
+// The sticky header row at the top of a scrollable list, as in the montage editor's lists
+const HEADER_ROW_CLASS =
+  'sticky top-0 z-10 px-3 py-1 text-xs font-medium text-heading border-b-2 border-border bg-background';
+
+// A section header inside a list (RECORDING, IMAGING): an icon and small bold capitals over a
+// thin divider, so the sections stand apart from the folder headings inside them
+function SectionHeader({ icon: Icon, children }) {
   return (
-    <p className="mb-1 pb-0.5 border-b border-border text-xs font-semibold uppercase text-heading">
+    <p className="flex items-center gap-1.5 mb-1 pb-0.5 border-b border-border text-xs font-semibold uppercase text-heading">
+      <Icon size={14} className="shrink-0" />
       {children}
     </p>
+  );
+}
+
+// A clickable row (subject, session, recording, image): the light primary tint of the outline
+// buttons on hover, and a stronger tint while selected, so the selection is easy to find
+const rowClass = (isSelected) =>
+  `flex items-center gap-2 px-1 rounded cursor-pointer ${
+    isSelected ? 'bg-primary/15' : 'hover:bg-primary/10'
+  }`;
+
+// A folder heading: the part that tells folders apart (pipeline name, or 'raw') in front, the
+// rest muted after it, e.g. "spike_trials  derivatives · eeg"
+function FolderLabel({ source, modality }) {
+  const isPipeline = source.startsWith('derivatives/');
+  const name = isPipeline ? source.slice('derivatives/'.length) : source; // 'raw', 'derivatives'
+  const rest = [isPipeline && 'derivatives', modality].filter(Boolean).join(' · ');
+  return (
+    <>
+      <span className="font-medium">{name}</span>
+      {rest && <span className="text-foreground/50">{rest}</span>}
+    </>
   );
 }
 
@@ -159,7 +185,7 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="flex flex-col w-[44rem] max-w-[calc(100vw-2rem)] max-h-[calc(100vh-2rem)] rounded-lg border border-border bg-background shadow-lg overflow-hidden"
+        className="flex flex-col w-[44rem] max-w-[calc(100vw-2rem)] max-h-[calc(100vh-2rem)] rounded-lg border border-border bg-surface shadow-lg overflow-hidden"
       >
         {/* Title bar, like the editor windows; the dataset folder on the right */}
         <div className="flex items-center gap-2 px-2 py-1 border-b border-border bg-surface shrink-0 select-none">
@@ -170,186 +196,217 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
           <TrafficLightButtons onClose={onCancel} />
         </div>
 
-        {/* Top half: which subject and session. A radio per subject, and for a subject with
+        {/* Body, like the montage and filter editors: the window is surface grey, and each
+            scrollable list is a background-coloured block inset by grey padding (the padding is
+            its border), with a sticky header row at its top */}
+        <div className="flex-1 min-h-0 flex flex-col gap-2 p-2">
+          {/* Top half: which subject and session. A radio per subject, and for a subject with
             sessions a radio per session below it: only the selected subject has a checked
             session, its first when the subject is clicked */}
-        <div
-          role="radiogroup"
-          aria-label="Subjects"
-          className="shrink-0 max-h-[40vh] overflow-auto px-3 py-2 text-sm"
-        >
-          <SectionHeader>Subjects</SectionHeader>
-          {groupBy(index.sessions, (s) => s.subject).map(([subject, subjectSessions]) => {
-            const hasSessions = subjectSessions[0].session !== null;
-            return (
-              <div key={subject} className="mt-1">
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="radio"
-                    name={`${titleId}-subject`}
-                    aria-label={`sub-${subject}`}
-                    checked={session.subject === subject}
-                    onChange={() => chooseSession(subjectSessions[0])}
-                  />
-                  <span>sub-{subject}</span>
-                </label>
-                {/* Its own radio group, indented to line up with the subject name */}
-                {hasSessions &&
-                  subjectSessions.map((s) => (
-                    <label key={s.id} className="flex items-center gap-2 pl-6 cursor-pointer">
+          <div
+            role="radiogroup"
+            aria-label="Subjects"
+            className="shrink-0 max-h-[35vh] overflow-auto bg-background text-sm"
+          >
+            <p className={`${HEADER_ROW_CLASS} flex items-center gap-1.5`}>
+              <User size={14} className="shrink-0" />
+              Subjects
+            </p>
+            <div className="px-3 py-1">
+              {groupBy(index.sessions, (s) => s.subject).map(([subject, subjectSessions]) => {
+                const hasSessions = subjectSessions[0].session !== null;
+                return (
+                  <div key={subject} className="mt-1">
+                    <label className={rowClass(session.subject === subject && !hasSessions)}>
                       <input
                         type="radio"
-                        name={`${titleId}-session-${subject}`}
-                        aria-label={subjectSessionLabel(s)}
-                        checked={session === s}
-                        onChange={() => chooseSession(s)}
+                        name={`${titleId}-subject`}
+                        aria-label={`sub-${subject}`}
+                        checked={session.subject === subject}
+                        onChange={() => chooseSession(subjectSessions[0])}
                       />
-                      <span>ses-{s.session}</span>
+                      <span>sub-{subject}</span>
                     </label>
-                  ))}
-              </div>
-            );
-          })}
-        </div>
-
-        {/* Bottom half: that session's files */}
-        <div className="flex-1 min-h-0 overflow-auto px-3 py-2 text-sm border-t border-border">
-          <p className="text-sm font-medium text-heading">{subjectSessionLabel(session)}</p>
-
-          {/* Recording: one at most, grouped by source and datatype folder, or None */}
-          <div data-testid="bids-recording" className="mt-2">
-            <SectionHeader>Recording</SectionHeader>
-            {recordings.length === 0 ? (
-              <span className="pl-3 text-xs">— none found</span>
-            ) : (
-              <div role="radiogroup" aria-label="Recording" className="max-h-56 overflow-auto">
-                {/* None first, so it's easy to find above a long list of recordings */}
-                <label className="flex items-center gap-2 pl-3 cursor-pointer">
-                  <input
-                    type="radio"
-                    name={`${titleId}-recording`}
-                    checked={recording === null}
-                    onChange={() => chooseRecording(null)}
-                  />
-                  <span>None</span>
-                </label>
-                {/* One collapsible folder per source and datatype folder, with its count */}
-                {groupBy(recordings, sourceLabel).map(([heading, group]) => (
-                  <div key={heading} className="mt-1">
-                    <button
-                      type="button"
-                      aria-expanded={openFolders.has(heading)}
-                      // The folder with the selected recording lights up, so it's still clear
-                      // where the selection is when that folder is closed
-                      className={`flex items-center gap-1 text-xs cursor-pointer hover:text-heading ${
-                        group.includes(recording)
-                          ? 'text-primary font-medium'
-                          : 'text-foreground/70'
-                      }`}
-                      onClick={() => toggleFolder(heading)}
-                    >
-                      <ChevronRight
-                        size={12}
-                        className={
-                          openFolders.has(heading)
-                            ? 'rotate-90 transition-transform'
-                            : 'transition-transform'
-                        }
-                      />
-                      <span>{heading}</span>
-                      <span>({group.length})</span>
-                    </button>
-                    {openFolders.has(heading) &&
-                      group.map((r) => (
-                        <label
-                          key={r.id}
-                          className="flex items-center gap-2 pl-3 cursor-pointer"
-                          title={r.id}
-                        >
+                    {/* Its own radio group, indented to line up with the subject name */}
+                    {hasSessions &&
+                      subjectSessions.map((s) => (
+                        <label key={s.id} className={`ml-6 ${rowClass(session === s)}`}>
                           <input
                             type="radio"
-                            name={`${titleId}-recording`}
-                            checked={recording === r}
-                            onChange={() => chooseRecording(r)}
+                            name={`${titleId}-session-${subject}`}
+                            aria-label={subjectSessionLabel(s)}
+                            checked={session === s}
+                            onChange={() => chooseSession(s)}
                           />
-                          <span className="flex-1 truncate">{r.label}</span>{' '}
-                          <span className="w-24 text-xs">{getFormatLabel(r)}</span>{' '}
-                          <span className="w-16 text-xs text-right">
-                            {formatFileSize(totalSize(r.items))}
-                          </span>
+                          <span>ses-{s.session}</span>
                         </label>
                       ))}
                   </div>
-                ))}
-              </div>
-            )}
-
-            {/* Companions of the chosen recording, indented under the recording list with a
-                line on the left to show they belong to it. A dropdown with "None" (even for one
-                candidate, so it can be left out), its options grouped by source, or "none found" */}
-            {recording && (
-              <div className="flex flex-col gap-1 mt-2 ml-3 pl-3 border-l border-border">
-                {SLOTS.map(({ key, label }) => {
-                  const { candidates, selected } = companions[key];
-                  return (
-                    <div
-                      key={key}
-                      data-testid={`bids-slot-${key}`}
-                      className="flex items-center gap-2"
-                    >
-                      <span className="w-32 shrink-0 text-xs text-heading">{label}</span>
-                      {candidates.length === 0 && <span className="text-xs">— none found</span>}
-                      {candidates.length > 0 && (
-                        <select
-                          aria-label={label}
-                          className="flex-1 min-w-0 text-xs bg-background border border-border rounded px-1"
-                          value={selected?.path ?? ''}
-                          title={selected?.path}
-                          onChange={(e) => chooseCompanion(key, e.target.value)}
-                        >
-                          {groupBy(candidates, (f) => f.source).map(([source, files]) => (
-                            <optgroup key={source} label={source}>
-                              {files.map((f) => (
-                                <option key={f.path} value={f.path}>
-                                  {f.item.file.name}
-                                </option>
-                              ))}
-                            </optgroup>
-                          ))}
-                          <option value="">None</option>
-                        </select>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
+                );
+              })}
+            </div>
           </div>
 
-          {/* Imaging: checkboxes grouped by source and datatype folder */}
-          {imaging.length > 0 && (
-            <div className="mt-3">
-              <SectionHeader>Imaging</SectionHeader>
-              {groupBy(imaging, (image) => sourceLabel(image.file)).map(([heading, images]) => (
-                <div key={heading} className="mt-1">
-                  <p className="text-xs text-foreground/70">{heading}</p>
-                  {images.map(({ file, checked }) => (
-                    <label
-                      key={file.path}
-                      className="flex items-center gap-2 pl-3 cursor-pointer"
-                      title={file.path}
-                    >
-                      <input type="checkbox" checked={checked} onChange={() => toggleImage(file)} />
-                      <span className="flex-1 truncate">{file.item.file.name}</span>{' '}
-                      <span className="w-16 text-xs text-right">
-                        {formatFileSize(file.item.file.size)}
-                      </span>
+          {/* Bottom half: that session's files, headed by the subject and session */}
+          <div className="flex-1 min-h-0 overflow-auto bg-background text-sm">
+            <p className={HEADER_ROW_CLASS}>{subjectSessionLabel(session)}</p>
+            <div className="px-3 py-2">
+              {/* Recording: one at most, grouped by source and datatype folder, or None */}
+              <div data-testid="bids-recording" className="mt-2">
+                <SectionHeader icon={Activity}>Recording</SectionHeader>
+                {recordings.length === 0 ? (
+                  <span className="pl-3 text-xs">— none found</span>
+                ) : (
+                  <div role="radiogroup" aria-label="Recording" className="max-h-56 overflow-auto">
+                    {/* None first, so it's easy to find above a long list of recordings */}
+                    <label className={rowClass(recording === null)}>
+                      <input
+                        type="radio"
+                        name={`${titleId}-recording`}
+                        checked={recording === null}
+                        onChange={() => chooseRecording(null)}
+                      />
+                      <span>None</span>
                     </label>
+                    {/* One collapsible folder per source and datatype folder, with its count */}
+                    {groupBy(recordings, sourceLabel).map(([heading, group]) => {
+                      const isOpen = openFolders.has(heading);
+                      const FolderIcon = isOpen ? FolderOpen : Folder;
+                      return (
+                        <div key={heading} className="mt-1">
+                          <button
+                            type="button"
+                            aria-expanded={isOpen}
+                            aria-label={`${heading} (${group.length})`}
+                            title={heading}
+                            // The folder with the selected recording lights up, so it's still
+                            // clear where the selection is when that folder is closed
+                            className={`flex items-center gap-1 px-1 text-xs cursor-pointer hover:text-heading ${
+                              group.includes(recording) ? 'text-primary' : 'text-foreground/80'
+                            }`}
+                            onClick={() => toggleFolder(heading)}
+                          >
+                            <ChevronRight
+                              size={12}
+                              className={`shrink-0 transition-transform ${isOpen ? 'rotate-90' : ''}`}
+                            />
+                            <FolderIcon size={14} className="shrink-0" />
+                            <FolderLabel source={group[0].source} modality={group[0].modality} />
+                            <span className="text-foreground/50">({group.length})</span>
+                          </button>
+                          {/* Indented past the chevron and folder icon; the format and size are
+                              muted, so the recording names stand out */}
+                          {isOpen &&
+                            group.map((r) => (
+                              <label
+                                key={r.id}
+                                className={`ml-8 ${rowClass(recording === r)}`}
+                                title={r.id}
+                              >
+                                <input
+                                  type="radio"
+                                  name={`${titleId}-recording`}
+                                  checked={recording === r}
+                                  onChange={() => chooseRecording(r)}
+                                />
+                                <span className="flex-1 truncate">{r.label}</span>{' '}
+                                <span className="w-24 text-xs text-foreground/50">
+                                  {getFormatLabel(r)}
+                                </span>{' '}
+                                <span className="w-16 text-xs text-right text-foreground/50">
+                                  {formatFileSize(totalSize(r.items))}
+                                </span>
+                              </label>
+                            ))}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Companions of the chosen recording, indented under the recording list with a
+                line on the left to show they belong to it. A dropdown with "None" (even for one
+                candidate, so it can be left out), its options grouped by source, or "none found" */}
+                {recording && (
+                  <div className="flex flex-col gap-1 mt-2 ml-3 pl-3 border-l border-border">
+                    {SLOTS.map(({ key, label }) => {
+                      const { candidates, selected } = companions[key];
+                      return (
+                        <div
+                          key={key}
+                          data-testid={`bids-slot-${key}`}
+                          className="flex items-center gap-2"
+                        >
+                          <span className="w-32 shrink-0 text-xs text-heading">{label}</span>
+                          {candidates.length === 0 && <span className="text-xs">— none found</span>}
+                          {candidates.length > 0 && (
+                            <select
+                              aria-label={label}
+                              className="flex-1 min-w-0 text-xs bg-surface border border-border rounded px-1"
+                              value={selected?.path ?? ''}
+                              title={selected?.path}
+                              onChange={(e) => chooseCompanion(key, e.target.value)}
+                            >
+                              {groupBy(candidates, (f) => f.source).map(([source, files]) => (
+                                <optgroup key={source} label={source}>
+                                  {files.map((f) => (
+                                    <option key={f.path} value={f.path}>
+                                      {f.item.file.name}
+                                    </option>
+                                  ))}
+                                </optgroup>
+                              ))}
+                              <option value="">None</option>
+                            </select>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Imaging: checkboxes grouped by source and datatype folder */}
+              {imaging.length > 0 && (
+                <div className="mt-3">
+                  <SectionHeader icon={Brain}>Imaging</SectionHeader>
+                  {groupBy(imaging, (image) => sourceLabel(image.file)).map(([heading, images]) => (
+                    <div key={heading} className="mt-1">
+                      {/* Same folder heading as the recordings, without the chevron (not
+                          collapsible), so the image rows line up with the recording rows */}
+                      <p
+                        className="flex items-center gap-1 pl-5 pr-1 text-xs text-foreground/80"
+                        title={heading}
+                      >
+                        <FolderOpen size={14} className="shrink-0" />
+                        <FolderLabel
+                          source={images[0].file.source}
+                          modality={images[0].file.modality}
+                        />
+                      </p>
+                      {images.map(({ file, checked }) => (
+                        <label
+                          key={file.path}
+                          className={`ml-8 ${rowClass(checked)}`}
+                          title={file.path}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleImage(file)}
+                          />
+                          <span className="flex-1 truncate">{file.item.file.name}</span>{' '}
+                          <span className="w-16 text-xs text-right text-foreground/50">
+                            {formatFileSize(file.item.file.size)}
+                          </span>
+                        </label>
+                      ))}
+                    </div>
                   ))}
                 </div>
-              ))}
+              )}
             </div>
-          )}
+          </div>
         </div>
 
         {/* Footer: the checked images' total, Cancel and Load */}

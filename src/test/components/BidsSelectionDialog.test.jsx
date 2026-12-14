@@ -100,8 +100,8 @@ describe('BidsSelectionDialog — subjects and sessions', () => {
 describe('BidsSelectionDialog — recording', () => {
   it("lists None first (easy to find among many recordings), then the session's recordings by source, with format and size", () => {
     setup();
-    expect(screen.getByText('derivatives/prep · ieeg')).toBeInTheDocument();
-    expect(screen.getByText('raw · ieeg')).toBeInTheDocument();
+    expect(screen.getByTitle('derivatives/prep · ieeg')).toBeInTheDocument();
+    expect(screen.getByTitle('raw · ieeg')).toBeInTheDocument();
     openFolder('raw · ieeg');
     const radios = within(recordings()).getAllByRole('radio');
     expect(radios).toHaveLength(3);
@@ -200,8 +200,8 @@ describe('BidsSelectionDialog — imaging', () => {
     expect(imageBox('lh.pial')).toBeChecked();
     expect(imageBox('sub-01_ses-1_T1w')).not.toBeChecked();
     expect(screen.getByText('21 MB')).toBeInTheDocument();
-    expect(screen.getByText('derivatives/freesurfer · anat')).toBeInTheDocument();
-    expect(screen.getByText('raw · anat')).toBeInTheDocument();
+    expect(screen.getByTitle('derivatives/freesurfer · anat')).toBeInTheDocument();
+    expect(screen.getByTitle('raw · anat')).toBeInTheDocument();
   });
 
   it('sums the checked images in the footer', () => {
