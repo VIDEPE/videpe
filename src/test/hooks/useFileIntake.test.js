@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { renderHook } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
 import toast from 'react-hot-toast';
 import { useFileIntake } from '@/hooks/useFileIntake';
 
@@ -31,6 +31,7 @@ function setup(options = {}) {
     })
   );
   return {
+    result, // for the state that changes after a drop (the selection screen's index)
     handleFiles: result.current.handleFiles,
     handleEegFiles,
     loadImagingFiles,
@@ -126,6 +127,47 @@ describe('useFileIntake — a recording while one is loaded', () => {
     await handleFiles([item('new.edf')]);
     expect(names(handleEegFiles.mock.calls[0][0])).toEqual(['new.edf']);
     expect(toast).not.toHaveBeenCalled();
+  });
+});
+
+describe('useFileIntake — BIDS selection screen', () => {
+  // Two recordings of one subject: a choice, so the selection screen opens
+  const TWO_RECORDINGS = [
+    item('sub-01_task-rest_eeg.edf', 'x', 'study/sub-01/eeg/sub-01_task-rest_eeg.edf'),
+    item('sub-01_task-sleep_eeg.edf', 'x', 'study/sub-01/eeg/sub-01_task-sleep_eeg.edf'),
+    item('sub-01_T1w.nii.gz', 'x', 'study/sub-01/anat/sub-01_T1w.nii.gz'),
+  ];
+
+  it('holds a BIDS drop that offers a choice for the selection screen, loading nothing yet', async () => {
+    const { result, handleEegFiles, loadImagingFiles } = setup();
+    await act(() => result.current.handleFiles(TWO_RECORDINGS));
+    expect(result.current.selectionIndex.recordings).toHaveLength(2);
+    expect(handleEegFiles).not.toHaveBeenCalled();
+    expect(loadImagingFiles).not.toHaveBeenCalled();
+  });
+
+  it('loads a BIDS drop without a choice straight away', async () => {
+    const { result, handleEegFiles } = setup();
+    await act(() => result.current.handleFiles(TWO_RECORDINGS.slice(1)));
+    expect(result.current.selectionIndex).toBeNull();
+    expect(names(handleEegFiles.mock.calls[0][0])).toEqual(['sub-01_task-sleep_eeg.edf']);
+  });
+
+  it('loads the files picked in the screen through the usual routing, and closes it', async () => {
+    const { result, handleEegFiles, loadImagingFiles } = setup();
+    await act(() => result.current.handleFiles(TWO_RECORDINGS));
+    await act(() => result.current.handleSelectionLoad([TWO_RECORDINGS[1], TWO_RECORDINGS[2]]));
+    expect(result.current.selectionIndex).toBeNull();
+    expect(names(handleEegFiles.mock.calls[0][0])).toEqual(['sub-01_task-sleep_eeg.edf']);
+    expect(names(loadImagingFiles.mock.calls[0][0])).toEqual(['sub-01_T1w.nii.gz']);
+  });
+
+  it('closes the screen without loading on cancel', async () => {
+    const { result, handleEegFiles } = setup();
+    await act(() => result.current.handleFiles(TWO_RECORDINGS));
+    act(() => result.current.handleSelectionCancel());
+    expect(result.current.selectionIndex).toBeNull();
+    expect(handleEegFiles).not.toHaveBeenCalled();
   });
 });
 

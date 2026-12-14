@@ -761,6 +761,53 @@ describe("PatientView — files dropped on the other panel's zone", () => {
   });
 });
 
+describe('PatientView — BIDS selection screen', () => {
+  beforeEach(() => {
+    FileDropZone.mockClear();
+    NiiViewer.mockClear();
+  });
+
+  // Two subjects: a choice, so the selection screen opens
+  const TWO_SUBJECTS = [
+    { file: makeFile('sub-01_T1w.nii'), path: 'study/sub-01/anat/sub-01_T1w.nii' },
+    { file: makeFile('sub-02_T1w.nii'), path: 'study/sub-02/anat/sub-02_T1w.nii' },
+  ];
+  const getRawImagingOnFiles = () =>
+    FileDropZone.mock.calls.filter(([p]) => p.label === 'Drop imaging files').at(-1)[0].onFiles;
+
+  it('opens the selection screen for a BIDS drop with a choice, and loads only what is picked', async () => {
+    renderPatientView();
+
+    await act(async () => {
+      await getRawImagingOnFiles()(TWO_SUBJECTS);
+    });
+    expect(screen.getByRole('dialog', { name: /choose what to load/i })).toBeInTheDocument();
+    expect(NiiViewer).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('checkbox', { name: /sub-01_T1w/ }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Load' }));
+    });
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(NiiViewer.mock.lastCall[0].layers.map((layer) => layer.name)).toEqual([
+      'sub-01_T1w.nii',
+    ]);
+  });
+
+  it('closes the selection screen without loading on Cancel', async () => {
+    renderPatientView();
+
+    await act(async () => {
+      await getRawImagingOnFiles()(TWO_SUBJECTS);
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(NiiViewer).not.toHaveBeenCalled();
+  });
+});
+
 describe('PatientView — demo loading', () => {
   beforeEach(() => {
     FileDropZone.mockClear();

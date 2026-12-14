@@ -115,8 +115,9 @@ const compareSession = (a, b) => compareText(a ?? '', b ?? '');
  * Indexes dropped files as a BIDS dataset. See the overview above.
  *
  * @param {{ file: File, path: string }[]} items - as the drop zones hand them on.
- * @returns {{ isBids: boolean, files: Object[], recordings: Object[] }}
- *   - `isBids`: whether any file belongs to a subject (sub-* in its name or folders).
+ * @returns {{ root: string, isBids: boolean, files: Object[], recordings: Object[] }}
+ *   - `root`: the dataset folder's path in the drop ('' when the drop is the root's contents).
+ *   - `isBids`: whether the drop has a sub-* folder (BIDS-named loose files aren't enough).
  *   - `files`: the usable files with a subject, each { path (relative to the root), item,
  *     subject, session, modality, source, entities, kind }. Dataset-level files (README,
  *     participants.tsv, code/) and sidecars are left out.
@@ -177,7 +178,15 @@ export function indexBidsFiles(items) {
       compareText(a.id, b.id)
   );
 
-  return { isBids: files.length > 0, files, recordings };
+  // A sub-* folder, not just sub- in a name: loose files with BIDS names are a plain drop
+  const isBids = files.some((f) =>
+    f.path
+      .split('/')
+      .slice(0, -1)
+      .some((d) => d.startsWith('sub-'))
+  );
+
+  return { root, isBids, files, recordings };
 }
 
 // Whether a file belongs with a recording: same subject, and the same session and datatype

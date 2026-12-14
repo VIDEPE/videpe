@@ -75,6 +75,7 @@ describe('parseEntities', () => {
 describe('indexBidsFiles — paths, subjects and sources', () => {
   it('makes paths relative to the BIDS root (the folder with dataset_description.json)', () => {
     const index = indexBidsFiles(STUDY);
+    expect(index.root).toBe('study');
     expect(paths(index.files)).toContain('sub-02/eeg/sub-02_task-rest_eeg.edf');
     expect(paths(index.files)).toContain('derivatives/freesurfer/sub-01/anat/T1.mgz');
   });
@@ -115,9 +116,15 @@ describe('indexBidsFiles — paths, subjects and sources', () => {
     expect(paths(index.files)).not.toContain('participants.tsv');
   });
 
-  it('recognises a BIDS drop by its subjects, and a loose drop as not BIDS', () => {
+  it('recognises a BIDS drop by its sub-* folders, and a loose drop as not BIDS', () => {
     expect(indexBidsFiles(STUDY).isBids).toBe(true);
     expect(indexBidsFiles(items('rec.edf', 'T1.nii.gz')).isBids).toBe(false);
+  });
+
+  it('does not take loose files with BIDS names for a BIDS drop (no sub-* folder)', () => {
+    const loose = items('sub-19_inversefilters.mat', 'sub-20_inversefilters.mat');
+    expect(indexBidsFiles(loose).isBids).toBe(false);
+    expect(needsSelection(indexBidsFiles(loose))).toBe(false);
   });
 });
 
