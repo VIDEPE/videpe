@@ -357,6 +357,39 @@ describe('indexBidsFiles — images', () => {
   });
 });
 
+describe('indexBidsFiles — scenes', () => {
+  it('lists every *.videpe.json as a scene with its subject and session, apart from the files', () => {
+    const index = indexBidsFiles(
+      items(
+        'study/dataset_description.json',
+        'study/sub-01/ses-1/eeg/sub-01_ses-1_task-rest_eeg.edf',
+        'study/derivatives/videpe/sub-01/ses-1/sub-01_ses-1_task-rest_desc-onset.videpe.json',
+        'study/derivatives/videpe/overview.VIDEPE.json' // any case, and without a subject
+      )
+    );
+    expect(index.scenes).toEqual([
+      expect.objectContaining({
+        id: 'derivatives/videpe/overview.VIDEPE.json',
+        label: 'overview',
+        subject: null,
+        session: null,
+      }),
+      expect.objectContaining({
+        id: 'derivatives/videpe/sub-01/ses-1/sub-01_ses-1_task-rest_desc-onset.videpe.json',
+        label: 'sub-01_ses-1_task-rest_desc-onset',
+        subject: '01',
+        session: '1',
+        item: expect.objectContaining({ path: expect.stringMatching(/desc-onset\.videpe\.json$/) }),
+      }),
+    ]);
+    expect(paths(index.files)).toEqual(['sub-01/ses-1/eeg/sub-01_ses-1_task-rest_eeg.edf']);
+  });
+
+  it('lists no scenes for a drop without scene files', () => {
+    expect(indexBidsFiles(STUDY).scenes).toEqual([]);
+  });
+});
+
 describe('getSessionDefaults — recordings', () => {
   it('offers the recordings of the subject and session, derivatives first, the first one selected', () => {
     const index = indexBidsFiles(
@@ -542,6 +575,11 @@ describe('needsSelection', () => {
       item('5.nii', 3 * 1024 ** 3),
     ];
     expect(needsSelection(indexBidsFiles(loose))).toBe(false);
+  });
+
+  it('is true for a BIDS drop with a scene file, even when it holds nothing else to choose', () => {
+    const index = indexBidsFiles(items(...SIMPLE, 'sub-01/sub-01_desc-onset.videpe.json'));
+    expect(needsSelection(index)).toBe(true);
   });
 
   it('is true for the whole two-subject study', () => {

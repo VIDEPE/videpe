@@ -43,6 +43,9 @@ const DATATYPES = [
 // Photo formats, left out of the selection screen (lowercase)
 const PHOTO_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.heif', '.heic', '.tif', '.tiff', '.webp'];
 
+// A VIDEPE scene file: which files to load and how to show them (lowercase)
+const SCENE_EXTENSION = '.videpe.json';
+
 // Above these, a BIDS drop opens the selection screen rather than loading all images at once
 const MAX_DIRECT_IMAGES = 4;
 const MAX_DIRECT_IMAGING_BYTES = 500 * 1024 * 1024; // e.g. 4 × 2 GB would likely crash the tab
@@ -148,7 +151,7 @@ const isInverseFiltersFile = (file) => /_inversefilters\.mat$/i.test(file.path);
  *
  * @param {{ file: File, path: string }[]} items - as the drop zones hand them on.
  * @returns {{ root: string, isBids: boolean, files: Object[], recordings: Object[],
- *   images: Object[], sessions: Object[] }}
+ *   images: Object[], scenes: Object[], sessions: Object[] }}
  *   - `root`: the dataset folder's path in the drop ('' when the drop is the root's contents).
  *   - `isBids`: whether the drop has a sub-* folder (BIDS-named loose files aren't enough).
  *   - `files`: the usable files with a subject, each { path (relative to the root), item,
@@ -159,6 +162,9 @@ const isInverseFiltersFile = (file) => /_inversefilters\.mat$/i.test(file.path);
  *   - `images`: each { id, subject, session, modality, source, label, items }: one per image
  *     file, or per folder of DICOM files (a series, labelled e.g. 'T1 (DICOM, 176 files)'),
  *     sorted like the recordings.
+ *   - `scenes`: each { id, label, subject, session, item }: the *.videpe.json scene files (not in
+ *     `files`), labelled by their name without extension; subject and session null for a scene
+ *     outside sub-* folders. Those come first, then by subject, session and path.
  *   - `sessions`: each { id, subject, session }, one per session of each subject (session null
  *     for a subject without sessions), sorted by number.
  */
@@ -167,6 +173,7 @@ export function indexBidsFiles(items) {
   const prefix = root ? `${root}/` : '';
 
   const files = [];
+  const scenes = [];
   for (const item of items) {
     const path = item.path.startsWith(prefix) ? item.path.slice(prefix.length) : item.path;
     const folders = path.split('/').slice(0, -1);
@@ -174,14 +181,23 @@ export function indexBidsFiles(items) {
     const entities = parseEntities(name);
     // The folders first: they're where the file was put, and a file name copied from another
     // subject isn't always renamed. The name only for files without such folders (flat pipelines)
-    const subject = findFolderEntity(folders, 'sub') ?? entities.sub;
+    const subject = findFolderEntity(folders, 'sub') ?? entities.sub ?? null;
+    const session = findFolderEntity(folders, 'ses') ?? entities.ses ?? null;
+
+    // Scenes are listed apart, also without a subject (e.g. one for the whole dataset)
+    if (name.toLowerCase().endsWith(SCENE_EXTENSION)) {
+      const label = name.slice(0, -SCENE_EXTENSION.length);
+      scenes.push({ id: path, label, subject, session, item });
+      continue;
+    }
+
     const kind = getKind(name);
     if (!subject || !kind) continue;
     files.push({
       path,
       item,
       subject,
-      session: findFolderEntity(folders, 'ses') ?? entities.ses ?? null,
+      session,
       modality: folders.findLast((f) => DATATYPES.includes(f)) ?? null,
       source: getSource(folders),
       entities,
@@ -270,7 +286,15 @@ export function indexBidsFiles(items) {
       .some((d) => d.startsWith('sub-'))
   );
 
-  return { root, isBids, files, recordings, images, sessions };
+  // Scenes without a subject (for the whole dataset) first, then by subject, session and path
+  scenes.sort(
+    (a, b) =>
+      compareLabel(a.subject ?? '', b.subject ?? '') ||
+      compareSession(a.session, b.session) ||
+      compareText(a.id, b.id)
+  );
+
+  return { root, isBids, files, recordings, images, scenes, sessions };
 }
 
 // Whether a file (or recording) belongs with a session or recording: same subject, and the same
@@ -359,7 +383,7 @@ export function getCompanionDefaults(index, recording) {
  * Whether a drop offers a choice, so the selection screen opens instead of loading everything.
  * Only BIDS drops do, when they hold more than one recording, subject or session, files under
  * derivatives/ or sourcedata/, or more images (in number or size) than are sensible to load at
- * once. A DICOM series counts as one image.
+ * once. A DICOM series counts as one image. A scene file always opens it, to be picked there.
  * Two electrode files for one recording don't count: the last one wins, as for loose drops.
  *
  * @param {ReturnType<typeof indexBidsFiles>} index
@@ -367,7 +391,7 @@ export function getCompanionDefaults(index, recording) {
  */
 export function needsSelection(index) {
   if (!index.isBids) return false;
-  const { files, recordings, images } = index;
+  const { files, recordings, images, scenes } = index;
 
   const subjects = new Set(files.map((f) => f.subject));
   // Session-less files (e.g. an anat/ shared by all sessions) don't make a second session
@@ -379,6 +403,7 @@ export function needsSelection(index) {
     .reduce((sum, item) => sum + item.file.size, 0);
 
   return (
+    scenes.length > 0 ||
     recordings.length > 1 ||
     subjects.size > 1 ||
     sessions.size > 1 ||
