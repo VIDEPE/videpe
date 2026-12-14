@@ -3,6 +3,7 @@ import { normalizeChannelName } from './eegTopographyUtils';
 import { getTukeyWindow, applyMontageRowFilter, resolveRowFilters } from './eegFilters';
 import { yieldToMain } from './yieldToMain';
 import { DEFAULT_GLOBAL_FILTERS } from './channelTypes';
+import { filterRowsInWorkers } from './eegFilterWorkerPool';
 
 // Once a filtering pass has worked this long without pausing, it yields to the browser — keeps
 // each uninterrupted block comfortably under one frame (~16ms) so the app stays responsive
@@ -423,9 +424,9 @@ export function deriveMontageRowSamples(channels, row, referenceSeries) {
 }
 
 /**
- * Derives (see deriveMontageRowSamples) and filters every display row's full buffered signal,
- * one row at a time. Filtering a big montage takes seconds, so this pauses (see yieldToMain)
- * whenever it has worked `frameBudgetMs` without a break, keeping the app responsive.
+ * Derives (see deriveMontageRowSamples) and filters every display row's full buffered signal.
+ * Browsers with Web Worker support filter independent rows concurrently; other environments
+ * use the pauseable main-thread implementation.
  *
  * @param {Float32Array[]} channels - the raw buffered samples, one array per channel.
  * @param {{ id: string, highPass: number|null, lowPass: number|null, notch: number|null }[]} displayRows -
@@ -433,11 +434,9 @@ export function deriveMontageRowSamples(channels, row, referenceSeries) {
  * @param {{ average: number[]|null, median: number[]|null }|null} referenceSeries - from
  *   computeReferenceSeries.
  * @param {number} fs - sampling frequency in Hz.
- * @param {{ signal?: AbortSignal, frameBudgetMs?: number }} [options] - `signal` cancels the pass
- *   (checked at the start and after every pause); `frameBudgetMs` is how long to work before
- *   pausing.
- * @returns {Promise<Map<string, Float32Array|number[]>>} each row's filtered samples, keyed by row
- *   id. A row without a filter keeps its derived samples as-is (no copy).
+ * @param {{ signal?: AbortSignal, frameBudgetMs?: number }} [options] - `signal` cancels the pass.
+ * @returns {Promise<Map<string, Float32Array|Float64Array|number[]>>} each row's filtered samples,
+ *   keyed by row id. A row without a filter keeps its derived samples as-is (no copy).
  * @throws {DOMException} an AbortError when `signal` is aborted.
  */
 export async function filterMontageRows(
@@ -448,6 +447,31 @@ export async function filterMontageRows(
   { signal, frameBudgetMs = FILTER_FRAME_BUDGET_MS } = {}
 ) {
   signal?.throwIfAborted();
+
+  if (typeof Worker !== 'undefined') {
+    const samplesByRowIndex = new Array(displayRows.length);
+    const jobs = [];
+
+    for (let index = 0; index < displayRows.length; index++) {
+      const row = displayRows[index];
+      if (row.highPass !== null || row.lowPass !== null || row.notch !== null) {
+        jobs.push({ index, row });
+      } else {
+        samplesByRowIndex[index] = deriveMontageRowSamples(channels, row, referenceSeries);
+      }
+    }
+
+    const filteredByIndex = await filterRowsInWorkers(
+      jobs,
+      ({ row }) => deriveMontageRowSamples(channels, row, referenceSeries),
+      fs,
+      { signal }
+    );
+    signal?.throwIfAborted();
+
+    for (const [index, samples] of filteredByIndex) samplesByRowIndex[index] = samples;
+    return new Map(displayRows.map((row, index) => [row.id, samplesByRowIndex[index]]));
+  }
 
   // one Tukey window shared by every row (they all have the buffer's length), only built when
   // some row actually has a filter to apply it to
@@ -485,7 +509,7 @@ export async function filterMontageRows(
  * A plain loop rather than Math.max(...samples): spreading a buffer of hundreds of thousands
  * of samples into function arguments exceeds the engine's argument limit and throws.
  *
- * @param {(number[]|Float32Array)[]} rows - one array of samples per display row.
+ * @param {(number[]|Float32Array|Float64Array)[]} rows - one array of samples per display row.
  * @returns {number|null} the y-scale, or null when there's no signal to fit (no rows, or
  *   all empty/zero), in which case the caller should keep its current scale.
  */
