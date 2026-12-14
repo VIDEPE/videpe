@@ -111,6 +111,10 @@ const compareDerivativesFirst = (a, b) =>
 // null (no session) first, then by name
 const compareSession = (a, b) => compareText(a ?? '', b ?? '');
 
+// Every .mat can be an inverse solution, but derivatives also hold other .mat files (leadfields,
+// ICA mixing matrices): only *_inversefilters.mat is pre-selected, the rest has to be picked
+const isInverseFiltersFile = (file) => /_inversefilters\.mat$/i.test(file.path);
+
 /**
  * Indexes dropped files as a BIDS dataset. See the overview above.
  *
@@ -216,20 +220,25 @@ function withDefaultChecks(images) {
  * @param {ReturnType<typeof indexBidsFiles>} index
  * @param {Object|null} recording - one of index.recordings, or null for imaging only.
  * @returns {{ electrodes, inverseSolution, montage, imaging }} each companion as
- *   { candidates, selected } (derivatives first, the first one selected, or null); imaging as
+ *   { candidates, selected } (derivatives first, the first one selected, or null; for the
+ *   inverse solution *_inversefilters.mat first, and only such a file selected); imaging as
  *   [{ file, checked }]. Without a recording: no companions, and every image, checked only when
  *   the drop has one subject.
  */
 export function getDefaultSelection(index, recording) {
   const ofKind = (kind) => index.files.filter((f) => f.kind === kind);
 
-  const companion = (kind) => {
+  // Preferred files come first and only they are pre-selected; the others can still be picked
+  const companion = (kind, { isPreferred = () => true } = {}) => {
     const candidates = recording
       ? ofKind(kind)
           .filter((f) => belongsTo(recording, f, { matchModality: true }))
-          .sort(compareDerivativesFirst)
+          .sort(
+            (a, b) =>
+              Number(!isPreferred(a)) - Number(!isPreferred(b)) || compareDerivativesFirst(a, b)
+          )
       : [];
-    return { candidates, selected: candidates[0] ?? null };
+    return { candidates, selected: candidates.find(isPreferred) ?? null };
   };
 
   let imaging;
@@ -248,7 +257,7 @@ export function getDefaultSelection(index, recording) {
 
   return {
     electrodes: companion('electrodes'),
-    inverseSolution: companion('inverseSolution'),
+    inverseSolution: companion('inverseSolution', { isPreferred: isInverseFiltersFile }),
     montage: companion('montage'),
     imaging,
   };

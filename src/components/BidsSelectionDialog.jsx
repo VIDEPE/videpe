@@ -176,7 +176,8 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
               : 'IMAGING'}
           </p>
 
-          {/* Companions: a line for one candidate, a dropdown for several, "none found" for none */}
+          {/* Companions: a dropdown with "None" (even for one candidate, so it can be left out),
+              or "none found" */}
           {recording &&
             SLOTS.map(({ key, label }) => {
               const { candidates, selected } = selection[key];
@@ -188,13 +189,7 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
                 >
                   <span className="w-32 shrink-0 text-xs text-heading">{label}</span>
                   {candidates.length === 0 && <span className="text-xs">— none found</span>}
-                  {candidates.length === 1 && (
-                    <span className="text-xs truncate" title={candidates[0].path}>
-                      {candidates[0].item.file.name}{' '}
-                      <span className="text-foreground/70">{candidates[0].source}</span>
-                    </span>
-                  )}
-                  {candidates.length > 1 && (
+                  {candidates.length > 0 && (
                     <select
                       aria-label={label}
                       className="flex-1 min-w-0 text-xs bg-background border border-border rounded px-1"

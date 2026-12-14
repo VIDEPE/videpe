@@ -200,6 +200,35 @@ describe('getDefaultSelection — companions', () => {
     ]);
   });
 
+  it('offers every .mat as inverse solution, *_inversefilters.mat first and pre-selected', () => {
+    const mats = indexBidsFiles(
+      items(
+        'sub-01/eeg/sub-01_task-rest_eeg.edf',
+        'sub-01/eeg/sub-01_inversefilters.mat',
+        'derivatives/src/sub-01/eeg/sub-01_leadfield.mat',
+        'derivatives/src/sub-01/eeg/sub-01_meth-eloreta_inversefilters.mat',
+        'derivatives/ica/sub-01/eeg/sub-01_desc-infomax_mixing.mat'
+      )
+    );
+    const { inverseSolution } = getDefaultSelection(mats, mats.recordings[0]);
+    expect(paths(inverseSolution.candidates)).toEqual([
+      'derivatives/src/sub-01/eeg/sub-01_meth-eloreta_inversefilters.mat',
+      'sub-01/eeg/sub-01_inversefilters.mat',
+      'derivatives/ica/sub-01/eeg/sub-01_desc-infomax_mixing.mat',
+      'derivatives/src/sub-01/eeg/sub-01_leadfield.mat',
+    ]);
+    expect(inverseSolution.selected).toBe(inverseSolution.candidates[0]);
+  });
+
+  it('lists a .mat with another name, but does not pre-select it', () => {
+    const mats = indexBidsFiles(
+      items('sub-01/eeg/sub-01_task-rest_eeg.edf', 'sub-01/eeg/my_inverse.mat')
+    );
+    const { inverseSolution } = getDefaultSelection(mats, mats.recordings[0]);
+    expect(paths(inverseSolution.candidates)).toEqual(['sub-01/eeg/my_inverse.mat']);
+    expect(inverseSolution.selected).toBeNull();
+  });
+
   it('never offers sidecars or the BrainVision marker file', () => {
     const selection = getDefaultSelection(index, rest);
     const offered = [

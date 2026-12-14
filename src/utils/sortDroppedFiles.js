@@ -16,6 +16,8 @@ import { isEegIntakeFile } from '@/utils/launchFiles';
 const SKIPPED_EXTENSIONS = [
   // recording sidecars, and EEG formats VIDEPE can't read (EEGLAB, MNE-Python FIF, Neuroscan)
   '.vmrk',
+  '.display', // BrainVision Analyzer's display settings (e.g. rec.vhdr.display)
+  '.flt', // BrainVision Analyzer's filter settings (e.g. rec.vhdr.flt)
   '.tsv.gz', // BIDS physiological recordings
   '.set',
   '.fdt',
@@ -32,6 +34,9 @@ const SKIPPED_EXTENSIONS = [
   '.xlsx',
   '.csv',
   '.html',
+  // photos and figures (e.g. a leadfield plot)
+  '.jpg',
+  '.jpeg',
 ];
 // BIDS top-level files without an extension (lowercase)
 const SKIPPED_NAMES = ['readme', 'changes', 'license'];

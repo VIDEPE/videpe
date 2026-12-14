@@ -91,12 +91,29 @@ describe('BidsSelectionDialog — files for the chosen recording', () => {
     );
   });
 
-  it('shows a single candidate as a line, and "none found" for an empty slot', () => {
+  it('offers a single candidate in a dropdown too, so it can be left out with "None"', () => {
     setup();
-    const montage = screen.getByTestId('bids-slot-montage');
-    expect(montage).toHaveTextContent('sub-01_bipolar.mtg');
-    expect(montage).toHaveTextContent('derivatives/videpe');
+    const montage = screen.getByRole('combobox', { name: /montage/i });
+    expect(
+      within(montage)
+        .getAllByRole('option')
+        .map((o) => o.textContent)
+    ).toEqual(['sub-01_bipolar.mtg · derivatives/videpe', 'None']);
+    expect(montage).toHaveValue('derivatives/videpe/sub-01/sub-01_bipolar.mtg');
+  });
+
+  it('shows "none found" for a slot without candidates', () => {
+    setup();
     expect(screen.getByTestId('bids-slot-inverseSolution')).toHaveTextContent(/none found/i);
+  });
+
+  it('loads no montage when "None" is picked for it', () => {
+    const { onLoad } = setup();
+    fireEvent.change(screen.getByRole('combobox', { name: /montage/i }), {
+      target: { value: '' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Load' }));
+    expect(loadedNames(onLoad)).not.toContain('sub-01_bipolar.mtg');
   });
 
   it('lists the images with their sizes, the derivative anat/ ones checked', () => {

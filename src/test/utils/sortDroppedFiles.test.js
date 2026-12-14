@@ -32,6 +32,12 @@ describe('sortDroppedFiles — EEG files (strict, by name)', () => {
     const { skippedFiles } = await sortDroppedFiles([file('rec.vmrk')]);
     expect(names(skippedFiles)).toEqual(['rec.vmrk']);
   });
+
+  it("skips BrainVision Analyzer's display and filter files", async () => {
+    const files = [file('rec.vhdr.display'), file('rec.vhdr.flt')];
+    const { skippedFiles } = await sortDroppedFiles(files);
+    expect(names(skippedFiles)).toEqual(names(files));
+  });
 });
 
 describe('sortDroppedFiles — .tsv files, by their header', () => {
@@ -102,7 +108,7 @@ describe('sortDroppedFiles — imaging (everything else)', () => {
 });
 
 describe('sortDroppedFiles — known non-images', () => {
-  it('skips diffusion sidecars, text, documents and BIDS top-level files', async () => {
+  it('skips diffusion sidecars, text, documents, photos and BIDS top-level files', async () => {
     const files = [
       file('dwi.bval'),
       file('dwi.bvec'),
@@ -117,6 +123,8 @@ describe('sortDroppedFiles — known non-images', () => {
       file('table.csv'),
       file('page.html'),
       file('sub-01_physio.tsv.gz'),
+      file('leadfield.jpg'),
+      file('photo.JPEG'),
     ];
     const { eegFiles, imagingFiles, skippedFiles } = await sortDroppedFiles(files);
     expect(eegFiles).toEqual([]);
