@@ -1,0 +1,81 @@
+# BIDS datasets
+
+This guide is for developers working on how VIDEPE loads a dropped [BIDS](https://bids.neuroimaging.io/) dataset. It explains when the selection screen opens, what it offers and pre-selects, and why.
+
+## How it works
+
+A dropped folder or zip is first read into plain files (`expandDroppedFiles`). `useFileIntake` then indexes them as a BIDS dataset (`indexBidsFiles`), from their paths only: no file is read.
+
+```
+ drop ──► expandDroppedFiles ──► indexBidsFiles ──► needsSelection?
+                                                      │ no ──► load everything, as for any drop
+                                                      │ yes ─► BidsSelectionDialog ──► Load ──► the picked files, as for any drop
+```
+
+The selection screen hands back a list of files, which goes through the same routing as a drop (`sortDroppedFiles`). It only decides which files load, not how.
+
+### When the screen opens
+
+Only a drop with a `sub-*` folder counts as BIDS. Loose files with BIDS names (e.g. `sub-01_T1w.nii.gz` on its own) are a plain drop and load as before.
+
+A BIDS drop opens the screen when its structure offers a choice:
+
+- more than one recording;
+- more than one subject or session;
+- files under `derivatives/`;
+- more than 4 images, or more than 500 MB of images (`MAX_DIRECT_IMAGES`, `MAX_DIRECT_IMAGING_BYTES`).
+
+Otherwise everything loads at once. Two electrode files for one recording don't open the screen: the last one wins, the same as for loose drops.
+
+### What the screen shows
+
+One subject and session at a time. On the left the subjects, each with its sessions. On the right that session's files:
+
+- **EEG Recording**: one at most, or None. Grouped in folders per source and datatype folder (e.g. `prep · derivatives · eeg`, `raw · ieeg`); only the folder of the selected recording starts open.
+- **Companions** of the chosen recording: electrodes, inverse solution and montage, each a dropdown with None. Only files of the recording's subject, session and datatype folder are offered.
+- **Imaging**: a checkbox per image.
+
+Files without a session (e.g. an `anat/` shared by all sessions) belong to every session of their subject. The footer sums up what Load will load: the number of EEG and imaging files and their total size.
+
+Left out of the screen: dataset-level files (`README`, `participants.tsv`, `code/`), `.tsv` and `.json` files (sidecars and tables) and photos (`.jpg`, `.png`, …). A loose drop does load photos, since NiiVue shows them.
+
+### What's pre-selected
+
+- **Derivatives before raw**, in every list: they're usually the processed version (e.g. preprocessed EEG, coregistered electrodes).
+- **Recording**: the first one.
+- **Companions**: the first of each. For the inverse solution, every `.mat` is offered, but only a `*_inversefilters.mat` is pre-selected.
+- **Images**: the `anat/` ones; only the derivative ones when there are any. Other folders (`func/`, `dwi/`, …) are offered unchecked.
+
+Choosing another session resets all of this to that session's defaults. Choosing another recording resets the companions, and keeps the images as set.
+
+## Development decisions
+
+### Subject and session first
+
+Recordings could have led, with everything else following from the chosen recording. But a session can have no recording (imaging only), and the subject and session are what a user knows the data by. So the screen picks a subject and session first, then that session's files.
+
+### Derivatives first, but visible
+
+Derivatives are usually what a user wants, but not always. The screen pre-selects them and shows the raw files next to them, so the choice is never hidden.
+
+### Only `*_inversefilters.mat` is pre-selected
+
+Derivatives also hold other `.mat` files, such as leadfields or ICA mixing matrices. Pre-selecting any `.mat` would often load the wrong one as an inverse solution, so only the conventional name is pre-selected and the rest can be picked.
+
+### Photos are hidden in datasets only
+
+In a dataset, photos typically are figures (topo plots, leadfield pictures) that don't line up with the other layers, so are therefor hidden in the BIDS Selection Window. NiiVue does support loading them, so when combined in a loose drop, it is assumed they were put there on purpose, so they load.
+
+### The image limits
+
+Loading many or large images at once can crash the browser tab (e.g. 4 × 2 GB). Above 4 images or 500 MB, the screen opens so the user picks. A user who drops 6 loose NIfTI files on purpose gets all of them: loose drops never open the screen.
+
+## Code
+
+| File                                     | What it does                                                                                   |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `src/utils/indexBidsFiles.js`            | Indexes a drop as a BIDS dataset, the defaults per session and recording, and `needsSelection` |
+| `src/components/BidsSelectionDialog.jsx` | The selection screen                                                                           |
+| `src/hooks/useFileIntake.js`             | The shared intake of all drop zones: opens the screen or loads the drop directly               |
+| `src/utils/sortDroppedFiles.js`          | Which dropped files go to the neuroimaging viewer, the EEG panel, or are skipped               |
+| `src/loaders/expandDroppedFiles.js`      | Reads dropped folders and zips into plain files                                                |

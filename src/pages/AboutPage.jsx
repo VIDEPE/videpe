@@ -529,14 +529,22 @@ export const AboutPage = () => {
               <div>
                 <p className="font-semibold text-heading">Drag &amp; drop file loading</p>
                 <p className="text-sm mt-1" style={{ color: 'var(--c-foreground)' }}>
-                  Drop files, folders or zips onto either viewer panel. VIDEPE detects the format
-                  automatically, sends each file to the panel that shows it, and guides you when
-                  multiple files are required.
+                  Drop files, folders or zips onto either viewer panel, or choose a folder. VIDEPE
+                  detects the format automatically, sends each file to the panel that shows it (each
+                  image as its own layer), skips files neither panel shows (e.g. BIDS sidecars), and
+                  guides you when multiple files are required.
                 </p>
                 <ul
                   className="text-sm mt-2 flex flex-col gap-1 list-disc list-inside"
                   style={{ color: 'var(--c-foreground)' }}
                 >
+                  <li>
+                    <strong>BIDS aware</strong> — VIDEPE reads a dropped BIDS dataset's subjects,
+                    sessions and derivatives. When it holds a choice (several subjects, sessions or
+                    recordings, derivatives, or many images), VIDEPE asks what to load: pick a
+                    subject and session, then its recording, electrode positions, inverse solution,
+                    montage and images
+                  </li>
                   <li>
                     <strong>EEG</strong> — BrainVision (<code>.vhdr</code> + <code>.eeg</code>),
                     EDF/EDF+ (<code>.edf</code>), Micromed TRC (<code>.trc</code>), or XDF (
@@ -544,15 +552,6 @@ export const AboutPage = () => {
                   </li>
                   <li>
                     <strong>Volumes</strong> — NIfTI, MGH/MGZ, GIFTI, PLY, OBJ, DICOM
-                  </li>
-                  <li>
-                    <strong>Multiple files</strong> — drop several imaging files to load them as
-                    separate layers, or add them to an open viewer
-                  </li>
-                  <li>
-                    <strong>Folders and zips</strong> — drop a whole folder (or choose one) or a
-                    zip: EEG and imaging files each go to their own panel, and files neither panel
-                    shows (e.g. BIDS sidecars) are skipped
                   </li>
                 </ul>
               </div>
