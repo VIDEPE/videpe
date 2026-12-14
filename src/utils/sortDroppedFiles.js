@@ -34,9 +34,6 @@ const SKIPPED_EXTENSIONS = [
   '.xlsx',
   '.csv',
   '.html',
-  // photos and figures (e.g. a leadfield plot)
-  '.jpg',
-  '.jpeg',
 ];
 // BIDS top-level files without an extension (lowercase)
 const SKIPPED_NAMES = ['readme', 'changes', 'license'];

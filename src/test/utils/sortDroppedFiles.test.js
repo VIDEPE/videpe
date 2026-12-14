@@ -87,6 +87,14 @@ describe('sortDroppedFiles — .json files, by their content', () => {
   });
 });
 
+describe('sortDroppedFiles — photos', () => {
+  it('sends .jpg and .png files to the imaging viewer (NiiVue shows them as a picture)', async () => {
+    const files = [file('photo.jpg'), file('scan.JPEG'), file('figure.png')];
+    const { imagingFiles } = await sortDroppedFiles(files);
+    expect(names(imagingFiles)).toEqual(names(files));
+  });
+});
+
 describe('sortDroppedFiles — imaging (everything else)', () => {
   it('sends listed and unlisted formats NiiVue reads to the imaging viewer', async () => {
     const files = [
@@ -108,7 +116,7 @@ describe('sortDroppedFiles — imaging (everything else)', () => {
 });
 
 describe('sortDroppedFiles — known non-images', () => {
-  it('skips diffusion sidecars, text, documents, photos and BIDS top-level files', async () => {
+  it('skips diffusion sidecars, text, documents and BIDS top-level files', async () => {
     const files = [
       file('dwi.bval'),
       file('dwi.bvec'),
@@ -123,8 +131,6 @@ describe('sortDroppedFiles — known non-images', () => {
       file('table.csv'),
       file('page.html'),
       file('sub-01_physio.tsv.gz'),
-      file('leadfield.jpg'),
-      file('photo.JPEG'),
     ];
     const { eegFiles, imagingFiles, skippedFiles } = await sortDroppedFiles(files);
     expect(eegFiles).toEqual([]);

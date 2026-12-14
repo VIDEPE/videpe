@@ -38,6 +38,9 @@ const DATATYPES = [
   'pet',
 ];
 
+// Photo formats, left out of the selection screen (lowercase)
+const PHOTO_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.heif', '.heic', '.tif', '.tiff', '.webp'];
+
 // Above these, a BIDS drop opens the selection screen rather than loading all images at once
 const MAX_DIRECT_IMAGES = 4;
 const MAX_DIRECT_IMAGING_BYTES = 500 * 1024 * 1024; // e.g. 4 × 2 GB would likely crash the tab
@@ -70,6 +73,9 @@ function getKind(name) {
   // position file isn't worth it for a whole dataset
   if (lowerName.endsWith('.tsv') || lowerName.endsWith('.json')) return null;
   if (isKnownNonImage(lowerName)) return null;
+  // Photos: NiiVue shows them (a loose drop loads them), but in a dataset they're figures
+  // (topo plots, leadfield pictures) that don't interact with the other layers
+  if (PHOTO_EXTENSIONS.some((ext) => lowerName.endsWith(ext))) return null;
   return 'imaging';
 }
 

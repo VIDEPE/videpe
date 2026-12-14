@@ -275,6 +275,20 @@ describe('getCompanionDefaults', () => {
   });
 });
 
+describe('indexBidsFiles — photos', () => {
+  it('leaves out .jpg and .png figures, which loose drops do load', () => {
+    const index = indexBidsFiles(
+      items(
+        'sub-01/anat/sub-01_T1w.nii.gz',
+        'derivatives/src/sub-01/eeg/sub-01_leadfield.jpg',
+        'derivatives/spk/sub-01/eeg/sub-01_task-avgspk_topo.png',
+        'sub-01/anat/photo.JPEG'
+      )
+    );
+    expect(paths(index.files)).toEqual(['sub-01/anat/sub-01_T1w.nii.gz']);
+  });
+});
+
 describe('getSessionDefaults — recordings', () => {
   it('offers the recordings of the subject and session, derivatives first, the first one selected', () => {
     const index = indexBidsFiles(
