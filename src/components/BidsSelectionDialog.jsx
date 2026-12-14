@@ -272,10 +272,11 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
             </div>
           </div>
 
-          {/* Right: that session's files, headed by the subject and session */}
+          {/* Right: that session's files, headed by the subject and session. A minimum width,
+              so a narrow window scrolls sideways instead of squeezing names, format and size */}
           <div className="flex-1 min-w-0 overflow-auto bg-background text-sm">
-            <p className={HEADER_ROW_CLASS}>{subjectSessionLabel(session)}</p>
-            <div className="px-3 py-2">
+            <p className={`${HEADER_ROW_CLASS} min-w-[28rem]`}>{subjectSessionLabel(session)}</p>
+            <div className="min-w-[28rem] px-3 py-2">
               {/* Recording: one at most, grouped by source and datatype folder, or None */}
               <div data-testid="bids-recording" className="mt-2">
                 <SectionHeader icon={Activity}>EEG Recording</SectionHeader>
@@ -334,11 +335,11 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
                                   checked={recording === r}
                                   onChange={() => chooseRecording(r)}
                                 />
-                                <span className="flex-1 truncate">{r.label}</span>{' '}
-                                <span className="w-24 text-xs text-foreground/50">
+                                <span className="flex-1 min-w-0 truncate">{r.label}</span>{' '}
+                                <span className="w-24 shrink-0 text-xs text-foreground/50">
                                   {getFormatLabel(r)}
                                 </span>{' '}
-                                <span className="w-16 text-xs text-right text-foreground/50">
+                                <span className="w-16 shrink-0 text-xs text-right text-foreground/50">
                                   {formatFileSize(totalSize(r.items))}
                                 </span>
                               </label>
@@ -420,8 +421,8 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
                             checked={checked}
                             onChange={() => toggleImage(file)}
                           />
-                          <span className="flex-1 truncate">{file.item.file.name}</span>{' '}
-                          <span className="w-16 text-xs text-right text-foreground/50">
+                          <span className="flex-1 min-w-0 truncate">{file.item.file.name}</span>{' '}
+                          <span className="w-16 shrink-0 text-xs text-right text-foreground/50">
                             {formatFileSize(file.item.file.size)}
                           </span>
                         </label>
