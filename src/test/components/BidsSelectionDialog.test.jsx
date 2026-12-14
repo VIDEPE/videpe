@@ -181,15 +181,15 @@ describe('BidsSelectionDialog — companions', () => {
     expect(within(montage).getByRole('group')).toHaveAttribute('label', 'derivatives/videpe');
   });
 
-  it('shows "none found" for a slot without candidates', () => {
+  it('shows "none found" for a companion without candidates', () => {
     setup();
-    expect(screen.getByTestId('bids-slot-inverseSolution')).toHaveTextContent(/none found/i);
+    expect(screen.getByTestId('bids-companion-inverseSolution')).toHaveTextContent(/none found/i);
   });
 
   it('hides the companions when no recording is chosen', () => {
     setup();
     fireEvent.click(within(recordings()).getByRole('radio', { name: 'None' }));
-    expect(screen.queryByTestId('bids-slot-electrodes')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('bids-companion-electrodes')).not.toBeInTheDocument();
   });
 });
 
@@ -204,11 +204,23 @@ describe('BidsSelectionDialog — imaging', () => {
     expect(screen.getByTitle('raw · anat')).toBeInTheDocument();
   });
 
-  it('sums the checked images in the footer', () => {
+  it('sums up in the footer what Load will load: EEG and imaging files, and their total size', () => {
     setup();
-    expect(screen.getByTestId('bids-imaging-total')).toHaveTextContent('2 images · 25 MB');
+    // EEG: the cleaned recording (30 MB) + electrodes + montage (1 MB each); imaging: 16 + 9 MB
+    expect(screen.getByTestId('bids-load-summary')).toHaveTextContent(
+      'EEG: 3 files · Imaging: 2 files · 57 MB'
+    );
     fireEvent.click(imageBox('lh.pial'));
-    expect(screen.getByTestId('bids-imaging-total')).toHaveTextContent('1 image · 16 MB');
+    expect(screen.getByTestId('bids-load-summary')).toHaveTextContent(
+      'EEG: 3 files · Imaging: 1 file · 48 MB'
+    );
+  });
+
+  it('says so in the footer when nothing is chosen', () => {
+    setup();
+    chooseSession('sub-02');
+    fireEvent.click(within(recordings()).getByRole('radio', { name: 'None' }));
+    expect(screen.getByTestId('bids-load-summary')).toHaveTextContent('Nothing selected');
   });
 
   it("shows only the chosen subject's images", () => {

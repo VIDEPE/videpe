@@ -9,8 +9,8 @@ import { getCompanionDefaults, getSessionDefaults } from '@/utils/indexBidsFiles
 // getCompanionDefaults (derivatives first) and changeable. Load hands the picked { file, path }
 // items back, to go through the usual routing.
 
-// The companion slots of a recording, in the order they're shown
-const SLOTS = [
+// The companions of a recording, in the order they're shown
+const COMPANIONS = [
   { key: 'electrodes', label: 'Electrodes' },
   { key: 'inverseSolution', label: 'Inverse solution' },
   { key: 'montage', label: 'Montage' },
@@ -66,7 +66,7 @@ const HEADER_ROW_CLASS =
 // thin divider, so the sections stand apart from the folder headings inside them
 function SectionHeader({ icon: Icon, children }) {
   return (
-    <p className="flex items-center gap-1.5 mb-1 pb-0.5 border-b border-border text-xs font-semibold uppercase text-heading">
+    <p className="flex items-center gap-1.5 mb-1 pb-0.5 border-b border-border text-xs font-semibold text-heading">
       <Icon size={14} className="shrink-0" />
       {children}
     </p>
@@ -107,7 +107,16 @@ function groupBy(items, getHeading) {
 
 /**
  * @param {Object} props
- * @param {ReturnType<import('@/utils/indexBidsFiles').indexBidsFiles>} props.index - the drop.
+ * @param {ReturnType<import('@/utils/indexBidsFiles').indexBidsFiles>} props.index - the drop,
+ *   in short (indexBidsFiles has the full description):
+ *   - `root`: the dataset folder, e.g. 'BIDS_SEEG_and_EEG'; shown in the title bar.
+ *   - `sessions`: [{ id, subject, session }], sorted by number, session null for a subject
+ *     without sessions; the left pane.
+ *   - `recordings`: [{ id, subject, session, modality, source, label, items }], with all parts
+ *     in `items` (e.g. .vhdr + .eeg); only used through getSessionDefaults.
+ *   - `files`: [{ path, item, subject, session, modality, source, entities, kind }], kind e.g.
+ *     recording, electrodes, imaging; only used through getSessionDefaults and
+ *     getCompanionDefaults.
  * @param {(items: { file: File, path: string }[]) => void} props.onLoad - the picked items.
  * @param {() => void} props.onCancel - closes without loading anything.
  */
@@ -137,14 +146,14 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
       companions: getCompanionDefaults(index, next),
     }));
 
-  const chooseCompanion = (slot, path) =>
+  const chooseCompanion = (key, path) =>
     setSelection((current) => ({
       ...current,
       companions: {
         ...current.companions,
-        [slot]: {
-          ...current.companions[slot],
-          selected: current.companions[slot].candidates.find((f) => f.path === path) ?? null,
+        [key]: {
+          ...current.companions[key],
+          selected: current.companions[key].candidates.find((f) => f.path === path) ?? null,
         },
       },
     }));
@@ -169,15 +178,24 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
   const checkedImageItems = imaging.filter((i) => i.checked).map((i) => i.file.item);
   const pickedItems = [
     ...(recording?.items ?? []),
-    ...SLOTS.map(({ key }) => companions[key].selected?.item).filter(Boolean),
+    ...COMPANIONS.map(({ key }) => companions[key].selected?.item).filter(Boolean),
     ...checkedImageItems,
   ];
 
-  const imageCount = checkedImageItems.length;
-  const imagingTotal =
-    imageCount > 0
-      ? `${imageCount} ${imageCount === 1 ? 'image' : 'images'} · ${formatFileSize(totalSize(checkedImageItems))}`
-      : 'No images';
+  // What Load will load, next to the Load button: the EEG files (recording + companions) and
+  // images, and their total size, so it's clear what's asked of VIDEPE. Empty groups are left out
+  const fileCount = (n) => `${n} ${n === 1 ? 'file' : 'files'}`;
+  const eegCount = pickedItems.length - checkedImageItems.length;
+  const loadSummary =
+    pickedItems.length === 0
+      ? 'Nothing selected'
+      : [
+          eegCount > 0 && `EEG: ${fileCount(eegCount)}`,
+          checkedImageItems.length > 0 && `Imaging: ${fileCount(checkedImageItems.length)}`,
+          formatFileSize(totalSize(pickedItems)),
+        ]
+          .filter(Boolean)
+          .join(' · ');
 
   return (
     <div className="fixed inset-0 z-[70] flex items-center justify-center bg-background/70">
@@ -210,7 +228,7 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
             aria-label="Subjects"
             className="w-44 shrink-0 overflow-auto bg-background text-sm"
           >
-            <p className={`${HEADER_ROW_CLASS} flex items-center gap-1.5`}>
+            <p className={`${HEADER_ROW_CLASS} flex items-end gap-1.5`}>
               <User size={14} className="shrink-0" />
               Subjects
             </p>
@@ -260,7 +278,7 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
             <div className="px-3 py-2">
               {/* Recording: one at most, grouped by source and datatype folder, or None */}
               <div data-testid="bids-recording" className="mt-2">
-                <SectionHeader icon={Activity}>Recording</SectionHeader>
+                <SectionHeader icon={Activity}>EEG Recording</SectionHeader>
                 {recordings.length === 0 ? (
                   <span className="pl-3 text-xs">— none found</span>
                 ) : (
@@ -336,12 +354,12 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
                 candidate, so it can be left out), its options grouped by source, or "none found" */}
                 {recording && (
                   <div className="flex flex-col gap-1 mt-2 ml-3 pl-3 border-l border-border">
-                    {SLOTS.map(({ key, label }) => {
+                    {COMPANIONS.map(({ key, label }) => {
                       const { candidates, selected } = companions[key];
                       return (
                         <div
                           key={key}
-                          data-testid={`bids-slot-${key}`}
+                          data-testid={`bids-companion-${key}`}
                           className="flex items-center gap-2"
                         >
                           <span className="w-32 shrink-0 text-xs text-heading">{label}</span>
@@ -416,10 +434,10 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
           </div>
         </div>
 
-        {/* Footer: the checked images' total, Cancel and Load */}
+        {/* Footer: a summary of what Load will load, Cancel and Load */}
         <div className="shrink-0 flex items-center justify-end gap-2 px-3 py-2 border-t border-border bg-surface">
-          <span data-testid="bids-imaging-total" className="mr-auto text-xs">
-            {imagingTotal}
+          <span data-testid="bids-load-summary" className="mr-auto text-xs">
+            {loadSummary}
           </span>
           <button type="button" className="button button-outline" onClick={onCancel}>
             Cancel
