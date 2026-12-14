@@ -1,3 +1,4 @@
+import { ChevronRight } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 import { TrafficLightButtons } from '@/components/TrafficLightButtons';
 import { getCompanionDefaults, getSessionDefaults } from '@/utils/indexBidsFiles';
@@ -51,7 +52,20 @@ function getSessionSelection(index, session) {
     recording: recording.selected,
     companions: getCompanionDefaults(index, recording.selected),
     imaging,
+    // Only the folder of the pre-selected recording starts open, so long folders (e.g. many
+    // spike runs) stay out of the way
+    openFolders: new Set(recording.selected ? [sourceLabel(recording.selected)] : []),
   };
+}
+
+// A section header (SUBJECTS, RECORDING, IMAGING): small bold capitals over a thin divider, so
+// the sections stand apart from the source headings inside them
+function SectionHeader({ children }) {
+  return (
+    <p className="mb-1 pb-0.5 border-b border-border text-xs font-semibold uppercase text-heading">
+      {children}
+    </p>
+  );
 }
 
 // Groups items under a heading, keeping their order (they come sorted already)
@@ -75,7 +89,7 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
   const titleId = useId();
   // One state object, so a new session replaces the recording, companions and images at once
   const [selection, setSelection] = useState(() => getSessionSelection(index, index.sessions[0]));
-  const { session, recordings, recording, companions, imaging } = selection;
+  const { session, recordings, recording, companions, imaging, openFolders } = selection;
 
   // Escape cancels, like the red X
   useEffect(() => {
@@ -109,6 +123,15 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
       },
     }));
 
+  // Opens or closes one recording folder (e.g. 'raw · ieeg')
+  const toggleFolder = (heading) =>
+    setSelection((current) => {
+      const open = new Set(current.openFolders);
+      if (open.has(heading)) open.delete(heading);
+      else open.add(heading);
+      return { ...current, openFolders: open };
+    });
+
   const toggleImage = (file) =>
     setSelection((current) => ({
       ...current,
@@ -131,7 +154,7 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
       : 'No images';
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40">
+    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-background/70">
       <div
         role="dialog"
         aria-modal="true"
@@ -155,7 +178,7 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
           aria-label="Subjects"
           className="shrink-0 max-h-[40vh] overflow-auto px-3 py-2 text-sm"
         >
-          <p className="text-xs font-semibold text-heading">SUBJECTS</p>
+          <SectionHeader>Subjects</SectionHeader>
           {groupBy(index.sessions, (s) => s.subject).map(([subject, subjectSessions]) => {
             const hasSessions = subjectSessions[0].session !== null;
             return (
@@ -191,40 +214,17 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
 
         {/* Bottom half: that session's files */}
         <div className="flex-1 min-h-0 overflow-auto px-3 py-2 text-sm border-t border-border">
-          <p className="text-xs font-semibold text-heading">{subjectSessionLabel(session)}</p>
+          <p className="text-sm font-medium text-heading">{subjectSessionLabel(session)}</p>
 
           {/* Recording: one at most, grouped by source and datatype folder, or None */}
-          <div data-testid="bids-recording" className="mt-1">
-            <p className="text-xs text-heading">Recording</p>
+          <div data-testid="bids-recording" className="mt-2">
+            <SectionHeader>Recording</SectionHeader>
             {recordings.length === 0 ? (
               <span className="pl-3 text-xs">— none found</span>
             ) : (
-              <div role="radiogroup" aria-label="Recording">
-                {groupBy(recordings, sourceLabel).map(([heading, group]) => (
-                  <div key={heading} className="mt-1">
-                    <p className="text-xs text-foreground/70">{heading}</p>
-                    {group.map((r) => (
-                      <label
-                        key={r.id}
-                        className="flex items-center gap-2 pl-3 cursor-pointer"
-                        title={r.id}
-                      >
-                        <input
-                          type="radio"
-                          name={`${titleId}-recording`}
-                          checked={recording === r}
-                          onChange={() => chooseRecording(r)}
-                        />
-                        <span className="flex-1 truncate">{r.label}</span>{' '}
-                        <span className="w-24 text-xs">{getFormatLabel(r)}</span>{' '}
-                        <span className="w-16 text-xs text-right">
-                          {formatFileSize(totalSize(r.items))}
-                        </span>
-                      </label>
-                    ))}
-                  </div>
-                ))}
-                <label className="flex items-center gap-2 pl-3 mt-1 cursor-pointer">
+              <div role="radiogroup" aria-label="Recording" className="max-h-56 overflow-auto">
+                {/* None first, so it's easy to find above a long list of recordings */}
+                <label className="flex items-center gap-2 pl-3 cursor-pointer">
                   <input
                     type="radio"
                     name={`${titleId}-recording`}
@@ -233,47 +233,103 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
                   />
                   <span>None</span>
                 </label>
+                {/* One collapsible folder per source and datatype folder, with its count */}
+                {groupBy(recordings, sourceLabel).map(([heading, group]) => (
+                  <div key={heading} className="mt-1">
+                    <button
+                      type="button"
+                      aria-expanded={openFolders.has(heading)}
+                      // The folder with the selected recording lights up, so it's still clear
+                      // where the selection is when that folder is closed
+                      className={`flex items-center gap-1 text-xs cursor-pointer hover:text-heading ${
+                        group.includes(recording)
+                          ? 'text-primary font-medium'
+                          : 'text-foreground/70'
+                      }`}
+                      onClick={() => toggleFolder(heading)}
+                    >
+                      <ChevronRight
+                        size={12}
+                        className={
+                          openFolders.has(heading)
+                            ? 'rotate-90 transition-transform'
+                            : 'transition-transform'
+                        }
+                      />
+                      <span>{heading}</span>
+                      <span>({group.length})</span>
+                    </button>
+                    {openFolders.has(heading) &&
+                      group.map((r) => (
+                        <label
+                          key={r.id}
+                          className="flex items-center gap-2 pl-3 cursor-pointer"
+                          title={r.id}
+                        >
+                          <input
+                            type="radio"
+                            name={`${titleId}-recording`}
+                            checked={recording === r}
+                            onChange={() => chooseRecording(r)}
+                          />
+                          <span className="flex-1 truncate">{r.label}</span>{' '}
+                          <span className="w-24 text-xs">{getFormatLabel(r)}</span>{' '}
+                          <span className="w-16 text-xs text-right">
+                            {formatFileSize(totalSize(r.items))}
+                          </span>
+                        </label>
+                      ))}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Companions of the chosen recording, indented under the recording list with a
+                line on the left to show they belong to it. A dropdown with "None" (even for one
+                candidate, so it can be left out), its options grouped by source, or "none found" */}
+            {recording && (
+              <div className="flex flex-col gap-1 mt-2 ml-3 pl-3 border-l border-border">
+                {SLOTS.map(({ key, label }) => {
+                  const { candidates, selected } = companions[key];
+                  return (
+                    <div
+                      key={key}
+                      data-testid={`bids-slot-${key}`}
+                      className="flex items-center gap-2"
+                    >
+                      <span className="w-32 shrink-0 text-xs text-heading">{label}</span>
+                      {candidates.length === 0 && <span className="text-xs">— none found</span>}
+                      {candidates.length > 0 && (
+                        <select
+                          aria-label={label}
+                          className="flex-1 min-w-0 text-xs bg-background border border-border rounded px-1"
+                          value={selected?.path ?? ''}
+                          title={selected?.path}
+                          onChange={(e) => chooseCompanion(key, e.target.value)}
+                        >
+                          {groupBy(candidates, (f) => f.source).map(([source, files]) => (
+                            <optgroup key={source} label={source}>
+                              {files.map((f) => (
+                                <option key={f.path} value={f.path}>
+                                  {f.item.file.name}
+                                </option>
+                              ))}
+                            </optgroup>
+                          ))}
+                          <option value="">None</option>
+                        </select>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
 
-          {/* Companions: a dropdown with "None" (even for one candidate, so it can be left out),
-              or "none found" */}
-          {recording &&
-            SLOTS.map(({ key, label }) => {
-              const { candidates, selected } = companions[key];
-              return (
-                <div
-                  key={key}
-                  data-testid={`bids-slot-${key}`}
-                  className="flex items-center gap-2 mt-1"
-                >
-                  <span className="w-32 shrink-0 text-xs text-heading">{label}</span>
-                  {candidates.length === 0 && <span className="text-xs">— none found</span>}
-                  {candidates.length > 0 && (
-                    <select
-                      aria-label={label}
-                      className="flex-1 min-w-0 text-xs bg-background border border-border rounded px-1"
-                      value={selected?.path ?? ''}
-                      title={selected?.path}
-                      onChange={(e) => chooseCompanion(key, e.target.value)}
-                    >
-                      {candidates.map((f) => (
-                        <option key={f.path} value={f.path}>
-                          {`${f.item.file.name} · ${f.source}`}
-                        </option>
-                      ))}
-                      <option value="">None</option>
-                    </select>
-                  )}
-                </div>
-              );
-            })}
-
           {/* Imaging: checkboxes grouped by source and datatype folder */}
           {imaging.length > 0 && (
-            <div className="mt-2">
-              <p className="text-xs text-heading">Imaging</p>
+            <div className="mt-3">
+              <SectionHeader>Imaging</SectionHeader>
               {groupBy(imaging, (image) => sourceLabel(image.file)).map(([heading, images]) => (
                 <div key={heading} className="mt-1">
                   <p className="text-xs text-foreground/70">{heading}</p>

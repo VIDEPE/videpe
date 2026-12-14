@@ -47,6 +47,10 @@ const recordings = () => screen.getByRole('radiogroup', { name: /recording/i });
 const chooseSession = (name) => fireEvent.click(within(subjects()).getByRole('radio', { name }));
 const imageBox = (name) => screen.getByRole('checkbox', { name: new RegExp(name) });
 const load = () => fireEvent.click(screen.getByRole('button', { name: 'Load' }));
+// A recording folder's collapsible heading, e.g. 'raw · ieeg'
+const folderButton = (heading) =>
+  within(recordings()).getByRole('button', { name: new RegExp(`^${heading}`) });
+const openFolder = (heading) => fireEvent.click(folderButton(heading));
 
 describe('BidsSelectionDialog — subjects and sessions', () => {
   it('is a dialog titled with the dataset folder', () => {
@@ -94,15 +98,16 @@ describe('BidsSelectionDialog — subjects and sessions', () => {
 });
 
 describe('BidsSelectionDialog — recording', () => {
-  it("lists the session's recordings by source, with format and size, plus None", () => {
+  it("lists None first (easy to find among many recordings), then the session's recordings by source, with format and size", () => {
     setup();
     expect(screen.getByText('derivatives/prep · ieeg')).toBeInTheDocument();
     expect(screen.getByText('raw · ieeg')).toBeInTheDocument();
+    openFolder('raw · ieeg');
     const radios = within(recordings()).getAllByRole('radio');
     expect(radios).toHaveLength(3);
-    expect(radios[0]).toHaveAccessibleName(/task-rest_desc-clean.*EDF.*30 MB/);
-    expect(radios[1]).toHaveAccessibleName(/task-rest.*BrainVision.*40 MB/);
-    expect(radios[2]).toHaveAccessibleName('None');
+    expect(radios[0]).toHaveAccessibleName('None');
+    expect(radios[1]).toHaveAccessibleName(/task-rest_desc-clean.*EDF.*30 MB/);
+    expect(radios[2]).toHaveAccessibleName(/task-rest.*BrainVision.*40 MB/);
   });
 
   it('selects the derivative recording by default', () => {
@@ -118,6 +123,26 @@ describe('BidsSelectionDialog — recording', () => {
     ).toBeChecked();
   });
 
+  it('opens only the folder of the selected recording; the others show their count', () => {
+    setup();
+    expect(folderButton('derivatives/prep · ieeg')).toHaveAttribute('aria-expanded', 'true');
+    expect(folderButton('raw · ieeg')).toHaveAttribute('aria-expanded', 'false');
+    expect(folderButton('raw · ieeg')).toHaveTextContent('(1)');
+    expect(
+      within(recordings()).queryByRole('radio', { name: /BrainVision/ })
+    ).not.toBeInTheDocument();
+  });
+
+  it('opens and closes a folder on click', () => {
+    setup();
+    openFolder('raw · ieeg');
+    expect(within(recordings()).getByRole('radio', { name: /BrainVision/ })).toBeInTheDocument();
+    openFolder('derivatives/prep · ieeg');
+    expect(
+      within(recordings()).queryByRole('radio', { name: /desc-clean/ })
+    ).not.toBeInTheDocument();
+  });
+
   it('says "none found" for a subject without recordings', () => {
     setup();
     chooseSession('sub-03');
@@ -127,18 +152,19 @@ describe('BidsSelectionDialog — recording', () => {
 });
 
 describe('BidsSelectionDialog — companions', () => {
-  it('offers several electrode files in a dropdown, the derivative one selected', () => {
+  it('offers several electrode files in a dropdown grouped by source, the derivative one selected', () => {
     setup();
     const electrodes = screen.getByRole('combobox', { name: /electrodes/i });
     expect(
       within(electrodes)
+        .getAllByRole('group')
+        .map((g) => g.getAttribute('label'))
+    ).toEqual(['derivatives/loc', 'raw']);
+    expect(
+      within(electrodes)
         .getAllByRole('option')
         .map((o) => o.textContent)
-    ).toEqual([
-      'sub-01_ses-1_space-T1w_electrodes.tsv · derivatives/loc',
-      'sub-01_ses-1_electrodes.tsv · raw',
-      'None',
-    ]);
+    ).toEqual(['sub-01_ses-1_space-T1w_electrodes.tsv', 'sub-01_ses-1_electrodes.tsv', 'None']);
     expect(electrodes).toHaveValue(
       'derivatives/loc/sub-01/ses-1/ieeg/sub-01_ses-1_space-T1w_electrodes.tsv'
     );
@@ -151,7 +177,8 @@ describe('BidsSelectionDialog — companions', () => {
       within(montage)
         .getAllByRole('option')
         .map((o) => o.textContent)
-    ).toEqual(['sub-01_bipolar.mtg · derivatives/videpe', 'None']);
+    ).toEqual(['sub-01_bipolar.mtg', 'None']);
+    expect(within(montage).getByRole('group')).toHaveAttribute('label', 'derivatives/videpe');
   });
 
   it('shows "none found" for a slot without candidates', () => {
@@ -211,6 +238,7 @@ describe('BidsSelectionDialog — loading and cancelling', () => {
 
   it('loads all parts of a BrainVision recording', () => {
     const { onLoad } = setup();
+    openFolder('raw · ieeg');
     fireEvent.click(within(recordings()).getByRole('radio', { name: /BrainVision/ }));
     load();
     expect(loadedNames(onLoad)).toEqual(
