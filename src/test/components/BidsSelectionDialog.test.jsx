@@ -223,6 +223,27 @@ describe('BidsSelectionDialog — imaging', () => {
     expect(screen.getByTestId('bids-load-summary')).toHaveTextContent('Nothing selected');
   });
 
+  it('offers a DICOM series as one checkbox, and loads all its files', () => {
+    const { onLoad } = setup([
+      item('study/sub-01/anat/sub-01_T1w.nii.gz', 20 * MB),
+      ...['IM0001.dcm', 'IM0002.dcm', 'IM0003.dcm'].map((name) =>
+        item(`study/sourcedata/sub-01/anat/T1_MPRAGE/${name}`, 2 * MB)
+      ),
+    ]);
+    expect(screen.getAllByRole('checkbox')).toHaveLength(2);
+    const series = imageBox('T1_MPRAGE \\(DICOM, 3 files\\)');
+    expect(series).not.toBeChecked();
+    expect(screen.getByText('6 MB')).toBeInTheDocument();
+    fireEvent.click(series);
+    load();
+    expect(loadedNames(onLoad)).toEqual([
+      'IM0001.dcm',
+      'IM0002.dcm',
+      'IM0003.dcm',
+      'sub-01_T1w.nii.gz',
+    ]);
+  });
+
   it("shows only the chosen subject's images", () => {
     setup();
     chooseSession('sub-03');

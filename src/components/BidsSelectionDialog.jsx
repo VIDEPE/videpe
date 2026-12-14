@@ -114,6 +114,8 @@ function groupBy(items, getHeading) {
  *     without sessions; the left pane.
  *   - `recordings`: [{ id, subject, session, modality, source, label, items }], with all parts
  *     in `items` (e.g. .vhdr + .eeg); only used through getSessionDefaults.
+ *   - `images`: [{ id, subject, session, modality, source, label, items }], one per image
+ *     file or per folder of DICOM files; only used through getSessionDefaults.
  *   - `files`: [{ path, item, subject, session, modality, source, entities, kind }], kind e.g.
  *     recording, electrodes, imaging; only used through getSessionDefaults and
  *     getCompanionDefaults.
@@ -167,15 +169,16 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
       return { ...current, openFolders: open };
     });
 
-  const toggleImage = (file) =>
+  const toggleImage = (image) =>
     setSelection((current) => ({
       ...current,
-      imaging: current.imaging.map((image) =>
-        image.file === file ? { ...image, checked: !image.checked } : image
+      imaging: current.imaging.map((entry) =>
+        entry.image === image ? { ...entry, checked: !entry.checked } : entry
       ),
     }));
 
-  const checkedImageItems = imaging.filter((i) => i.checked).map((i) => i.file.item);
+  // All files of the checked images (a DICOM series has many)
+  const checkedImageItems = imaging.filter((i) => i.checked).flatMap((i) => i.image.items);
   const pickedItems = [
     ...(recording?.items ?? []),
     ...COMPANIONS.map(({ key }) => companions[key].selected?.item).filter(Boolean),
@@ -396,7 +399,7 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
               {imaging.length > 0 && (
                 <div className="mt-3">
                   <SectionHeader icon={Brain}>Imaging</SectionHeader>
-                  {groupBy(imaging, (image) => sourceLabel(image.file)).map(([heading, images]) => (
+                  {groupBy(imaging, ({ image }) => sourceLabel(image)).map(([heading, group]) => (
                     <div key={heading} className="mt-1">
                       {/* Same folder heading as the recordings, without the chevron (not
                           collapsible), so the image rows line up with the recording rows */}
@@ -406,24 +409,25 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
                       >
                         <FolderOpen size={14} className="shrink-0" />
                         <FolderLabel
-                          source={images[0].file.source}
-                          modality={images[0].file.modality}
+                          source={group[0].image.source}
+                          modality={group[0].image.modality}
                         />
                       </p>
-                      {images.map(({ file, checked }) => (
+                      {/* One row per image; a DICOM series is one row for all its files */}
+                      {group.map(({ image, checked }) => (
                         <label
-                          key={file.path}
+                          key={image.id}
                           className={`ml-8 ${rowClass(checked)}`}
-                          title={file.path}
+                          title={image.id}
                         >
                           <input
                             type="checkbox"
                             checked={checked}
-                            onChange={() => toggleImage(file)}
+                            onChange={() => toggleImage(image)}
                           />
-                          <span className="flex-1 min-w-0 truncate">{file.item.file.name}</span>{' '}
+                          <span className="flex-1 min-w-0 truncate">{image.label}</span>{' '}
                           <span className="w-16 shrink-0 text-xs text-right text-foreground/50">
-                            {formatFileSize(file.item.file.size)}
+                            {formatFileSize(totalSize(image.items))}
                           </span>
                         </label>
                       ))}

@@ -6,10 +6,12 @@ import {
 } from '@/utils/launchFiles';
 import { isKnownNonImage } from '@/utils/sortDroppedFiles';
 
-// Indexes a dropped BIDS dataset (raw sub-*/[ses-*/]<datatype>/ plus derivatives/), from the
-// paths of the dropped files only, so the selection screen can offer what to load:
+// Indexes a dropped BIDS dataset (raw sub-*/[ses-*/]<datatype>/ plus derivatives/ and
+// sourcedata/), from the paths of the dropped files only, so the selection screen can offer
+// what to load:
 //   - indexBidsFiles: every usable file, with its subject, session, datatype folder and source
-//     (raw or derivatives), the recordings among them, and the subjects and sessions.
+//     (raw, sourcedata or derivatives), the recordings and images among them, and the subjects
+//     and sessions.
 //   - getSessionDefaults: a session's recordings and images; getCompanionDefaults: what a
 //     recording comes with (electrodes, inverse solution, montage). Both say what's pre-selected.
 //     Derivatives come first: they're usually the processed version (e.g. coregistered
@@ -80,7 +82,8 @@ function getKind(name) {
 }
 
 // The dataset root inside the drop: the folder of the top-most dataset_description.json, else
-// everything before the first sub-* or derivatives folder ('' when the drop is the root itself)
+// everything before the first sub-*, derivatives or sourcedata folder ('' when the drop is the
+// root itself)
 function findRoot(paths) {
   const descriptions = paths
     .map((path) => path.split('/'))
@@ -90,17 +93,27 @@ function findRoot(paths) {
 
   for (const path of paths) {
     const folders = path.split('/').slice(0, -1);
-    const start = folders.findIndex((f) => f.startsWith('sub-') || f === 'derivatives');
+    const start = folders.findIndex(
+      (f) => f.startsWith('sub-') || f === 'derivatives' || f === 'sourcedata'
+    );
     if (start !== -1) return folders.slice(0, start).join('/');
   }
   return '';
 }
 
-// 'raw', 'derivatives' (sub-* right below it) or 'derivatives/<pipeline>'
+// 'raw', 'sourcedata' (the original data before conversion to BIDS, e.g. DICOM), 'derivatives'
+// (sub-* right below it) or 'derivatives/<pipeline>'
 function getSource(folders) {
+  if (folders[0] === 'sourcedata') return 'sourcedata';
   if (folders[0] !== 'derivatives') return 'raw';
   return folders[1] && !folders[1].startsWith('sub-') ? `derivatives/${folders[1]}` : 'derivatives';
 }
+
+const isDerivative = (file) => file.source.startsWith('derivatives');
+
+// DICOM by name: .dcm, or no extension at all (scanner exports like IM000001). The loader
+// checks an extensionless file's contents before converting it.
+const isDicomName = (name) => /\.dcm$/i.test(name) || !name.includes('.');
 
 // The value of the nearest folder named <key>-<value> (e.g. sub-01 → '01'), or null
 function findFolderEntity(folders, key) {
@@ -111,11 +124,13 @@ function findFolderEntity(folders, key) {
 // Plain string order (not localeCompare), so the order doesn't depend on the browser's locale
 const compareText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
-// Derivatives before raw
-const compareSource = (a, b) => Number(a.source === 'raw') - Number(b.source === 'raw');
+// Derivatives first, then raw, then sourcedata (the originals, usually also converted in raw)
+const SOURCE_RANK = { raw: 1, sourcedata: 2 };
+const compareSource = (a, b) => (SOURCE_RANK[a.source] ?? 0) - (SOURCE_RANK[b.source] ?? 0);
 
-// Derivatives first, then by path
-const compareDerivativesFirst = (a, b) => compareSource(a, b) || compareText(a.path, b.path);
+// Derivatives first, then by path (or id, for recordings and images)
+const compareDerivativesFirst = (a, b) =>
+  compareSource(a, b) || compareText(a.path ?? a.id, b.path ?? b.id);
 
 // Subject and session labels by their numbers (19 before 123), with a fixed locale so the
 // order is the same in every browser
@@ -133,7 +148,7 @@ const isInverseFiltersFile = (file) => /_inversefilters\.mat$/i.test(file.path);
  *
  * @param {{ file: File, path: string }[]} items - as the drop zones hand them on.
  * @returns {{ root: string, isBids: boolean, files: Object[], recordings: Object[],
- *   sessions: Object[] }}
+ *   images: Object[], sessions: Object[] }}
  *   - `root`: the dataset folder's path in the drop ('' when the drop is the root's contents).
  *   - `isBids`: whether the drop has a sub-* folder (BIDS-named loose files aren't enough).
  *   - `files`: the usable files with a subject, each { path (relative to the root), item,
@@ -141,6 +156,9 @@ const isInverseFiltersFile = (file) => /_inversefilters\.mat$/i.test(file.path);
  *     participants.tsv, code/) and sidecars are left out.
  *   - `recordings`: each { id, subject, session, modality, source, label, items }, with all its
  *     parts in `items` (e.g. BrainVision .vhdr + .eeg), sorted by subject, session and path.
+ *   - `images`: each { id, subject, session, modality, source, label, items }: one per image
+ *     file, or per folder of DICOM files (a series, labelled e.g. 'T1 (DICOM, 176 files)'),
+ *     sorted like the recordings.
  *   - `sessions`: each { id, subject, session }, one per session of each subject (session null
  *     for a subject without sessions), sorted by number.
  */
@@ -193,12 +211,40 @@ export function indexBidsFiles(items) {
     }
     recordingsById.get(id).items.push(file.item);
   }
-  const recordings = [...recordingsById.values()].sort(
-    (a, b) =>
-      compareLabel(a.subject, b.subject) ||
-      compareSession(a.session, b.session) ||
-      compareText(a.id, b.id)
-  );
+  const compareSubjectSessionId = (a, b) =>
+    compareLabel(a.subject, b.subject) ||
+    compareSession(a.session, b.session) ||
+    compareText(a.id, b.id);
+  const recordings = [...recordingsById.values()].sort(compareSubjectSessionId);
+
+  // One image per file, except DICOM: a series is a folder of files (one per slice) that loads
+  // as one volume, so its files in one folder make one image, labelled by that folder
+  const imagesById = new Map();
+  const dicomIds = new Set();
+  for (const file of files.filter((f) => f.kind === 'imaging')) {
+    const isDicom = isDicomName(file.item.file.name) && file.path.includes('/');
+    const id = isDicom ? file.path.slice(0, file.path.lastIndexOf('/')) : file.path;
+    if (isDicom) dicomIds.add(id);
+    if (!imagesById.has(id)) {
+      imagesById.set(id, {
+        id,
+        subject: file.subject,
+        session: file.session,
+        modality: file.modality,
+        source: file.source,
+        items: [],
+      });
+    }
+    imagesById.get(id).items.push(file.item);
+  }
+  const imageLabel = (image) => {
+    if (!dicomIds.has(image.id)) return image.items[0].file.name;
+    const count = image.items.length;
+    return `${image.id.split('/').pop()} (DICOM, ${count} ${count === 1 ? 'file' : 'files'})`;
+  };
+  const images = [...imagesById.values()]
+    .map((image) => ({ ...image, label: imageLabel(image) }))
+    .sort(compareSubjectSessionId);
 
   // One entry per subject and session (what the screen's top half lists); a subject without
   // sessions gets one entry, and session-less files of a subject with sessions belong to each
@@ -224,7 +270,7 @@ export function indexBidsFiles(items) {
       .some((d) => d.startsWith('sub-'))
   );
 
-  return { root, isBids, files, recordings, sessions };
+  return { root, isBids, files, recordings, images, sessions };
 }
 
 // Whether a file (or recording) belongs with a session or recording: same subject, and the same
@@ -240,12 +286,14 @@ function belongsTo(target, file, { matchModality }) {
 }
 
 // Pre-checks the anat/ images: the derivative ones, or the raw ones when there are no
-// derivative images. Other folders (func/, dwi/...) are offered unchecked.
+// derivative images. Other folders (func/, dwi/...) and sourcedata/ are offered unchecked.
 function withDefaultChecks(images) {
-  const hasDerivatives = images.some((f) => f.source !== 'raw');
-  return images.map((file) => ({
-    file,
-    checked: file.modality === 'anat' && (file.source !== 'raw' || !hasDerivatives),
+  const hasDerivatives = images.some(isDerivative);
+  return images.map((image) => ({
+    image,
+    checked:
+      image.modality === 'anat' &&
+      (isDerivative(image) || (image.source === 'raw' && !hasDerivatives)),
   }));
 }
 
@@ -257,16 +305,17 @@ function withDefaultChecks(images) {
  * @returns {{ recording, imaging }}
  *   - `recording`: { candidates, selected }: the session's recordings (and the subject's
  *     session-less ones), derivatives first, the first one selected (null without recordings).
- *   - `imaging`: [{ file, checked }]: the session's images (and the subject's session-less
- *     ones), derivatives first, the anat/ ones checked (see withDefaultChecks).
+ *   - `imaging`: [{ image, checked }]: the session's images (and the subject's session-less
+ *     ones), derivatives first and sourcedata last, the anat/ ones checked (see
+ *     withDefaultChecks).
  */
 export function getSessionDefaults(index, session) {
   const candidates = index.recordings
     .filter((r) => belongsTo(session, r, { matchModality: false }))
     .sort((a, b) => compareSource(a, b) || compareText(a.id, b.id));
 
-  const images = index.files
-    .filter((f) => f.kind === 'imaging' && belongsTo(session, f, { matchModality: false }))
+  const images = index.images
+    .filter((image) => belongsTo(session, image, { matchModality: false }))
     .sort(compareDerivativesFirst);
 
   return {
@@ -309,7 +358,8 @@ export function getCompanionDefaults(index, recording) {
 /**
  * Whether a drop offers a choice, so the selection screen opens instead of loading everything.
  * Only BIDS drops do, when they hold more than one recording, subject or session, files under
- * derivatives/, or more images (in number or size) than are sensible to load at once.
+ * derivatives/ or sourcedata/, or more images (in number or size) than are sensible to load at
+ * once. A DICOM series counts as one image.
  * Two electrode files for one recording don't count: the last one wins, as for loose drops.
  *
  * @param {ReturnType<typeof indexBidsFiles>} index
@@ -317,15 +367,16 @@ export function getCompanionDefaults(index, recording) {
  */
 export function needsSelection(index) {
   if (!index.isBids) return false;
-  const { files, recordings } = index;
+  const { files, recordings, images } = index;
 
   const subjects = new Set(files.map((f) => f.subject));
   // Session-less files (e.g. an anat/ shared by all sessions) don't make a second session
   const sessions = new Set(
     files.filter((f) => f.session !== null).map((f) => `${f.subject}/${f.session}`)
   );
-  const images = files.filter((f) => f.kind === 'imaging');
-  const imagingBytes = images.reduce((sum, f) => sum + f.item.file.size, 0);
+  const imagingBytes = images
+    .flatMap((image) => image.items)
+    .reduce((sum, item) => sum + item.file.size, 0);
 
   return (
     recordings.length > 1 ||

@@ -22,8 +22,8 @@ A BIDS drop opens the screen when its structure offers a choice:
 
 - more than one recording;
 - more than one subject or session;
-- files under `derivatives/`;
-- more than 4 images, or more than 500 MB of images (`MAX_DIRECT_IMAGES`, `MAX_DIRECT_IMAGING_BYTES`).
+- files under `derivatives/` or `sourcedata/`;
+- more than 4 images, or more than 500 MB of images (`MAX_DIRECT_IMAGES`, `MAX_DIRECT_IMAGING_BYTES`). A DICOM series counts as one image.
 
 Otherwise everything loads at once. Two electrode files for one recording don't open the screen: the last one wins, the same as for loose drops.
 
@@ -33,7 +33,7 @@ One subject and session at a time. On the left the subjects, each with its sessi
 
 - **EEG Recording**: one at most, or None. Grouped in folders per source and datatype folder (e.g. `prep · derivatives · eeg`, `raw · ieeg`); only the folder of the selected recording starts open.
 - **Companions** of the chosen recording: electrodes, inverse solution and montage, each a dropdown with None. Only files of the recording's subject, session and datatype folder are offered.
-- **Imaging**: a checkbox per image.
+- **Imaging**: a checkbox per image. A folder of DICOM files (`.dcm`, or no extension) is one series and gets one checkbox, e.g. `T1_MPRAGE (DICOM, 176 files)`.
 
 Files without a session (e.g. an `anat/` shared by all sessions) belong to every session of their subject. The footer sums up what Load will load: the number of EEG and imaging files and their total size.
 
@@ -41,7 +41,7 @@ Left out of the screen: dataset-level files (`README`, `participants.tsv`, `code
 
 ### What's pre-selected
 
-- **Derivatives before raw**, in every list: they're usually the processed version (e.g. preprocessed EEG, coregistered electrodes).
+- **Derivatives before raw**, in every list: they're usually the processed version (e.g. preprocessed EEG, coregistered electrodes). `sourcedata/` (the original data before conversion to BIDS, e.g. DICOM) comes last, and its images are never pre-checked.
 - **Recording**: the first one.
 - **Companions**: the first of each. For the inverse solution, every `.mat` is offered, but only a `*_inversefilters.mat` is pre-selected.
 - **Images**: the `anat/` ones; only the derivative ones when there are any. Other folders (`func/`, `dwi/`, …) are offered unchecked.

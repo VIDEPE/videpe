@@ -131,6 +131,13 @@ describe('indexBidsFiles — paths, subjects and sources', () => {
     expect(sourceOf('sub-02_desc-eloreta_inversefilters.mat')).toBe('derivatives');
   });
 
+  it('labels the original data under sourcedata/ as sourcedata, not raw', () => {
+    const index = indexBidsFiles(
+      items('sub-01/anat/sub-01_T1w.nii.gz', 'sourcedata/sub-01/anat/T1_MPRAGE/IM0001.dcm')
+    );
+    expect(index.files.map((f) => f.source)).toEqual(['raw', 'sourcedata']);
+  });
+
   it('leaves out dataset-level files without a subject (README, code/, participants.tsv)', () => {
     const index = indexBidsFiles(STUDY);
     expect(paths(index.files)).not.toContain('README');
@@ -288,7 +295,7 @@ describe('getCompanionDefaults', () => {
       ...companions.electrodes.candidates,
       ...companions.inverseSolution.candidates,
       ...companions.montage.candidates,
-      ...imaging.map((i) => i.file),
+      ...imaging.map((i) => ({ path: i.image.id })),
     ].map((f) => f.path);
     expect(offered.some((p) => /\.(json|vmrk)$|_channels\.tsv$/.test(p))).toBe(false);
   });
@@ -305,6 +312,48 @@ describe('indexBidsFiles — photos', () => {
       )
     );
     expect(paths(index.files)).toEqual(['sub-01/anat/sub-01_T1w.nii.gz']);
+  });
+});
+
+describe('indexBidsFiles — images', () => {
+  it('lists each image file as one image, labelled by its file name', () => {
+    const index = indexBidsFiles(items('sub-01/anat/sub-01_T1w.nii.gz'));
+    expect(index.images).toEqual([
+      expect.objectContaining({
+        id: 'sub-01/anat/sub-01_T1w.nii.gz',
+        label: 'sub-01_T1w.nii.gz',
+        subject: '01',
+        session: null,
+        modality: 'anat',
+        source: 'raw',
+        items: [expect.objectContaining({ path: 'sub-01/anat/sub-01_T1w.nii.gz' })],
+      }),
+    ]);
+  });
+
+  it('lists a folder of DICOM files (.dcm or without extension) as one image with all its files', () => {
+    const index = indexBidsFiles(
+      items(
+        'sourcedata/sub-01/anat/T1_MPRAGE/IM0001.dcm',
+        'sourcedata/sub-01/anat/T1_MPRAGE/IM0002.DCM',
+        'sourcedata/sub-01/anat/T1_MPRAGE/IM0003',
+        'sourcedata/sub-01/anat/FLAIR/IM0001.dcm'
+      )
+    );
+    expect(index.images.map((i) => [i.id, i.label, i.items.length])).toEqual([
+      ['sourcedata/sub-01/anat/FLAIR', 'FLAIR (DICOM, 1 file)', 1],
+      ['sourcedata/sub-01/anat/T1_MPRAGE', 'T1_MPRAGE (DICOM, 3 files)', 3],
+    ]);
+  });
+
+  it('keeps a DICOM series apart from the other images in its folder', () => {
+    const index = indexBidsFiles(
+      items('sub-01/anat/sub-01_T1w.nii.gz', 'sub-01/anat/IM0001.dcm', 'sub-01/anat/IM0002.dcm')
+    );
+    expect(index.images.map((i) => i.label)).toEqual([
+      'anat (DICOM, 2 files)',
+      'sub-01_T1w.nii.gz',
+    ]);
   });
 });
 
@@ -335,18 +384,18 @@ describe('getSessionDefaults — recordings', () => {
     const { recording, imaging } = getSessionDefaults(index, findSession(index, '02', null));
     expect(recording).toEqual({ candidates: [], selected: null });
     expect(imaging).toEqual([expect.objectContaining({ checked: true })]);
-    expect(imaging[0].file.path).toBe('sub-02/anat/sub-02_T1w.nii.gz');
+    expect(imaging[0].image.id).toBe('sub-02/anat/sub-02_T1w.nii.gz');
   });
 });
 
 describe('getSessionDefaults — imaging', () => {
   const index = indexBidsFiles(STUDY);
   const ses1 = findSession(index, '01', '1');
-  const checkedPaths = (imaging) => imaging.filter((i) => i.checked).map((i) => i.file.path);
+  const checkedPaths = (imaging) => imaging.filter((i) => i.checked).map((i) => i.image.id);
 
   it('offers the images of the same subject and session (or without a session), derivatives first', () => {
     const { imaging } = getSessionDefaults(index, ses1);
-    expect(imaging.map((i) => i.file.path)).toEqual([
+    expect(imaging.map((i) => i.image.id)).toEqual([
       'derivatives/freesurfer/sub-01/anat/T1.mgz',
       'derivatives/freesurfer/sub-01/anat/lh.pial',
       'derivatives/loc/sub-01/ses-1/anat/sub-01_ses-1_space-T1w_CT.nii.gz',
@@ -376,9 +425,36 @@ describe('getSessionDefaults — imaging', () => {
     expect(checkedPaths(imaging)).toEqual(['sub-01/anat/sub-01_T1w.nii.gz']);
   });
 
+  it('offers the sourcedata/ images after the raw ones, and never checks them', () => {
+    const withSource = indexBidsFiles(
+      items(
+        'sourcedata/sub-01/anat/T1_MPRAGE/IM0001.dcm',
+        'sub-01/anat/sub-01_T1w.nii.gz',
+        'derivatives/fs/sub-01/anat/T1.mgz'
+      )
+    );
+    const { imaging } = getSessionDefaults(withSource, findSession(withSource, '01', null));
+    expect(imaging.map((i) => i.image.id)).toEqual([
+      'derivatives/fs/sub-01/anat/T1.mgz',
+      'sub-01/anat/sub-01_T1w.nii.gz',
+      'sourcedata/sub-01/anat/T1_MPRAGE',
+    ]);
+    expect(checkedPaths(imaging)).toEqual(['derivatives/fs/sub-01/anat/T1.mgz']);
+
+    // Also without derivatives: the raw image is checked, the sourcedata one still isn't
+    const noDerivatives = indexBidsFiles(
+      items('sourcedata/sub-01/anat/T1_MPRAGE/IM0001.dcm', 'sub-01/anat/sub-01_T1w.nii.gz')
+    );
+    const { imaging: rawOnly } = getSessionDefaults(
+      noDerivatives,
+      findSession(noDerivatives, '01', null)
+    );
+    expect(checkedPaths(rawOnly)).toEqual(['sub-01/anat/sub-01_T1w.nii.gz']);
+  });
+
   it('does not offer images of another subject or session', () => {
     const { imaging } = getSessionDefaults(index, findSession(index, '02', null));
-    expect(imaging.map((i) => i.file.path)).toEqual(['sub-02/anat/sub-02_T1w.nii.gz']);
+    expect(imaging.map((i) => i.image.id)).toEqual(['sub-02/anat/sub-02_T1w.nii.gz']);
   });
 });
 
@@ -437,6 +513,16 @@ describe('needsSelection', () => {
       Array.from({ length: n }, (_, i) => `sub-01/anat/sub-01_run-${i}_T1w.nii.gz`);
     expect(needsSelection(indexBidsFiles(items(...SIMPLE.slice(0, 3), ...images(4))))).toBe(false);
     expect(needsSelection(indexBidsFiles(items(...SIMPLE.slice(0, 3), ...images(5))))).toBe(true);
+  });
+
+  it('counts a DICOM series as one image, not one per file', () => {
+    const slices = Array.from({ length: 10 }, (_, i) => `sub-01/anat/dicom/IM${i}.dcm`);
+    expect(needsSelection(indexBidsFiles(items(...SIMPLE, ...slices)))).toBe(false);
+  });
+
+  it('is true when there are files under sourcedata/', () => {
+    const index = indexBidsFiles(items(...SIMPLE, 'sourcedata/sub-01/anat/T1/IM0001.dcm'));
+    expect(needsSelection(index)).toBe(true);
   });
 
   it('is true for images adding up to more than 500 MB, and false at exactly 500 MB', () => {
