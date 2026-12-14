@@ -1,10 +1,10 @@
-import { Activity, Brain, ChevronRight, Folder, FolderOpen, User } from 'lucide-react';
+import { Activity, Bookmark, Brain, ChevronRight, Folder, FolderOpen, User } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 import { TrafficLightButtons } from '@/components/TrafficLightButtons';
 import { getCompanionDefaults, getSessionDefaults } from '@/utils/indexBidsFiles';
 
 // The selection screen for a dropped BIDS dataset that offers a choice (see needsSelection).
-// Left: which subject and session (one patient at a time). Right: that session's files (a
+// Left: a saved scene, or which subject and session (one patient at a time). Right: the files (a
 // recording or none, its companions, the images), pre-selected by getSessionDefaults and
 // getCompanionDefaults (derivatives first) and changeable. Load hands the picked { file, path }
 // items back, to go through the usual routing.
@@ -42,12 +42,30 @@ const subjectSessionLabel = ({ subject, session }) =>
 // 'derivatives/freesurfer · anat', or the source alone for files without a datatype folder
 const sourceLabel = ({ source, modality }) => (modality ? `${source} · ${modality}` : source);
 
+// A scene's name without its subject and session, which the headings above it already show:
+// 'sub-01_ses-1_task-rest_desc-onset' → 'task-rest_desc-onset'
+function sceneShortLabel(scene) {
+  const rest = scene.label
+    .split('_')
+    .filter((part) => !/^(sub|ses)-/.test(part))
+    .join('_');
+  return rest || scene.label;
+}
+
+// The session a scene belongs to: its own, else its subject's first, else none (a scene for
+// the whole dataset)
+const findSceneSession = (index, scene) =>
+  index.sessions.find((s) => s.subject === scene.subject && s.session === scene.session) ??
+  index.sessions.find((s) => s.subject === scene.subject) ??
+  null;
+
 // The bottom half's defaults for a session: its recordings (the first selected), that
-// recording's companions, and its images
-function getSessionSelection(index, session) {
+// recording's companions, and its images. `scene` is the selected scene, if any.
+function getSessionSelection(index, session, scene = null) {
   const { recording, imaging } = getSessionDefaults(index, session);
   return {
     session,
+    scene,
     recordings: recording.candidates,
     recording: recording.selected,
     companions: getCompanionDefaults(index, recording.selected),
@@ -61,6 +79,10 @@ function getSessionSelection(index, session) {
 // The sticky header row at the top of a scrollable list, as in the montage editor's lists
 const HEADER_ROW_CLASS =
   'sticky top-0 z-10 px-3 py-1 text-xs font-medium text-heading border-b-2 border-border bg-background';
+
+// A group heading in the scenes list ('sub-01 · ses-1'): small muted text, so it reads as a
+// label above the scenes rather than something to pick
+const SCENE_HEADING_CLASS = 'px-1 truncate text-xs text-foreground/60';
 
 // A section header inside a list (RECORDING, IMAGING): an icon and small bold capitals over a
 // thin divider, so the sections stand apart from the folder headings inside them
@@ -116,6 +138,8 @@ function groupBy(items, getHeading) {
  *     in `items` (e.g. .vhdr + .eeg); only used through getSessionDefaults.
  *   - `images`: [{ id, subject, session, modality, source, label, items }], one per image
  *     file or per folder of DICOM files; only used through getSessionDefaults.
+ *   - `scenes`: [{ id, label, subject, session, item }], the *.videpe.json files; the left pane,
+ *     above the subjects.
  *   - `files`: [{ path, item, subject, session, modality, source, entities, kind }], kind e.g.
  *     recording, electrodes, imaging; only used through getSessionDefaults and
  *     getCompanionDefaults.
@@ -126,7 +150,7 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
   const titleId = useId();
   // One state object, so a new session replaces the recording, companions and images at once
   const [selection, setSelection] = useState(() => getSessionSelection(index, index.sessions[0]));
-  const { session, recordings, recording, companions, imaging, openFolders } = selection;
+  const { session, scene, recordings, recording, companions, imaging, openFolders } = selection;
 
   // Escape cancels, like the red X
   useEffect(() => {
@@ -139,6 +163,14 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
 
   // Another session (or subject) resets the whole bottom half to that session's defaults
   const chooseSession = (next) => setSelection(getSessionSelection(index, next));
+
+  // A scene takes the place of the subject and session (one radio choice across both lists).
+  // For now it shows its session's defaults; the scene's own files replace them once scenes are
+  // read. A scene for the whole dataset keeps the session that was shown.
+  const chooseScene = (next) =>
+    setSelection((current) =>
+      getSessionSelection(index, findSceneSession(index, next) ?? current.session, next)
+    );
 
   // Another recording (or none) resets the companions to that recording's; images stay as set
   const chooseRecording = (next) =>
@@ -176,6 +208,21 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
         entry.image === image ? { ...entry, checked: !entry.checked } : entry
       ),
     }));
+
+  // A scene's radio row, without indent so the name gets the pane's full width; the full file
+  // name as accessible name, its path as tooltip
+  const renderSceneRow = (s) => (
+    <label key={s.id} className={rowClass(scene === s)} title={s.id}>
+      <input
+        type="radio"
+        name={`${titleId}-scene`}
+        aria-label={s.label}
+        checked={scene === s}
+        onChange={() => chooseScene(s)}
+      />
+      <span className="min-w-0 truncate">{sceneShortLabel(s)}</span>
+    </label>
+  );
 
   // All files of the checked images (a DICOM series has many)
   const checkedImageItems = imaging.filter((i) => i.checked).flatMap((i) => i.image.items);
@@ -223,62 +270,100 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
             its border), with a sticky header row at its top. Side by side, so the selected
             subject sits right next to its files, and a long subject list gets the full height */}
         <div className="flex-1 min-h-0 flex gap-2 p-2">
-          {/* Left: which subject and session. A radio per subject, and for a subject with
-            sessions a radio per session below it: only the selected subject has a checked
-            session, its first when the subject is clicked */}
-          <div
-            role="radiogroup"
-            aria-label="Subjects"
-            className="w-44 shrink-0 overflow-auto bg-background text-sm"
-          >
-            <p className={`${HEADER_ROW_CLASS} flex items-end gap-1.5`}>
-              <User size={14} className="shrink-0" />
-              Subjects
-            </p>
-            <div className="px-3 py-1">
-              {groupBy(index.sessions, (s) => s.subject).map(([subject, subjectSessions]) => {
-                const hasSessions = subjectSessions[0].session !== null;
-                return (
-                  <div key={subject} className="mt-1">
-                    <label className={rowClass(session.subject === subject && !hasSessions)}>
-                      <input
-                        type="radio"
-                        name={`${titleId}-subject`}
-                        aria-label={`sub-${subject}`}
-                        checked={session.subject === subject}
-                        onChange={() => chooseSession(subjectSessions[0])}
-                      />
-                      {/* Truncated in the narrow pane, with the full name as a tooltip */}
-                      <span className="min-w-0 truncate" title={`sub-${subject}`}>
-                        sub-{subject}
-                      </span>
-                    </label>
-                    {/* Its own radio group, indented to line up with the subject name */}
-                    {hasSessions &&
-                      subjectSessions.map((s) => (
-                        <label key={s.id} className={`ml-6 ${rowClass(session === s)}`}>
-                          <input
-                            type="radio"
-                            name={`${titleId}-session-${subject}`}
-                            aria-label={subjectSessionLabel(s)}
-                            checked={session === s}
-                            onChange={() => chooseSession(s)}
-                          />
-                          <span className="min-w-0 truncate" title={`ses-${s.session}`}>
-                            ses-{s.session}
-                          </span>
-                        </label>
-                      ))}
-                  </div>
-                );
-              })}
+          {/* Left: the scenes (if any) above the subjects, one radio choice across both */}
+          <div className="w-60 shrink-0 min-h-0 flex flex-col gap-2">
+            {/* Scenes, on top so they're found without searching: those for the whole dataset
+              first, then one group per subject and session under a 'sub-01 · ses-1' heading.
+              No indents, so the scene names get the full width */}
+            {index.scenes.length > 0 && (
+              <div
+                role="radiogroup"
+                aria-label="Scenes"
+                className="shrink-0 max-h-[40%] overflow-auto bg-background text-sm"
+              >
+                <p className={`${HEADER_ROW_CLASS} flex items-end gap-1.5`}>
+                  <Bookmark size={14} className="shrink-0" />
+                  Scenes
+                </p>
+                <div className="px-3 py-1">
+                  {index.scenes.filter((s) => s.subject === null).map((s) => renderSceneRow(s))}
+                  {groupBy(
+                    index.scenes.filter((s) => s.subject !== null),
+                    subjectSessionLabel
+                  ).map(([heading, group]) => (
+                    <div key={heading} className="mt-1">
+                      <div className={SCENE_HEADING_CLASS} title={heading}>
+                        {heading}
+                      </div>
+                      {group.map((s) => renderSceneRow(s))}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Subjects: a radio per subject, and for a subject with sessions a radio per session
+            below it: only the selected subject has a checked session, its first when the
+            subject is clicked. None is checked while a scene is selected */}
+            <div
+              role="radiogroup"
+              aria-label="Subjects"
+              className="flex-1 min-h-0 overflow-auto bg-background text-sm"
+            >
+              <p className={`${HEADER_ROW_CLASS} flex items-end gap-1.5`}>
+                <User size={14} className="shrink-0" />
+                Subjects
+              </p>
+              <div className="px-3 py-1">
+                {groupBy(index.sessions, (s) => s.subject).map(([subject, subjectSessions]) => {
+                  const hasSessions = subjectSessions[0].session !== null;
+                  const isSubjectSelected = !scene && session.subject === subject;
+                  return (
+                    <div key={subject} className="mt-1">
+                      <label className={rowClass(isSubjectSelected && !hasSessions)}>
+                        <input
+                          type="radio"
+                          name={`${titleId}-subject`}
+                          aria-label={`sub-${subject}`}
+                          checked={isSubjectSelected}
+                          onChange={() => chooseSession(subjectSessions[0])}
+                        />
+                        {/* Truncated in the narrow pane, with the full name as a tooltip */}
+                        <span className="min-w-0 truncate" title={`sub-${subject}`}>
+                          sub-{subject}
+                        </span>
+                      </label>
+                      {/* Its own radio group, indented to line up with the subject name */}
+                      {hasSessions &&
+                        subjectSessions.map((s) => (
+                          <label key={s.id} className={`ml-6 ${rowClass(!scene && session === s)}`}>
+                            <input
+                              type="radio"
+                              name={`${titleId}-session-${subject}`}
+                              aria-label={subjectSessionLabel(s)}
+                              checked={!scene && session === s}
+                              onChange={() => chooseSession(s)}
+                            />
+                            <span className="min-w-0 truncate" title={`ses-${s.session}`}>
+                              ses-{s.session}
+                            </span>
+                          </label>
+                        ))}
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           </div>
 
           {/* Right: that session's files, headed by the subject and session. A minimum width,
               so a narrow window scrolls sideways instead of squeezing names, format and size */}
           <div className="flex-1 min-w-0 overflow-auto bg-background text-sm">
-            <p className={`${HEADER_ROW_CLASS} min-w-[28rem]`}>{subjectSessionLabel(session)}</p>
+            <p className={`${HEADER_ROW_CLASS} min-w-[28rem]`}>
+              {/* With a scene selected, its name after the subject and session */}
+              {subjectSessionLabel(session)}
+              {scene && ` · ${sceneShortLabel(scene)}`}
+            </p>
             <div className="min-w-[28rem] px-3 py-2">
               {/* Recording: one at most, grouped by source and datatype folder, or None */}
               <div data-testid="bids-recording" className="mt-2">
@@ -339,10 +424,10 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
                                   onChange={() => chooseRecording(r)}
                                 />
                                 <span className="flex-1 min-w-0 truncate">{r.label}</span>{' '}
-                                <span className="w-24 shrink-0 text-xs text-foreground/50">
+                                <span className="w-20 shrink-0 text-xs text-foreground/50">
                                   {getFormatLabel(r)}
                                 </span>{' '}
-                                <span className="w-16 shrink-0 text-xs text-right text-foreground/50">
+                                <span className="w-12 shrink-0 text-xs text-right text-foreground/50">
                                   {formatFileSize(totalSize(r.items))}
                                 </span>
                               </label>
@@ -426,7 +511,7 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
                             onChange={() => toggleImage(image)}
                           />
                           <span className="flex-1 min-w-0 truncate">{image.label}</span>{' '}
-                          <span className="w-16 shrink-0 text-xs text-right text-foreground/50">
+                          <span className="w-12 shrink-0 text-xs text-right text-foreground/50">
                             {formatFileSize(totalSize(image.items))}
                           </span>
                         </label>

@@ -97,6 +97,59 @@ describe('BidsSelectionDialog — subjects and sessions', () => {
   });
 });
 
+describe('BidsSelectionDialog — scenes', () => {
+  // A scene for the whole dataset, two for sub-01 ses-1 and one for sub-02 (no sessions)
+  const WITH_SCENES = [
+    ...STUDY,
+    item('study/derivatives/videpe/overview.videpe.json'),
+    item('study/derivatives/videpe/sub-01/ses-1/sub-01_ses-1_task-rest_desc-onset.videpe.json'),
+    item('study/derivatives/videpe/sub-01/ses-1/sub-01_ses-1_desc-sleep.videpe.json'),
+    item('study/derivatives/videpe/sub-02/sub-02_desc-spikes.videpe.json'),
+  ];
+  const scenes = () => screen.getByRole('radiogroup', { name: /scenes/i });
+
+  it('lists the scenes above the subjects, under one heading per subject and session', () => {
+    setup(WITH_SCENES);
+    // A radio per scene, its full name as accessible name; the subject and session are a heading
+    expect(
+      within(scenes())
+        .getAllByRole('radio')
+        .map((r) => r.getAttribute('aria-label'))
+    ).toEqual([
+      'overview',
+      'sub-01_ses-1_desc-sleep',
+      'sub-01_ses-1_task-rest_desc-onset',
+      'sub-02_desc-spikes',
+    ]);
+    // The visible label leaves out the subject and session, shown by the heading above it
+    expect(within(scenes()).getByText('task-rest_desc-onset')).toBeInTheDocument();
+    expect(within(scenes()).getByText('sub-01 · ses-1')).toBeInTheDocument();
+    expect(within(scenes()).getByText('sub-02')).toBeInTheDocument();
+  });
+
+  it('has no scenes list for a drop without scenes', () => {
+    setup();
+    expect(screen.queryByRole('radiogroup', { name: /scenes/i })).not.toBeInTheDocument();
+  });
+
+  it("selects a scene instead of a subject, and shows its session's files", () => {
+    setup(WITH_SCENES);
+    chooseSession('sub-02');
+    fireEvent.click(within(scenes()).getByRole('radio', { name: 'sub-01_ses-1_desc-sleep' }));
+    expect(within(scenes()).getByRole('radio', { name: 'sub-01_ses-1_desc-sleep' })).toBeChecked();
+    expect(within(subjects()).queryAllByRole('radio', { checked: true })).toEqual([]);
+    expect(within(recordings()).getByRole('radio', { name: /desc-clean/ })).toBeChecked();
+  });
+
+  it('un-checks the scene when a subject is chosen again', () => {
+    setup(WITH_SCENES);
+    fireEvent.click(within(scenes()).getByRole('radio', { name: 'sub-02_desc-spikes' }));
+    chooseSession('sub-01');
+    expect(within(scenes()).queryAllByRole('radio', { checked: true })).toEqual([]);
+    expect(within(subjects()).getByRole('radio', { name: 'sub-01 · ses-1' })).toBeChecked();
+  });
+});
+
 describe('BidsSelectionDialog — recording', () => {
   it("lists None first (easy to find among many recordings), then the session's recordings by source, with format and size", () => {
     setup();
