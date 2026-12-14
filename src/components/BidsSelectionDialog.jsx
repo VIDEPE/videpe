@@ -4,8 +4,8 @@ import { TrafficLightButtons } from '@/components/TrafficLightButtons';
 import { getCompanionDefaults, getSessionDefaults } from '@/utils/indexBidsFiles';
 
 // The selection screen for a dropped BIDS dataset that offers a choice (see needsSelection).
-// Top half: which subject and session (one patient at a time). Bottom half: that session's files
-// (a recording or none, its companions, the images), pre-selected by getSessionDefaults and
+// Left: which subject and session (one patient at a time). Right: that session's files (a
+// recording or none, its companions, the images), pre-selected by getSessionDefaults and
 // getCompanionDefaults (derivatives first) and changeable. Load hands the picked { file, path }
 // items back, to go through the usual routing.
 
@@ -76,7 +76,7 @@ function SectionHeader({ icon: Icon, children }) {
 // A clickable row (subject, session, recording, image): the light primary tint of the outline
 // buttons on hover, and a stronger tint while selected, so the selection is easy to find
 const rowClass = (isSelected) =>
-  `flex items-center gap-2 px-1 rounded cursor-pointer ${
+  `flex items-center gap-2 px-1 rounded cursor-pointer [&>input]:shrink-0 ${
     isSelected ? 'bg-primary/15' : 'hover:bg-primary/10'
   }`;
 
@@ -185,7 +185,8 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="flex flex-col w-[44rem] max-w-[calc(100vw-2rem)] max-h-[calc(100vh-2rem)] rounded-lg border border-border bg-surface shadow-lg overflow-hidden"
+        // A fixed height, so the window doesn't jump when another session has more or fewer files
+        className="flex flex-col w-[50rem] max-w-[calc(100vw-2rem)] h-[min(44rem,calc(100vh-2rem))] rounded-lg border border-border bg-surface shadow-lg overflow-hidden"
       >
         {/* Title bar, like the editor windows; the dataset folder on the right */}
         <div className="flex items-center gap-2 px-2 py-1 border-b border-border bg-surface shrink-0 select-none">
@@ -198,15 +199,16 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
 
         {/* Body, like the montage and filter editors: the window is surface grey, and each
             scrollable list is a background-coloured block inset by grey padding (the padding is
-            its border), with a sticky header row at its top */}
-        <div className="flex-1 min-h-0 flex flex-col gap-2 p-2">
-          {/* Top half: which subject and session. A radio per subject, and for a subject with
+            its border), with a sticky header row at its top. Side by side, so the selected
+            subject sits right next to its files, and a long subject list gets the full height */}
+        <div className="flex-1 min-h-0 flex gap-2 p-2">
+          {/* Left: which subject and session. A radio per subject, and for a subject with
             sessions a radio per session below it: only the selected subject has a checked
             session, its first when the subject is clicked */}
           <div
             role="radiogroup"
             aria-label="Subjects"
-            className="shrink-0 max-h-[35vh] overflow-auto bg-background text-sm"
+            className="w-44 shrink-0 overflow-auto bg-background text-sm"
           >
             <p className={`${HEADER_ROW_CLASS} flex items-center gap-1.5`}>
               <User size={14} className="shrink-0" />
@@ -225,7 +227,10 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
                         checked={session.subject === subject}
                         onChange={() => chooseSession(subjectSessions[0])}
                       />
-                      <span>sub-{subject}</span>
+                      {/* Truncated in the narrow pane, with the full name as a tooltip */}
+                      <span className="min-w-0 truncate" title={`sub-${subject}`}>
+                        sub-{subject}
+                      </span>
                     </label>
                     {/* Its own radio group, indented to line up with the subject name */}
                     {hasSessions &&
@@ -238,7 +243,9 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
                             checked={session === s}
                             onChange={() => chooseSession(s)}
                           />
-                          <span>ses-{s.session}</span>
+                          <span className="min-w-0 truncate" title={`ses-${s.session}`}>
+                            ses-{s.session}
+                          </span>
                         </label>
                       ))}
                   </div>
@@ -247,8 +254,8 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
             </div>
           </div>
 
-          {/* Bottom half: that session's files, headed by the subject and session */}
-          <div className="flex-1 min-h-0 overflow-auto bg-background text-sm">
+          {/* Right: that session's files, headed by the subject and session */}
+          <div className="flex-1 min-w-0 overflow-auto bg-background text-sm">
             <p className={HEADER_ROW_CLASS}>{subjectSessionLabel(session)}</p>
             <div className="px-3 py-2">
               {/* Recording: one at most, grouped by source and datatype folder, or None */}
