@@ -4,6 +4,7 @@ import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import toast from 'react-hot-toast';
 import { Link } from 'react-router-dom';
 // Components
+import { BidsSelectionDialog } from '@/components/BidsSelectionDialog';
 import { ColorBlindToggle } from '@/components/ColorBlindToggle';
 import { EegViewer } from '@/components/EegViewer';
 import { FileDropZone } from '@/components/FileDropZone';
@@ -304,13 +305,15 @@ export const PatientView = () => {
     }
   };
 
-  const { handleFiles } = useFileIntake({
-    isEegLoaded: Boolean(eeg),
-    handleEegFiles,
-    loadImagingFiles,
-    appendImagingFilesRef,
-    isImagingLoaded: niiViewerHasContent,
-  });
+  const { handleFiles, selectionIndex, handleSelectionLoad, handleSelectionCancel } = useFileIntake(
+    {
+      isEegLoaded: Boolean(eeg),
+      handleEegFiles,
+      loadImagingFiles,
+      appendImagingFilesRef,
+      isImagingLoaded: niiViewerHasContent,
+    }
+  );
 
   // Top-bar "Reset" button — clears both panels back to their empty drop zone state, as
   // if the page had just loaded. Superset of handleEegReset + handleNiiReset below, plus
@@ -647,6 +650,15 @@ export const PatientView = () => {
           )
         }
       />
+
+      {/* BIDS selection screen, for a dropped dataset that offers a choice (see useFileIntake) */}
+      {selectionIndex && (
+        <BidsSelectionDialog
+          index={selectionIndex}
+          onLoad={handleSelectionLoad}
+          onCancel={handleSelectionCancel}
+        />
+      )}
     </FullWidthLayout>
   );
 };

@@ -12,7 +12,7 @@ import { extractZip, isJunkEntry, MAX_ZIP_BYTES } from '@/loaders/unzipToFiles';
 //         ├─ 2. readEntries(entries)                  walk folders → flat { file, path } items
 //         └─ 3. expandZips(items, { maxZipBytes })    replace each .zip by its contents (extractZip)
 //    │
-//    └─ onFiles(items.map(i => i.file)), toast.error for each error
+//    └─ onFiles(items), toast.error for each error
 //
 // The file and folder inputs skip step 1: their e.target.files are already Files, and don't get
 // cleared, so they go straight into expandDroppedFiles.

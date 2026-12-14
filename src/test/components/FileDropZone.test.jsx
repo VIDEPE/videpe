@@ -51,8 +51,9 @@ const dropOf = (...entries) => ({
 // Expanding a drop is async: lets pending work settle, to check onFiles was NOT called
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-// The names of the files onFiles received in its (only) call
-const receivedNames = () => Array.from(onFiles.mock.calls[0][0], (f) => f.name).sort();
+// The names and the paths of the { file, path } items onFiles received in its (only) call
+const receivedNames = () => onFiles.mock.calls[0][0].map((item) => item.file.name).sort();
+const receivedPaths = () => onFiles.mock.calls[0][0].map((item) => item.path).sort();
 
 const onFiles = vi.fn();
 
@@ -127,12 +128,13 @@ describe('FileDropZone — drop interactions', () => {
   // Helper to get the outermost div of the drop zone (the element with drag handlers)
   const getZone = () => screen.getByText('Drop EEG files').closest('div[class]');
 
-  it('calls onFiles when files are dropped', async () => {
+  it('calls onFiles with { file, path } items when files are dropped', async () => {
     renderZone();
     const file = makeFile('sub01.vhdr');
     fireEvent.drop(getZone(), { dataTransfer: { files: [file] } });
     await waitFor(() => expect(onFiles).toHaveBeenCalledOnce());
-    expect(Array.from(onFiles.mock.calls[0][0])).toEqual([file]);
+    // a loose file's path is its name
+    expect(onFiles.mock.calls[0][0]).toEqual([{ file, path: 'sub01.vhdr' }]);
   });
 
   it('does not call onFiles when a drop has no files', async () => {
@@ -245,6 +247,12 @@ describe('FileDropZone — folders and zips', () => {
     fireEvent.drop(getZone(), { dataTransfer: dropOf(folder) });
     await waitFor(() => expect(onFiles).toHaveBeenCalledOnce());
     expect(receivedNames()).toEqual(['T1w.nii.gz', 'rec.eeg', 'rec.vhdr']);
+    // each with its path in the drop, which the BIDS index needs
+    expect(receivedPaths()).toEqual([
+      'sub-01/anat/T1w.nii.gz',
+      'sub-01/eeg/rec.eeg',
+      'sub-01/eeg/rec.vhdr',
+    ]);
   });
 
   it('passes folders and loose files dropped together in one call', async () => {
@@ -270,6 +278,7 @@ describe('FileDropZone — folders and zips', () => {
     fireEvent.drop(getZone(), { dataTransfer: { files: [zip] } });
     await waitFor(() => expect(onFiles).toHaveBeenCalledOnce());
     expect(receivedNames()).toEqual(['rec.eeg', 'rec.vhdr']);
+    expect(receivedPaths()).toEqual(['package.zip/eeg/rec.eeg', 'package.zip/eeg/rec.vhdr']);
   });
 
   it('shows an error naming a corrupt zip, and still passes the other files', async () => {
@@ -314,5 +323,6 @@ describe('FileDropZone — choose a folder', () => {
     fireEvent.change(folderInput, { target: { files: [vhdr, eeg] } });
     await waitFor(() => expect(onFiles).toHaveBeenCalledOnce());
     expect(receivedNames()).toEqual(['rec.eeg', 'rec.vhdr']);
+    expect(receivedPaths()).toEqual(['sub-01/eeg/rec.eeg', 'sub-01/eeg/rec.vhdr']);
   });
 });

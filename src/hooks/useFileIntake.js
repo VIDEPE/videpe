@@ -1,4 +1,6 @@
+import { useState } from 'react';
 import toast from 'react-hot-toast';
+import { indexBidsFiles, needsSelection } from '@/utils/indexBidsFiles';
 import { isEegRecordingFile } from '@/utils/launchFiles';
 import { sortDroppedFiles } from '@/utils/sortDroppedFiles';
 
@@ -15,8 +17,13 @@ import { sortDroppedFiles } from '@/utils/sortDroppedFiles';
  * @param {{ current: ((files: File[]) => Promise) | null }} options.appendImagingFilesRef - set by
  *   NiiViewer to its own handler, which adds layers to the ones already shown.
  * @param {boolean} options.isImagingLoaded - NiiViewer is shown, so imaging is appended.
- * @returns {{ handleFiles: (files: File[]) => Promise<void> }} the onFiles for every drop zone;
- *   resolves once both viewers have finished loading.
+ * @returns {Object}
+ *   - `handleFiles(items)`: the onFiles for every drop zone, taking the zone's { file, path }
+ *     items (path = where the file was in the drop); resolves once both viewers have finished
+ *     loading, or once the selection screen is opened.
+ *   - `selectionIndex`: the BIDS index for the selection screen (BidsSelectionDialog), or null
+ *     while it's closed.
+ *   - `handleSelectionLoad(items)` / `handleSelectionCancel()`: the screen's Load and Cancel.
  */
 export function useFileIntake({
   isEegLoaded,
@@ -25,7 +32,14 @@ export function useFileIntake({
   appendImagingFilesRef,
   isImagingLoaded,
 }) {
-  const handleFiles = async (files) => {
+  // The BIDS index of a drop that offers a choice, while the selection screen shows it
+  const [selectionIndex, setSelectionIndex] = useState(null);
+
+  // Sends the items to the viewers that open them
+  const loadItems = async (items) => {
+    // The viewers only need the Files; the paths were for choosing what to load (BIDS)
+    const files = items.map((item) => item.file);
+
     // Split by viewer: EEG intake files, imaging files, and known non-images (see sortDroppedFiles)
     const { eegFiles, imagingFiles, skippedFiles } = await sortDroppedFiles(files);
 
@@ -76,5 +90,24 @@ export function useFileIntake({
     await Promise.all(loads);
   };
 
-  return { handleFiles };
+  // A BIDS drop that offers a choice (several recordings, subjects or sessions, derivatives, or
+  // many images) opens the selection screen; everything else loads straight away
+  const handleFiles = async (items) => {
+    const index = indexBidsFiles(items);
+    if (needsSelection(index)) {
+      setSelectionIndex(index);
+      return;
+    }
+    await loadItems(items);
+  };
+
+  // The selection screen's Load: closes it and loads the picked items
+  const handleSelectionLoad = async (items) => {
+    setSelectionIndex(null);
+    await loadItems(items);
+  };
+
+  const handleSelectionCancel = () => setSelectionIndex(null);
+
+  return { handleFiles, selectionIndex, handleSelectionLoad, handleSelectionCancel };
 }

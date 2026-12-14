@@ -33,7 +33,7 @@ The layer state is the source of truth: NiiVue only draws what the cards say. Fo
 
 `LOAD_FILE_LAYERS` replaces all file layers but keeps the generated ones; `APPEND_FILE_LAYERS` adds to what's already there.
 
-All four drop zones (both panels, empty or loaded) hand their files to `useFileIntake`. Dropped folders and zips are first read into plain files (`expandDroppedFiles`). `sortDroppedFiles` then splits the files: EEG files go to the EEG panel, known non-images (BIDS sidecars, text, documents) are skipped, and everything else comes here. NiiVue reports the files it can't read. `appendImagingFiles` lives in NiiViewer because it needs the viewer's own layer state, so NiiViewer hands it to PatientView through a ref (`useImperativeHandle`).
+All four drop zones (both panels, empty or loaded) hand their files to `useFileIntake`. Dropped folders and zips are first read into plain files (`expandDroppedFiles`). A BIDS dataset can first open a selection screen that picks which files load (see [bids-datasets.md](bids-datasets.md)). `sortDroppedFiles` then splits the files: EEG files go to the EEG panel, known non-images (BIDS sidecars, text, documents) are skipped, and everything else comes here. NiiVue reports the files it can't read. `appendImagingFiles` lives in NiiViewer because it needs the viewer's own layer state, so NiiViewer hands it to PatientView through a ref (`useImperativeHandle`).
 
 ## Kind, owner and type
 
