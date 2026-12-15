@@ -943,7 +943,7 @@ describe('PatientView — BIDS selection screen', () => {
       view: {
         recording: { snapshotTime: 42.5 },
         topography: { camera: { azimuth: 30, elevation: 60, zoom: 1.2 } },
-        imaging: { sliceType: 'axial' },
+        imaging: { sliceType: 'axial', camera: { azimuth: 200, elevation: -15, zoom: 1.4 } },
       },
     };
     const dropItem = (path, content = 'x') => ({
@@ -961,7 +961,7 @@ describe('PatientView — BIDS selection screen', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Load' }));
     });
-    expect(NiiViewer.mock.lastCall[0].imagingView).toEqual({ sliceType: 'axial' });
+    expect(NiiViewer.mock.lastCall[0].imagingView).toEqual(scene.view.imaging);
     expect(NiiViewer.mock.lastCall[0].isSceneMoment).toBe(false); // no snapshot reported yet
     expect(nvTopo.setRenderAzimuthElevation).toHaveBeenCalledWith(30, 60);
     expect(nvTopo.setScale).toHaveBeenCalledWith(1.2);

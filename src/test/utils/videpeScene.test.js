@@ -328,6 +328,40 @@ describe('getImagingView', () => {
   });
 });
 
+describe('the two 3D cameras', () => {
+  const recording = 'sub-01/eeg/sub-01_eeg.edf';
+  const IMAGING_CAMERA = { azimuth: 200, elevation: -15, zoom: 1.4 };
+  const TOPOGRAPHY_CAMERA = { azimuth: 30, elevation: 60, zoom: 1.2 };
+  // The camera each panel gets for a scene with these two
+  const camerasFor = (imagingCamera, topographyCamera) => {
+    const view = { imaging: { camera: imagingCamera }, topography: { camera: topographyCamera } };
+    const parsed = parseScene(scene({ recording }, { view }));
+    return [
+      getImagingView(parsed).camera,
+      getRecordingView(parsed, items(recording)).topographyCamera,
+    ];
+  };
+
+  it('are each used when the scene has both', () => {
+    expect(camerasFor(IMAGING_CAMERA, TOPOGRAPHY_CAMERA)).toEqual([
+      IMAGING_CAMERA,
+      TOPOGRAPHY_CAMERA,
+    ]);
+  });
+
+  it('follow the other one when missing or unusable', () => {
+    expect(camerasFor(IMAGING_CAMERA, undefined)).toEqual([IMAGING_CAMERA, IMAGING_CAMERA]);
+    expect(camerasFor({ azimuth: 200 }, TOPOGRAPHY_CAMERA)).toEqual([
+      TOPOGRAPHY_CAMERA,
+      TOPOGRAPHY_CAMERA,
+    ]);
+  });
+
+  it('are left out when the scene has neither', () => {
+    expect(camerasFor(undefined, undefined)).toEqual([undefined, null]);
+  });
+});
+
 describe('getRecordingView', () => {
   const picked = items('study/sub-01/eeg/sub-01_task-rest_eeg.vhdr');
   const viewFor = (view, recording = 'sub-01/eeg/sub-01_task-rest_eeg.vhdr') =>

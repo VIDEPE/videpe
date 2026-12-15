@@ -45,6 +45,7 @@ import { getCompanionDefaults, getSessionDefaults } from '@/utils/indexBidsFiles
 // - `imaging`: `sliceType` is axial, coronal, sagittal, multiplanar or 3d. `camera` is the 3D view's
 //   angles (degrees) and zoom, `crosshair` its position in mm. `slicePanZoom` is the slices' shift
 //   in mm (x, y, z) and zoom. `clipPlane` is its depth, azimuth and elevation; left out, it's off.
+// - The topography and `imaging` each have a `camera`. With only one of them, both views use it.
 // Unknown keys are ignored, so a newer version still loads what this one understands.
 
 /**
@@ -288,20 +289,27 @@ const IMAGING_VIEW_CHECKS = {
   canvasExpanded: isBoolean,
 };
 
+// The first usable one of these cameras: a view's own, else the other view's. The two views turn
+// together while they're linked, so they should start out the same too
+const pickCamera = (...cameras) => cameras.find(isCamera);
+
 /**
  * How a scene shows the Neuroimaging panel (see useSceneImagingView).
  *
  * @param {ReturnType<typeof parseScene> | null} scene - null when no scene was picked.
- * @returns {Object | null} the usable part of the scene's view.imaging, {} when there's none;
- *   null without a scene.
+ * @returns {Object | null} the usable part of the scene's view.imaging, with the topography's
+ *   camera when it has none of its own; {} when there's nothing, null without a scene.
  */
 export function getImagingView(scene) {
   if (!scene) return null;
-  const { imaging } = scene.view;
-  if (!isPlainObject(imaging)) return {};
-  return Object.fromEntries(
-    Object.entries(imaging).filter(([key, value]) => IMAGING_VIEW_CHECKS[key]?.(value))
+  const { imaging, topography } = scene.view;
+  const usable = Object.fromEntries(
+    Object.entries(isPlainObject(imaging) ? imaging : {}).filter(([key, value]) =>
+      IMAGING_VIEW_CHECKS[key]?.(value)
+    )
   );
+  const camera = pickCamera(usable.camera, topography?.camera);
+  return camera ? { ...usable, camera } : usable;
 }
 
 /**
@@ -328,7 +336,7 @@ export function getRecordingView(scene, items) {
     ...(isPlainObject(value) ? value : {}),
     enabled: value?.enabled === true,
   });
-  const { recording, topography, electrodes, esi } = scene.view;
+  const { recording, topography, electrodes, esi, imaging } = scene.view;
   const channelCount = recording?.visibleChannelCount;
   return {
     startTime: secondsOrNull(recording?.startTime),
@@ -343,7 +351,7 @@ export function getRecordingView(scene, items) {
       : [],
     globalFilters: isPlainObject(recording?.globalFilters) ? recording.globalFilters : null,
     topographyEnabled: topography?.enabled === true,
-    topographyCamera: isCamera(topography?.camera) ? topography.camera : null,
+    topographyCamera: pickCamera(topography?.camera, imaging?.camera) ?? null,
     electrodes: layerView(electrodes),
     esi: layerView(esi),
   };
