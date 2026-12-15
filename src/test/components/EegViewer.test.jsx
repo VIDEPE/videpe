@@ -3108,10 +3108,18 @@ describe("EegViewer — a scene's recording view", () => {
     });
   });
 
-  it('places the topography window', async () => {
+  it('opens the topography window at its place and on its tab', async () => {
     const topographyWindow = { x: 10, y: 20, width: 30, height: 40, maximized: false };
-    await renderWithView({ snapshotTime: 10, topographyEnabled: true, topographyWindow });
-    expect(EegTopoViewer.mock.lastCall[0].openingLayout).toEqual(topographyWindow);
+    await renderWithView({
+      snapshotTime: 10,
+      topographyEnabled: true,
+      topographyWindow,
+      topographyTab: 'matrix',
+    });
+    expect(EegTopoViewer.mock.lastCall[0]).toMatchObject({
+      openingLayout: topographyWindow,
+      openingTab: 'matrix',
+    });
   });
 
   it('opens stacked when the scene says so', async () => {

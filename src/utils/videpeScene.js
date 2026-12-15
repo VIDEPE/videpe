@@ -19,7 +19,8 @@ import { getCompanionDefaults, getSessionDefaults } from '@/utils/indexBidsFiles
 //           "eeg": { "highPass": 0.5, "lowPass": 70, "notch": 50, "notchHarmonics": false }, ...
 //         } },
 //       "topography": {
-//         "enabled": true, "camera": { "azimuth": 110, "elevation": 10, "zoom": 1 },
+//         "enabled": true, "tab": "mesh",
+//         "camera": { "azimuth": 110, "elevation": 10, "zoom": 1 },
 //         "window": { "x": 10, "y": 10, "width": 25, "height": 40, "maximized": false }
 //       },
 //       "electrodes": { "enabled": true, "electrodeDisplayMode": "voltage" },
@@ -57,6 +58,8 @@ import { getCompanionDefaults, getSessionDefaults } from '@/utils/indexBidsFiles
 //   angles (degrees) and zoom, `crosshair` its position in mm. `slicePanZoom` is the slices' shift
 //   in mm (x, y, z) and zoom. `clipPlane` is its depth, azimuth and elevation; left out, it's off.
 // - The topography and `imaging` each have a `camera`. With only one of them, both views use it.
+// - The topography's `tab` is mesh or matrix. Left out, it's the matrix for a mostly SEEG recording,
+//   else the mesh. Without EEG channels it's always the matrix.
 // - The topography's `window` is the place of its top-left corner and its size, in % of VIDEPE's
 //   width and height. It's kept on screen and above the window's minimum size.
 // - `maximizedPanel` is eeg or imaging. Left out, both panels are shown. `eegPanelSize` is the EEG
@@ -346,8 +349,9 @@ export function getImagingView(scene) {
  *   snapshotTime: number|null, range: number|null, visibleChannelCount: number|null,
  *   firstVisibleChannel: number|null, stacked: boolean, badChannels: string[],
  *   channelTypes: Object, globalFilters: Object|null, topographyEnabled: boolean,
- *   topographyCamera: Object|null, topographyWindow: Object|null, electrodes: Object,
- *   esi: Object, esiPosition: number|null } | null} times in seconds, the range in µV and the window in % of the screen, null for what
+ *   topographyTab: 'mesh'|'matrix'|null, topographyCamera: Object|null,
+ *   topographyWindow: Object|null, electrodes: Object, esi: Object, esiPosition: number|null
+ *   } | null} times in seconds, the range in µV and the window in % of the screen, null for what
  *   the scene leaves out. The global filters are as saved (see toGlobalFilters), and so are the
  *   layer settings in `electrodes` and `esi` (see cleanLayerSettings), next to their `enabled`.
  *   Null as a whole when the scene's recording isn't picked: its times mean nothing for another one.
@@ -387,6 +391,7 @@ export function getRecordingView(scene, items) {
       : {},
     globalFilters: isPlainObject(recording?.globalFilters) ? recording.globalFilters : null,
     topographyEnabled: topography?.enabled === true,
+    topographyTab: ['mesh', 'matrix'].includes(topography?.tab) ? topography.tab : null,
     topographyCamera: pickCamera(topography?.camera, imaging?.camera) ?? null,
     topographyWindow: isWindow(topography?.window)
       ? { x, y, width, height, maximized: maximized === true }

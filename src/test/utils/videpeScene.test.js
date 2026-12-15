@@ -454,7 +454,7 @@ describe('getRecordingView', () => {
           channelTypes: { Fp1: 'SEEG', T3: 'other', T4: 'muscle', T5: 1 }, // upper or lower case
           globalFilters: { eeg: { highPass: 0.5 } },
         },
-        topography: { enabled: true },
+        topography: { enabled: true, tab: 'matrix' },
         electrodes: { enabled: true, nodeScale: 2 },
         esi: { enabled: true, isEsiVolume: false },
       })
@@ -471,6 +471,7 @@ describe('getRecordingView', () => {
       channelTypes: { Fp1: 'seeg', T3: 'other' },
       globalFilters: { eeg: { highPass: 0.5 } },
       topographyEnabled: true,
+      topographyTab: 'matrix',
       topographyCamera: null,
       topographyWindow: null,
       esiPosition: null,
@@ -493,6 +494,7 @@ describe('getRecordingView', () => {
       channelTypes: {},
       globalFilters: null,
       topographyEnabled: false,
+      topographyTab: null,
       topographyCamera: null,
       topographyWindow: null,
       esiPosition: null,
@@ -516,7 +518,7 @@ describe('getRecordingView', () => {
           channelTypes: 'SEEG',
           globalFilters: [0.5, 70],
         },
-        topography: { enabled: 'yes' },
+        topography: { enabled: 'yes', tab: 'connectome' },
         electrodes: { enabled: 1 },
         esi: 'volume',
       })

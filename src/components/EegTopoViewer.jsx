@@ -111,6 +111,7 @@ export function EegTopoViewer({
   channelCountByType, // Record<type, number> — only types with channels are listed in the filter row
   hasMontageRowFilters = false, // whether any montage row has its own filters, which don't apply here
   openingLayout = null, // where a scene has this window (see useFloatingWindow); null for the default place
+  openingTab = null, // the tab a scene opens this window on, 'mesh' or 'matrix'; null for the default one
 }) {
   // ─── Refs ───────────────────────────────────────────────────────────────────
   const canvasRef = useRef(null);
@@ -125,8 +126,10 @@ export function EegTopoViewer({
   const { isColorBlindMode: colorBlindMode } = useColorBlindMode();
   // Which of the two views (3D mesh / electrode matrix) the user last picked, via the title
   // bar tabs below. Seeded from the majority-SEEG heuristic so the window opens on whichever
-  // view is most likely relevant, same as the old auto-switching behaviour.
-  const [selectedView, setSelectedView] = useState(isIntracranial ? 'matrix' : 'mesh');
+  // view is most likely relevant, unless a scene sets the tab.
+  const [selectedView, setSelectedView] = useState(
+    openingTab ?? (isIntracranial ? 'matrix' : 'mesh')
+  );
   // Derived, not stored: falls back to the matrix whenever the mesh is unavailable (e.g.
   // every channel is retyped away from EEG in the Montage Editor) instead of leaving a dead
   // tab selected — and remembers the user's mesh choice if EEG channels reappear later.

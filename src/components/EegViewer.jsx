@@ -1795,6 +1795,7 @@ export const EegViewer = ({
           channelCountByType={channelCountByType}
           hasMontageRowFilters={hasMontageRowFilters}
           openingLayout={recordingView?.topographyWindow}
+          openingTab={recordingView?.topographyTab}
         />
       )}
       {/* Floating EEG Global Filters Editor */}

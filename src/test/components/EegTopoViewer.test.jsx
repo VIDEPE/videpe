@@ -737,6 +737,11 @@ describe('EegTopoViewer', () => {
       expect(screen.getByTestId('topo-tab-matrix')).toHaveAttribute('aria-selected', 'false');
     });
 
+    it("opens on a scene's tab instead of the default one", async () => {
+      await act(async () => render(<EegTopoViewer {...mixedProps} openingTab="mesh" />));
+      expect(screen.getByTestId('topo-tab-mesh')).toHaveAttribute('aria-selected', 'true');
+    });
+
     it('still attaches NiiVue and loads the mesh even when the matrix tab is shown first, since mesh availability only depends on hasEegChannels', async () => {
       const { NVMesh } = await import('@niivue/niivue');
       await act(async () => render(<EegTopoViewer {...mixedProps} />));
