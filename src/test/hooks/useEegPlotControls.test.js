@@ -37,6 +37,36 @@ describe('useEegPlotControls — defaults', () => {
   });
 });
 
+// The time position a scene opens its recording at
+describe('useEegPlotControls — initial time position', () => {
+  it('starts at the given start time and window size', () => {
+    const { result } = setup({ initialStartTime: 12, initialWindowSize: 4 });
+    expect(result.current.startTime).toBe(12);
+    expect(result.current.windowSize).toBe(4);
+    expect(result.current.windowSizeStr).toBe('4');
+    expect(result.current.shiftTimeStepSize).toBe(4); // never larger than the window
+  });
+
+  it('keeps the window within the recording', () => {
+    const { result } = setup({ initialStartTime: 28, initialWindowSize: 10 });
+    expect(result.current.startTime).toBe(20); // tMax 30 - window 10
+    const tooLong = setup({ tMax: 6.01171875, initialStartTime: 3, initialWindowSize: 60 });
+    expect(tooLong.result.current.windowSize).toBe(6);
+    expect(tooLong.result.current.startTime).toBeCloseTo(0.01171875);
+    const tooShort = setup({ initialWindowSize: 0 });
+    expect(tooShort.result.current.windowSize).toBe(1);
+  });
+});
+
+describe('useEegPlotControls — initial y-scale', () => {
+  it('starts at the given y-scale, rounded and clamped like a typed one', () => {
+    const { result } = setup({ initialYScale: 4.3214 });
+    expect(result.current.yScale).toBe(4.321);
+    expect(result.current.yScaleStr).toBe('4.321');
+    expect(setup({ initialYScale: 1e9 }).result.current.yScale).toBe(99999);
+  });
+});
+
 describe('useEegPlotControls — updateWindowSize', () => {
   it('clamps to tMax and rounds to 1 decimal', () => {
     const { result } = setup({ tMax: 30.123456 });

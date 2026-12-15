@@ -2979,6 +2979,67 @@ describe('EegViewer — file-backed montage templates', () => {
   });
 });
 
+// The time position and topography a scene opens its recording with (see getRecordingView)
+describe("EegViewer — a scene's recording view", () => {
+  const renderWithView = async (recordingView) => {
+    const provider = makeProvider();
+    render(
+      <EegViewer
+        provider={provider}
+        channelNames={provider.channelNames}
+        recordingView={{
+          startTime: null,
+          windowSize: null,
+          snapshotTime: null,
+          topographyEnabled: false,
+          ...recordingView,
+        }}
+      />
+    );
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+  };
+  const topographyToggle = () => screen.getByRole('button', { name: /topograph map/i });
+
+  it('opens at its window, with the snapshot marker and the topography', async () => {
+    await renderWithView({
+      startTime: 5,
+      windowSize: 10,
+      snapshotTime: 10,
+      topographyEnabled: true,
+    });
+    expect(screen.getByDisplayValue('10')).toBeInTheDocument(); // the window size input
+    expect(screen.getByTestId('snapshot-marker')).toBeInTheDocument();
+    expect(topographyToggle()).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('keeps the defaults for what the scene leaves out', async () => {
+    await renderWithView({});
+    expect(screen.getByDisplayValue('20')).toBeInTheDocument();
+    expect(screen.queryByTestId('snapshot-marker')).not.toBeInTheDocument();
+    expect(topographyToggle()).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('keeps its range instead of fitting it to the data', async () => {
+    await renderWithView({ range: 4.321 });
+    expect(screen.getByLabelText('Range (µV)')).toHaveValue(4.321);
+  });
+
+  it('fits the range to the data when the scene has none', async () => {
+    await renderWithView({});
+    expect(screen.getByLabelText('Range (µV)')).toHaveValue(AUTO_FIT_Y_SCALE);
+  });
+
+  // Its data may not be loaded then, and the voltages of another time would be shown
+  it('leaves out a snapshot time outside the window', async () => {
+    await renderWithView({ startTime: 0, windowSize: 10, snapshotTime: 25 });
+    fireEvent.click(screen.getByRole('button', { name: /enable topograph map/i }));
+    expect(screen.queryByTestId('snapshot-marker')).not.toBeInTheDocument();
+  });
+});
+
 // A montage file dropped in a dropzone (see useEegFileIntake) arrives as the droppedMontage
 // prop — already parsed, but still in the file's own channel spelling.
 describe('EegViewer — dropped montage files', () => {

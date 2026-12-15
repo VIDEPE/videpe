@@ -823,6 +823,49 @@ describe('PatientView — BIDS selection screen', () => {
     ).toEqual([['sub-02_T1w.nii', { colormap: 'inferno' }]]);
   });
 
+  it("opens a scene's recording at its time position, until a reset", async () => {
+    EegViewer.mockClear();
+    checkEegFiles.mockReturnValue({
+      formatName: 'EDF',
+      complete: true,
+      missing: [],
+      warning: null,
+    });
+    detectAndLoadEEG.mockResolvedValue({ channelNames: ['A'], fs: 1, tMax: 100 });
+    renderPatientView();
+    const scene = {
+      videpe: 'scene',
+      version: 1,
+      name: 'Onset',
+      files: { recording: 'sub-01/eeg/sub-01_eeg.edf' },
+      view: { recording: { startTime: 40 } },
+    };
+    const dropItem = (path, content = 'x') => ({
+      file: new File([content], path.split('/').pop()),
+      path,
+    });
+    const recording = dropItem('study/sub-01/eeg/sub-01_eeg.edf');
+    await act(async () => {
+      await getRawImagingOnFiles()([
+        recording,
+        dropItem('study/derivatives/videpe/a.videpe.json', JSON.stringify(scene)),
+      ]);
+    });
+    fireEvent.click(screen.getByRole('radio', { name: /Onset/ }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Load' }));
+    });
+    // Already there on the first render, as EegViewer only reads it once
+    expect(EegViewer.mock.calls[0][0].recordingView.startTime).toBe(40);
+
+    fireEvent.click(getResetButton());
+    EegViewer.mockClear();
+    await act(async () => {
+      await getRawImagingOnFiles()([recording]);
+    });
+    expect(EegViewer.mock.calls[0][0].recordingView).toBeNull();
+  });
+
   it('closes the selection screen without loading on Cancel', async () => {
     renderPatientView();
 

@@ -9,6 +9,12 @@ const Y_INPUT_MAX_LENGTH = 5; // covers 0.0001 to 99999 µV
 const Y_MAX = 10 ** Y_INPUT_MAX_LENGTH - 1; // 99999 — derived from Y_INPUT_MAX_LENGTH so both stay in sync
 const Y_MIN = 10 ** -(Y_INPUT_MAX_LENGTH - 2); // 0.001 minimum range (with Y_INPUT_MAX_LENGTH char length) to prevent uPlot from breaking with a zero or negative y-range
 
+// Rounds a y-range to 3 decimals and keeps it between Y_MIN and Y_MAX
+const clampYScale = (value) => {
+  const factor = 10 ** (Y_INPUT_MAX_LENGTH - 2);
+  return Math.max(Y_MIN, Math.min(Y_MAX, Math.round(value * factor) / factor));
+};
+
 /**
  * Owns the EEG plot's display controls — visible channel count, x-range (window size +
  * start time), time-step size, and y-range (voltage scale) — plus the input change/blur
@@ -25,6 +31,12 @@ const Y_MIN = 10 ** -(Y_INPUT_MAX_LENGTH - 2); // 0.001 minimum range (with Y_IN
  * @param {number} params.channelAreaHeight - measured pixel height of the scrollable
  *   channel-plot area; used with MIN_PLOT_HEIGHT to cap how many channel lanes can fit,
  *   and to re-clamp the visible count whenever the pane is resized.
+ * @param {number|null} [params.initialStartTime] - where a scene opens the recording, in
+ *   seconds; null for the start. Only read on mount, like initialWindowSize.
+ * @param {number|null} [params.initialWindowSize] - the window size a scene opens it with, in
+ *   seconds; null for the default.
+ * @param {number|null} [params.initialYScale] - the y-range a scene opens it with, in µV; null
+ *   for the default.
  * @returns {Object} The current display state, plus the functions/handlers to drive it:
  *   - `visibleChannelCount`/`visibleChannelCountStr` (number/string) — how many channels
  *     are shown at once, and the input's editable string form.
@@ -50,7 +62,14 @@ const Y_MIN = 10 ** -(Y_INPUT_MAX_LENGTH - 2); // 0.001 minimum range (with Y_IN
  *   - `forwardshiftStartTime`/`backwardshiftStartTime` () => void — pan start time by
  *     `shiftTimeStepSize`.
  */
-export function useEegPlotControls({ tMax, channelCount, channelAreaHeight }) {
+export function useEegPlotControls({
+  tMax,
+  channelCount,
+  channelAreaHeight,
+  initialStartTime = null,
+  initialWindowSize = null,
+  initialYScale = null,
+}) {
   // ── Visible channel count ────────────────────────────────────────────────
   const defaultVisibleChannelCount = 20;
   const [visibleChannelCount, setVisibleChannelCount] = useState(defaultVisibleChannelCount);
@@ -69,21 +88,27 @@ export function useEegPlotControls({ tMax, channelCount, channelAreaHeight }) {
   // the right, dragging in a horizontal scrollbar) AND matches the 1-decimal value the input
   // snaps to on blur, so a non-integer tMax (e.g. 6.01171875s) shows a clean "6" not the full
   // float. floor (not round) so rounding can never nudge it back above tMax.
-  const defaultWindowSize = tMax < 20 ? Math.floor(tMax * 10) / 10 : 20;
+  // A scene's window size is kept within the recording the same way.
+  const maxWindowSize = Math.floor(tMax * 10) / 10;
+  const defaultWindowSize = Math.min(Math.max(1, initialWindowSize ?? 20), maxWindowSize);
   const [windowSize, setWindowSize] = useState(defaultWindowSize); // seconds visible in the x-range, initialized to 20s or the full recording if shorter
   const [windowSizeStr, setWindowSizeStr] = useState(String(defaultWindowSize));
 
-  const [startTime, setStartTime] = useState(0); // start of the visible x-range
+  // start of the visible x-range; the window never runs past the end of the recording
+  const [startTime, setStartTime] = useState(
+    Math.max(0, Math.min(initialStartTime ?? 0, tMax - defaultWindowSize))
+  );
 
   // ── Time step (pan increment) ────────────────────────────────────────────
-  const defaultShiftTimeStepSize = 5;
+  // Never larger than the window, also when a scene opens with a small one
+  const defaultShiftTimeStepSize = initialWindowSize === null ? 5 : Math.min(5, defaultWindowSize);
   const [shiftTimeStepSize, setShiftTimeStepSize] = useState(defaultShiftTimeStepSize);
   const [shiftTimeStepSizeStr, setShiftTimeStepSizeStr] = useState(
     String(defaultShiftTimeStepSize)
   );
 
   // ── Y-scale (voltage range) ──────────────────────────────────────────────
-  const defaultYScale = 0.15;
+  const defaultYScale = clampYScale(initialYScale ?? 0.15);
   const [yScale, setYScale] = useState(defaultYScale); // y-axis half-range in µV; all channels share this
   const [yScaleStr, setYScaleStr] = useState(String(defaultYScale)); // separate state for the input string to allow temporary invalid states (e.g. empty string while editing) without breaking the numeric yScale used for plotting
 
@@ -97,9 +122,7 @@ export function useEegPlotControls({ tMax, channelCount, channelAreaHeight }) {
   // Used directly by the +/- and zoom buttons, and as the fallback path for the onBlur
   // handlers below.
   const updateYScale = (newVal) => {
-    const rounded_newVal =
-      Math.round(newVal * 10 ** (Y_INPUT_MAX_LENGTH - 2)) / 10 ** (Y_INPUT_MAX_LENGTH - 2);
-    const clamped = Math.max(Y_MIN, Math.min(Y_MAX, rounded_newVal));
+    const clamped = clampYScale(newVal);
     setYScale(clamped);
     setYScaleStr(String(clamped));
   };

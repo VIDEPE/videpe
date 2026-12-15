@@ -159,6 +159,35 @@ describe('useTimepointSnapshot — voltage snapshots', () => {
 });
 
 describe('useTimepointSnapshot — lifted snapshots', () => {
+  // A scene's snapshot time is set from the start, before the recording's data has loaded
+  it('calls onChannelSnapshotChange once the data arrives for a timepoint set before it', () => {
+    const onChannelSnapshotChange = vi.fn();
+    const props = { topoTimepoint: 2, onChannelSnapshotChange, timestamps: null, channels: null };
+    const { result, rerender } = setup(props);
+    expect(onChannelSnapshotChange).not.toHaveBeenCalled();
+
+    const loaded = {
+      ...props,
+      channels,
+      badChannelFlags,
+      globalFilters: NO_FILTERS,
+      timestamps,
+      fs: 1,
+      matched,
+      channelNames,
+      channelTypes,
+      isIntracranial: false,
+    };
+    rerender(loaded);
+    expect(onChannelSnapshotChange).toHaveBeenCalledTimes(1);
+    expect(onChannelSnapshotChange.mock.calls[0][0].voltages).toEqual(
+      result.current.topoVoltagesByChannel
+    );
+    // A later buffer refresh still doesn't call it again
+    rerender({ ...loaded, channels: channels.map((c) => [...c]) });
+    expect(onChannelSnapshotChange).toHaveBeenCalledTimes(1);
+  });
+
   it('calls onElectrodeSnapshotChange on mount, regardless of topoTimepoint', () => {
     const onElectrodeSnapshotChange = vi.fn();
     setup({ onElectrodeSnapshotChange, topoTimepoint: null });

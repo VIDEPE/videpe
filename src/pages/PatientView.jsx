@@ -307,16 +307,21 @@ export const PatientView = () => {
     }
   };
 
-  const { handleFiles, selectionIndex, handleSelectionLoad, handleSelectionCancel } = useFileIntake(
-    {
-      isEegLoaded: Boolean(eeg),
-      handleEegFiles,
-      handleMontageTemplate,
-      loadImagingFiles,
-      appendImagingFilesRef,
-      isImagingLoaded: niiViewerHasContent,
-    }
-  );
+  const {
+    handleFiles,
+    selectionIndex,
+    recordingView,
+    clearRecordingView,
+    handleSelectionLoad,
+    handleSelectionCancel,
+  } = useFileIntake({
+    isEegLoaded: Boolean(eeg),
+    handleEegFiles,
+    handleMontageTemplate,
+    loadImagingFiles,
+    appendImagingFilesRef,
+    isImagingLoaded: niiViewerHasContent,
+  });
 
   // Top-bar "Reset" button — clears both panels back to their empty drop zone state, as
   // if the page had just loaded. Superset of handleEegReset + handleNiiReset below, plus
@@ -327,6 +332,7 @@ export const PatientView = () => {
     setLayers([]);
     setNiiHasOwnContent(false);
     resetIntake();
+    clearRecordingView();
     setElectrodeSnapshot(null);
     resetInverseSolution();
     setChannelSnapshot(null);
@@ -342,6 +348,7 @@ export const PatientView = () => {
   const handleEegReset = () => {
     setEeg(null);
     resetIntake();
+    clearRecordingView();
     setElectrodeSnapshot(null);
     resetInverseSolution();
     setChannelSnapshot(null);
@@ -585,6 +592,7 @@ export const PatientView = () => {
               isEsiChannelMatchGoodForLed={isEsiChannelMatchGoodForLed}
               esiSeegChannelNames={esiSeegChannelNames}
               droppedMontage={droppedMontage}
+              recordingView={recordingView}
               onElecPosFile={handleElecPosFile}
               onElectrodeSnapshotChange={setElectrodeSnapshot}
               onChannelSnapshotChange={setChannelSnapshot}

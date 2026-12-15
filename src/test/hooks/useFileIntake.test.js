@@ -201,6 +201,42 @@ describe('useFileIntake — BIDS selection screen', () => {
     expect(loaded.appendImagingFiles.mock.calls[0][1]).toEqual(sceneImages);
   });
 
+  describe("a scene's recording view", () => {
+    const scene = {
+      name: '',
+      files: { recording: 'sub-01/eeg/sub-01_task-rest_eeg.edf', imaging: [] },
+      view: { recording: { startTime: 40 } },
+    };
+
+    it('is kept for the recording it loads, until cleared', async () => {
+      const { result, handleEegFiles } = setup();
+      // set before the recording loads, so EegViewer starts with it
+      handleEegFiles.mockImplementation(async () => true);
+      await act(() => result.current.handleSelectionLoad(TWO_RECORDINGS.slice(0, 1), scene, null));
+      expect(result.current.recordingView.startTime).toBe(40);
+      act(() => result.current.clearRecordingView());
+      expect(result.current.recordingView).toBeNull();
+    });
+
+    it('is dropped when the recording fails to load, or for a recording without a scene', async () => {
+      const { result, handleEegFiles } = setup();
+      handleEegFiles.mockResolvedValue(false);
+      await act(() => result.current.handleSelectionLoad(TWO_RECORDINGS.slice(0, 1), scene, null));
+      expect(result.current.recordingView).toBeNull();
+
+      handleEegFiles.mockResolvedValue(true);
+      await act(() => result.current.handleSelectionLoad(TWO_RECORDINGS.slice(0, 1), scene, null));
+      await act(() => result.current.handleFiles([item('rec.edf')]));
+      expect(result.current.recordingView).toBeNull();
+    });
+
+    it('is left alone by a recording that is skipped because one is loaded', async () => {
+      const { result } = setup({ isEegLoaded: true });
+      await act(() => result.current.handleSelectionLoad(TWO_RECORDINGS.slice(0, 1), scene, null));
+      expect(result.current.recordingView).toBeNull();
+    });
+  });
+
   it('closes the screen without loading on cancel', async () => {
     const { result, handleEegFiles } = setup();
     await act(() => result.current.handleFiles(TWO_RECORDINGS));

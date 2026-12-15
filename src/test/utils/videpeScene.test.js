@@ -3,6 +3,7 @@ import { indexBidsFiles } from '@/utils/indexBidsFiles';
 import {
   findSceneSession,
   getSceneDefaults,
+  getRecordingView,
   getSceneImages,
   parseScene,
   readScenes,
@@ -269,5 +270,50 @@ describe('getSceneImages', () => {
 
   it('is empty without a scene', () => {
     expect(getSceneImages(null, items('sub-01/anat/sub-01_T1w.nii'))).toEqual([]);
+  });
+});
+
+describe('getRecordingView', () => {
+  const picked = items('study/sub-01/eeg/sub-01_task-rest_eeg.vhdr');
+  const viewFor = (view, recording = 'sub-01/eeg/sub-01_task-rest_eeg.vhdr') =>
+    getRecordingView(parseScene(scene({ recording }, { view })), picked);
+
+  it("reads the recording's time position, range and whether the topography is shown", () => {
+    expect(
+      viewFor({
+        recording: { startTime: 40, windowSize: 10, snapshotTime: 42.5, range: 50 },
+        topography: { enabled: true },
+      })
+    ).toEqual({
+      startTime: 40,
+      windowSize: 10,
+      snapshotTime: 42.5,
+      range: 50,
+      topographyEnabled: true,
+    });
+  });
+
+  it('leaves out what is missing or not a time', () => {
+    const empty = {
+      startTime: null,
+      windowSize: null,
+      snapshotTime: null,
+      range: null,
+      topographyEnabled: false,
+    };
+    expect(viewFor({})).toEqual(empty);
+    expect(viewFor({ recording: null, topography: null })).toEqual(empty);
+    expect(
+      viewFor({
+        recording: { startTime: -1, windowSize: '10', snapshotTime: null, range: 0 },
+        topography: { enabled: 'yes' },
+      })
+    ).toEqual(empty);
+  });
+
+  it("is null without a scene, or when another recording than the scene's is picked", () => {
+    expect(getRecordingView(null, picked)).toBeNull();
+    expect(viewFor({ recording: { startTime: 40 } }, 'sub-02/eeg/other.edf')).toBeNull();
+    expect(viewFor({ recording: { startTime: 40 } }, null)).toBeNull();
   });
 });

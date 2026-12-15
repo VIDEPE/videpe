@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import toast from 'react-hot-toast';
 import { indexBidsFiles, needsSelection } from '@/utils/indexBidsFiles';
-import { getSceneImages, readScenes } from '@/utils/videpeScene';
+import { getRecordingView, getSceneImages, readScenes } from '@/utils/videpeScene';
 import { isEegRecordingFile } from '@/utils/launchFiles';
 import { sortDroppedFiles } from '@/utils/sortDroppedFiles';
 
@@ -28,6 +28,9 @@ import { sortDroppedFiles } from '@/utils/sortDroppedFiles';
  *     loading, or once the selection screen is opened.
  *   - `selectionIndex`: the BIDS index for the selection screen (BidsSelectionDialog), or null
  *     while it's closed.
+ *   - `recordingView`: how the scene shows the recording it loaded (see getRecordingView), or null
+ *     for a recording loaded without a scene; for EegViewer.
+ *   - `clearRecordingView()`: for when the recording is reset.
  *   - `handleSelectionLoad(items, scene, montageTemplate)` / `handleSelectionCancel()`: the
  *     screen's Load (see BidsSelectionDialog's onLoad) and Cancel.
  */
@@ -41,9 +44,19 @@ export function useFileIntake({
 }) {
   // The BIDS index of a drop that offers a choice, while the selection screen shows it
   const [selectionIndex, setSelectionIndex] = useState(null);
+  const [recordingView, setRecordingView] = useState(null);
+
+  // Loads the EEG files. A recording's view is set before it loads, as EegViewer starts with it,
+  // and dropped again if it fails, so a later recording doesn't get it
+  const loadEegFiles = async (files, view) => {
+    const hasRecording = files.some((file) => isEegRecordingFile(file.name));
+    if (hasRecording) setRecordingView(view);
+    const isLoaded = await handleEegFiles(files);
+    if (hasRecording && !isLoaded) setRecordingView(null);
+  };
 
   // Sends the items to the viewers that open them; the scene they were picked through (if any)
-  // gives its images their settings
+  // gives its images their settings and its recording its time position
   const loadItems = async (items, scene = null) => {
     // The viewers only need the Files; the paths were for choosing what to load (BIDS)
     const files = items.map((item) => item.file);
@@ -62,7 +75,7 @@ export function useFileIntake({
     const loads = [];
 
     // handleEegFiles keeps the last of each companion type and waits for a recording's missing files
-    if (eegToLoad.length > 0) loads.push(handleEegFiles(eegToLoad));
+    if (eegToLoad.length > 0) loads.push(loadEegFiles(eegToLoad, getRecordingView(scene, items)));
 
     // Tell the user why the recording didn't load, and how to load it instead
     if (skippedRecordings.length > 0) {
@@ -121,5 +134,14 @@ export function useFileIntake({
 
   const handleSelectionCancel = () => setSelectionIndex(null);
 
-  return { handleFiles, selectionIndex, handleSelectionLoad, handleSelectionCancel };
+  const clearRecordingView = () => setRecordingView(null);
+
+  return {
+    handleFiles,
+    selectionIndex,
+    recordingView,
+    clearRecordingView,
+    handleSelectionLoad,
+    handleSelectionCancel,
+  };
 }

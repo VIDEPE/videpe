@@ -197,6 +197,7 @@ export const EegViewer = ({
   isEsiChannelMatchGoodForLed = false, // true only for a *full* match — a partial match means ESI can't compute at all
   esiSeegChannelNames = [], // which of the model's own channels are matched by name but themselves typed SEEG — explains an amber/disabled state a bare match count can't
   droppedMontage = null, // {fileName, rows, channelTypes} — owned by PatientView (useEegFileIntake), the last .mtg file dropped, or {templateId} for a scene's montage template; applied once per new drop
+  recordingView = null, // {startTime, windowSize, snapshotTime, range, topographyEnabled} — how a scene shows this recording (see getRecordingView); starting values, so only read on mount
   onElecPosFile,
   onElectrodeSnapshotChange,
   onChannelSnapshotChange,
@@ -255,7 +256,14 @@ export const EegViewer = ({
     decreaseWindowSize,
     forwardshiftStartTime,
     backwardshiftStartTime,
-  } = useEegPlotControls({ tMax, channelCount: channelNames.length, channelAreaHeight });
+  } = useEegPlotControls({
+    tMax,
+    channelCount: channelNames.length,
+    channelAreaHeight,
+    initialStartTime: recordingView?.startTime,
+    initialWindowSize: recordingView?.windowSize,
+    initialYScale: recordingView?.range,
+  });
 
   const X_AXIS_HEIGHT = 45; // px reserved for the fixed x-axis strip below the scroll area
   const plotHeight =
@@ -310,8 +318,14 @@ export const EegViewer = ({
   // ─── View state: toggles, floating windows, snapshot timepoint ──────────────
   // Topography toggle, and the timepoint of the voltage snapshot (set by clicking the EEG plot)
   // shared by the topography, connectome, ESI and 3D-render views
-  const [topoEnabled, setTopoEnabled] = useState(false);
-  const [topoTimepoint, setTopoTimepoint] = useState(null);
+  const [topoEnabled, setTopoEnabled] = useState(recordingView?.topographyEnabled ?? false);
+  const [topoTimepoint, setTopoTimepoint] = useState(() => {
+    // A scene's snapshot only counts inside the window it opens with: data outside it may not be
+    // loaded, and the voltages of the nearest loaded time would be shown instead
+    const time = recordingView?.snapshotTime ?? null;
+    const isInWindow = time !== null && time >= startTime && time <= startTime + windowSize;
+    return isInWindow ? time : null;
+  });
 
   // hoveredLedHighlight indicates which StatusLED should light up when the disabled toggle
   // toggle (Topo/3D render/ESI) is hovered over => gives additional cue to user why it's disabled.
@@ -623,7 +637,8 @@ export const EegViewer = ({
   // between recordings, so a fixed default range is too flat or too clipped for most files.
   // Only once per mount (i.e. per loaded file): after that the range is the user's to set,
   // so later re-filters (pan to a new buffer, montage/filter edits) never touch it again.
-  const hasAutoFittedYScaleRef = useRef(false);
+  // A scene's own range is kept, so nothing is fitted then.
+  const hasAutoFittedYScaleRef = useRef(Boolean(recordingView?.range));
   useEffect(() => {
     if (hasAutoFittedYScaleRef.current || !filteredRows) return;
     hasAutoFittedYScaleRef.current = true; // set flag so this runs only once

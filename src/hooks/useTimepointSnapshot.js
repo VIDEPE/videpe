@@ -41,9 +41,10 @@ import { filterChannelsAtSample } from '@/utils/eegFilters';
  *   Called whenever the electrode-matched voltage snapshot changes, so PatientView can
  *   rebuild the intracranial 3D connectome layer.
  * @param {(snapshot: {isIntracranial: boolean, channelNames: string[], channelTypes: Array, voltages: number[]}) => void} params.onChannelSnapshotChange
- *   Called when the user clicks a new topography timepoint, or when the channel types, bad
- *   channels or global filters change, so PatientView/ESI can recompute source power from the
- *   full per-channel snapshot — not on buffer refreshes alone.
+ *   Called when the user clicks a new topography timepoint (or, for a scene's timepoint, once the
+ *   recording's data has loaded), or when the channel types, bad channels or global filters
+ *   change, so PatientView/ESI can recompute source power from the full per-channel snapshot —
+ *   not on buffer refreshes alone.
  * @returns {Object} The filtered, average-referenced voltage snapshots:
  *   - `topoVoltages` (number[]) — one voltage per position-matched electrode at
  *     `topoTimepoint`, `[]` when there's nothing to show yet.
@@ -107,8 +108,10 @@ export function useTimepointSnapshot({
   // timestamps shift during buffer loads, causing rapid cascading re-renders that supersede
   // EegTopoViewer's async mesh load and leave it stuck loading. It still reads
   // topoVoltagesByChannel (already up to date for this render), so a click filters only once.
+  // `hasVoltages` covers a timepoint that a scene sets before the first buffer has loaded.
+  const hasVoltages = topoVoltagesByChannel.length > 0;
   useEffect(() => {
-    if (!topoVoltagesByChannel.length) return; // no click yet, or no buffer loaded
+    if (!hasVoltages) return; // no click yet, or no buffer loaded
     onChannelSnapshotChange?.({
       isIntracranial,
       channelNames,
@@ -118,6 +121,7 @@ export function useTimepointSnapshot({
     // topoVoltagesByChannel is left out on purpose — see the comment above this effect
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
+    hasVoltages,
     topoTimepoint,
     isIntracranial,
     channelNames,
