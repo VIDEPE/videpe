@@ -20,7 +20,8 @@ import { getCompanionDefaults, getSessionDefaults } from '@/utils/indexBidsFiles
 //     }
 //   }
 // - Times are in seconds from the start of the recording. `snapshotTime` is the clicked time
-//   point that the topography, the 3D electrodes' voltages and the ESI are all computed for.
+//   point that the topography, the 3D electrodes' voltages and the ESI are all computed for. It
+//   can lie outside the window.
 // - `range` is the Range (µV) under the plot: 50 shows -50 to 50 µV per channel. Left out, the
 //   range is fitted to the data.
 // - `visibleChannelCount` is how many channels fit in the plot area at once. A smaller screen

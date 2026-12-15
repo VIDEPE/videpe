@@ -1,5 +1,6 @@
 import { useMemo, useEffect, useState } from 'react';
 
+import { loadBufferAround } from '@/loaders/eegBuffer';
 import { filterChannelsAtSample } from '@/utils/eegFilters';
 
 /**
@@ -11,7 +12,8 @@ import { filterChannelsAtSample } from '@/utils/eegFilters';
  * connectome layer (fires regardless of whether the topography window is open) and drive
  * Electrical Source Imaging.
  * The snapshot stays that of the clicked moment when the user moves to another part of the
- * recording: it's computed from the buffer that held the moment, not from the current one.
+ * recording: it's computed from the buffer that held the moment, not from the current one. For a
+ * moment the buffer doesn't hold (a scene's, outside its window) the data around it is loaded.
  * Unlike the montage editor's per-row references, this referencing isn't user-selectable —
  * topography/connectome/ESI always need the common-average reference, so it's unconditional.
  *
@@ -30,8 +32,8 @@ import { filterChannelsAtSample } from '@/utils/eegFilters';
  * @param {number|null} params.bufferStart - start of the current buffer's time range in seconds,
  *   used with bufferEnd to tell whether the buffer holds `topoTimepoint`.
  * @param {number|null} params.bufferEnd - end of that range.
- * @param {number} params.fs - the recording's sampling rate, used for the same
- *   timestamp-to-sample-index conversion.
+ * @param {Object} params.provider - the recording ({ channelNames, fs, tMax, getChunk }): its
+ *   sampling rate is used for the same conversion, getChunk to load a moment outside the buffer.
  * @param {Array<{channelIdx:number}>} params.matched - electrode-to-channel matches (from
  *   useElectrodeMatching); only matched channels contribute to `topoVoltages`.
  * @param {string[]} params.channelNames - all channel names, used for the lifted
@@ -63,7 +65,7 @@ export function useTimepointSnapshot({
   timestamps,
   bufferStart,
   bufferEnd,
-  fs,
+  provider,
   matched,
   channelNames,
   channelTypes,
@@ -71,23 +73,46 @@ export function useTimepointSnapshot({
   onElectrodeSnapshotChange,
   onChannelSnapshotChange,
 }) {
+  const { fs } = provider;
+
   // The buffer that held the clicked moment, kept until another moment is clicked: the current
   // buffer is replaced when the user moves away. Kept whole rather than as voltages, so changed
   // filters, types and bad channels still apply. Set during render, so no render ever shows the
   // voltages of another moment.
   const [snapshotBuffer, setSnapshotBuffer] = useState(null); // { timepoint, channels, timestamps }
   const isSnapshotCurrent = snapshotBuffer !== null && snapshotBuffer.timepoint === topoTimepoint;
+  // Nothing to do before the first buffer has loaded, as it may hold the moment
+  const needsSnapshot =
+    topoTimepoint !== null && !isSnapshotCurrent && Boolean(channels && timestamps?.length);
   const halfSample = 0.5 / fs; // a click at the very end can round to just outside the range
-  if (
-    !isSnapshotCurrent &&
-    topoTimepoint !== null &&
-    channels &&
-    timestamps?.length &&
-    topoTimepoint >= bufferStart - halfSample &&
-    topoTimepoint <= bufferEnd + halfSample
-  ) {
+  const isInBuffer =
+    topoTimepoint >= bufferStart - halfSample && topoTimepoint <= bufferEnd + halfSample;
+  if (needsSnapshot && isInBuffer) {
     setSnapshotBuffer({ timepoint: topoTimepoint, channels, timestamps });
   }
+
+  // A moment outside the buffer: load the data around it
+  const needsLoad = needsSnapshot && !isInBuffer;
+  useEffect(() => {
+    if (!needsLoad) return undefined;
+    const controller = new AbortController();
+    loadBufferAround(provider, topoTimepoint, controller.signal)
+      .then((loaded) => {
+        // another moment was clicked meanwhile, or there's no data at this one
+        if (controller.signal.aborted || !loaded.timestamps.length) return;
+        setSnapshotBuffer({
+          timepoint: topoTimepoint,
+          channels: loaded.channels,
+          timestamps: loaded.timestamps,
+        });
+      })
+      .catch((error) => {
+        // a cancelled load ends in an AbortError on purpose, so ignore it; re-throw real errors
+        if (error.name !== 'AbortError') throw error;
+      });
+    return () => controller.abort();
+  }, [needsLoad, provider, topoTimepoint]);
+
   const snapshotChannels = isSnapshotCurrent ? snapshotBuffer.channels : null;
   const snapshotTimestamps = isSnapshotCurrent ? snapshotBuffer.timestamps : null;
 

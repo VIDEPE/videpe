@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { renderHook } from '@testing-library/react';
+import { renderHook, act } from '@testing-library/react';
 import { useTimepointSnapshot } from '@/hooks/useTimepointSnapshot';
 import { filterChannelsAtSample } from '@/utils/eegFilters';
 
@@ -20,6 +20,8 @@ const matched = [{ channelIdx: 0 }, { channelIdx: 1 }];
 const channelNames = ['CH1', 'CH2'];
 const channelTypes = ['eeg', 'eeg'];
 const badChannelFlags = [false, false];
+// getChunk is only used for a timepoint outside the buffer; the tests for that give their own
+const provider = { channelNames, fs: 1, tMax: 1000, getChunk: vi.fn() };
 
 // All filters off, so the tests above the 'filtering' describe see the plain referenced values
 const OFF = { highPass: null, lowPass: null, notch: null };
@@ -35,7 +37,7 @@ const setup = (overrides = {}) =>
       timestamps,
       bufferStart: 0,
       bufferEnd: 4,
-      fs: 1,
+      provider,
       matched,
       channelNames,
       channelTypes,
@@ -102,7 +104,7 @@ describe('useTimepointSnapshot — filtering', () => {
       channels: longChannels,
       timestamps: longTimestamps,
       bufferEnd: 20,
-      fs,
+      provider: { ...provider, fs },
       globalFilters: filters,
       topoTimepoint: timepoint,
       ...overrides,
@@ -182,7 +184,7 @@ describe('useTimepointSnapshot — moving to another part of the recording', () 
       timestamps,
       bufferStart: 0,
       bufferEnd: 4,
-      fs: 1,
+      provider,
       matched,
       channelNames,
       channelTypes,
@@ -222,13 +224,44 @@ describe('useTimepointSnapshot — moving to another part of the recording', () 
     expect(result.current.topoVoltagesByChannel).toEqual([-25, 25]);
   });
 
-  it('has no voltages until the data of the clicked moment has loaded', () => {
-    const { result, props, update } = setupWithUpdate({ topoTimepoint: 101 });
+  it('does not load anything for a moment the buffer holds', () => {
+    const getChunk = vi.fn();
+    const { update } = setupWithUpdate({ provider: { ...provider, getChunk } });
+    update(laterBuffer);
+    expect(getChunk).not.toHaveBeenCalled();
+  });
+
+  // E.g. a scene whose snapshot lies outside the window it opens with
+  it('loads the data around a moment outside the buffer, with no voltages until then', async () => {
+    let resolveChunk;
+    const getChunk = vi.fn(() => new Promise((resolve) => (resolveChunk = resolve)));
+    const { result, props } = setupWithUpdate({
+      topoTimepoint: 101,
+      provider: { ...provider, getChunk },
+    });
     expect(result.current.topoVoltagesByChannel).toEqual([]);
     expect(props.onChannelSnapshotChange).not.toHaveBeenCalled();
-    update(laterBuffer);
+    expect(getChunk).toHaveBeenCalledTimes(1);
+    const [start, end] = getChunk.mock.calls[0];
+    expect(start).toBeLessThan(101);
+    expect(end).toBeGreaterThan(101);
+
+    await act(async () => resolveChunk(laterBuffer));
     expect(result.current.topoVoltagesByChannel).toEqual([-25, 25]);
     expect(props.onChannelSnapshotChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops loading when another moment is clicked', async () => {
+    let resolveChunk;
+    const getChunk = vi.fn(() => new Promise((resolve) => (resolveChunk = resolve)));
+    const { result, update } = setupWithUpdate({
+      topoTimepoint: 101,
+      provider: { ...provider, getChunk },
+    });
+    update({ topoTimepoint: 2 }); // in the buffer
+    expect(getChunk.mock.calls[0][2].aborted).toBe(true);
+    await act(async () => resolveChunk(laterBuffer));
+    expect(result.current.topoVoltagesByChannel).toEqual([0.5, -0.5]);
   });
 });
 
@@ -248,7 +281,7 @@ describe('useTimepointSnapshot — lifted snapshots', () => {
       timestamps,
       bufferStart: 0,
       bufferEnd: 4,
-      fs: 1,
+      provider,
       matched,
       channelNames,
       channelTypes,
@@ -287,7 +320,7 @@ describe('useTimepointSnapshot — lifted snapshots', () => {
       timestamps,
       bufferStart: 0,
       bufferEnd: 4,
-      fs: 1,
+      provider,
       matched,
       channelNames,
       channelTypes,
@@ -333,7 +366,7 @@ describe('useTimepointSnapshot — lifted snapshots', () => {
       timestamps,
       bufferStart: 0,
       bufferEnd: 4,
-      fs: 1,
+      provider,
       matched,
       channelNames,
       channelTypes: ['seeg', 'eeg'], // channel 0's type flipped
@@ -364,7 +397,7 @@ describe('useTimepointSnapshot — lifted snapshots', () => {
       timestamps,
       bufferStart: 0,
       bufferEnd: 4,
-      fs: 1,
+      provider,
       matched,
       channelNames,
       channelTypes,
@@ -389,7 +422,7 @@ describe('useTimepointSnapshot — lifted snapshots', () => {
       timestamps,
       bufferStart: 0,
       bufferEnd: 4,
-      fs: 1,
+      provider,
       matched,
       channelNames,
       channelTypes,
@@ -425,7 +458,7 @@ describe('useTimepointSnapshot — lifted snapshots', () => {
       timestamps,
       bufferStart: 0,
       bufferEnd: 4,
-      fs: 1,
+      provider,
       matched,
       channelNames,
       channelTypes,

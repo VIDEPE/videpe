@@ -172,6 +172,18 @@ const makeProvider = (tMax = TMAX) => ({
   }),
 });
 
+// A recording too long to load at once: 1000 s, each channel its own multiple of the time
+const makeLongProvider = () => ({
+  ...makeProvider(1000),
+  getChunk: vi.fn(async (start, end) => {
+    const times = Array.from({ length: Math.floor(end - start) }, (_, i) => start + i);
+    return {
+      timestamps: Float32Array.from(times),
+      channels: [1, 2, 6].map((gain) => Float32Array.from(times, (time) => gain * time)),
+    };
+  }),
+});
+
 // Renders the viewer and flushes the initial (async) buffer load so timestamps/channels
 // are populated before assertions run.
 const renderViewer = async (provider = makeProvider()) => {
@@ -1902,17 +1914,8 @@ describe('EegViewer — topography always uses the common-average reference', ()
   });
 
   it('keeps the voltages of the clicked moment after moving far away', async () => {
-    // Long enough that the end of the recording needs another buffer, without the clicked 5 s
-    const provider = {
-      ...makeProvider(1000),
-      getChunk: vi.fn(async (start, end) => {
-        const times = Array.from({ length: Math.floor(end - start) }, (_, i) => start + i);
-        return {
-          timestamps: Float32Array.from(times),
-          channels: [1, 2, 6].map((gain) => Float32Array.from(times, (time) => gain * time)),
-        };
-      }),
-    };
+    // the end of the recording needs another buffer, without the clicked 5 s
+    const provider = makeLongProvider();
     await renderViewer(provider);
     await enableTopoAndClick(); // at 5 s: 5, 10, 30 with average 15
     expect(screen.getByTestId('topo-voltages').textContent).toBe('-10,-5');
@@ -3006,8 +3009,7 @@ describe('EegViewer — file-backed montage templates', () => {
 
 // The time position and topography a scene opens its recording with (see getRecordingView)
 describe("EegViewer — a scene's recording view", () => {
-  const renderWithView = async (recordingView) => {
-    const provider = makeProvider();
+  const renderWithView = async (recordingView, provider = makeProvider()) => {
     render(
       <EegViewer
         provider={provider}
@@ -3073,11 +3075,20 @@ describe("EegViewer — a scene's recording view", () => {
     expect(screen.getByTitle(/Stacked EEG\/Montage channels/i)).toBeInTheDocument();
   });
 
-  // Its data may not be loaded then, so there would be no voltages to show
-  it('leaves out a snapshot time outside the window', async () => {
-    await renderWithView({ startTime: 0, windowSize: 10, snapshotTime: 25 });
-    fireEvent.click(screen.getByRole('button', { name: /enable topograph map/i }));
+  it('shows a snapshot of a time far outside the window', async () => {
+    const provider = makeLongProvider();
+    await renderWithView(
+      { startTime: 0, windowSize: 10, snapshotTime: 900, topographyEnabled: true },
+      provider
+    );
+    // at 900 s: 900, 1800, 5400 with average 2700
+    await waitFor(() => expect(screen.getByTestId('topo-voltages').textContent).toBe('-1800,-900'));
     expect(screen.queryByTestId('snapshot-marker')).not.toBeInTheDocument();
+  });
+
+  it('leaves out a snapshot time after the end of the recording', async () => {
+    await renderWithView({ snapshotTime: TMAX + 1, topographyEnabled: true });
+    expect(screen.queryByTestId('topo-voltages')).not.toBeInTheDocument();
   });
 });
 

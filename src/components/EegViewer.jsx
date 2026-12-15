@@ -322,11 +322,9 @@ export const EegViewer = ({
   // shared by the topography, connectome, ESI and 3D-render views
   const [topoEnabled, setTopoEnabled] = useState(recordingView?.topographyEnabled ?? false);
   const [topoTimepoint, setTopoTimepoint] = useState(() => {
-    // A scene's snapshot only counts inside the window it opens with: data outside it may not be
-    // loaded, and there would be no voltages to show
+    // A scene's snapshot can lie outside the window it opens with, but not after the recording
     const time = recordingView?.snapshotTime ?? null;
-    const isInWindow = time !== null && time >= startTime && time <= startTime + windowSize;
-    return isInWindow ? time : null;
+    return time !== null && time <= provider.tMax ? time : null;
   });
 
   // hoveredLedHighlight indicates which StatusLED should light up when the disabled toggle
@@ -722,7 +720,7 @@ export const EegViewer = ({
     timestamps,
     bufferStart,
     bufferEnd,
-    fs: provider.fs,
+    provider,
     matched: visibleMatched,
     channelNames,
     channelTypes,
