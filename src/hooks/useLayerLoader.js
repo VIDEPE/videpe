@@ -94,7 +94,8 @@ export function useLayerLoader({
     // Image volumes and meshes take separate NiiVue load paths: split them so each goes to the
     // right loader with its own settings. File connectomes go the mesh route (see isFileMeshLayer).
     const imageLayers = layers.filter(isImageVolumeLayer);
-    const imageLayerSettings = imageLayers.map((l) => selectEntry(loadedState, l.url).settings);
+    // Those in nv.volumes: the files, and the ESI volume when that's there already
+    const volumeEntries = loadedState.entries.filter((entry) => isImageVolumeLayer(entry.layer));
     const meshLayers = layers.filter(isFileMeshLayer);
     const meshLayerSettings = meshLayers.map((l) => selectEntry(loadedState, l.url).settings);
 
@@ -103,7 +104,11 @@ export function useLayerLoader({
       // loader is all-or-nothing, so on failure nv needs no cleanup — we just drop the
       // failed category's cards (by url) so nothing lingers for a file that never loaded.
       const [volumeResult, meshResult] = await Promise.allSettled([
-        syncVolumesAndApplySettings(nvRef.current, imageLayers, imageLayerSettings),
+        syncVolumesAndApplySettings(
+          nvRef.current,
+          volumeEntries.map((entry) => entry.layer),
+          volumeEntries.map((entry) => entry.settings)
+        ),
         syncMeshesAndApplySettings(
           nvRef.current,
           meshLayers,

@@ -11,6 +11,7 @@ import {
   REMOVE_LAYERS,
   SYNC_GENERATED_LAYER,
   REORDER,
+  PLACE_ESI_VOLUME,
   UPDATE_SETTINGS,
   isFileConnectomeLayer,
   isFileMeshLayer,
@@ -199,6 +200,39 @@ describe('REMOVE_LAYERS', () => {
   it('returns the same state when none of the urls are present', () => {
     const state = initLayerState([mri]);
     expect(layerReducer(state, { type: REMOVE_LAYERS, urls: ['blob:nope'] })).toBe(state);
+  });
+});
+
+describe('PLACE_ESI_VOLUME', () => {
+  const withEsi = (layers, esi) =>
+    run(
+      initLayerState(layers),
+      { type: SYNC_GENERATED_LAYER, url: ELECTRODE_LAYER_URL, layer: electrodes },
+      { type: SYNC_GENERATED_LAYER, url: ESI_LAYER_URL, layer: esi }
+    );
+  const place = (state, position) => layerReducer(state, { type: PLACE_ESI_VOLUME, position });
+
+  it('moves the ESI volume to this card position among the images', () => {
+    const state = withEsi([mri, pet], esiVolume);
+    expect(urls(place(state, 1))).toEqual([
+      ESI_LAYER_URL,
+      'blob:mri',
+      'blob:pet',
+      ELECTRODE_LAYER_URL,
+    ]);
+    const second = place(state, 2);
+    expect(urls(second)).toEqual(['blob:mri', ESI_LAYER_URL, 'blob:pet', ELECTRODE_LAYER_URL]);
+    expectInvariants(second);
+  });
+
+  it('returns the same state when there is nothing to move', () => {
+    const state = withEsi([mri, pet], esiVolume);
+    expect(place(state, 3)).toBe(state);
+    expect(place(state, 9)).toBe(state); // past the images: last
+    const connectome = withEsi([mri, pet], esiConnectome); // always below the images
+    expect(place(connectome, 1)).toBe(connectome);
+    const without = initLayerState([mri]);
+    expect(place(without, 1)).toBe(without);
   });
 });
 

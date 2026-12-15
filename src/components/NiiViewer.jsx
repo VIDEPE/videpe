@@ -31,6 +31,7 @@ import {
   fractionToCalValue,
   syncVolumesAndApplySettings,
   syncMeshesAndApplySettings,
+  orderNvVolumes,
   revokeLayerUrls,
   isAnyColorbarActive,
   ESI_LAYER_URL,
@@ -207,6 +208,7 @@ export const NiiViewer = ({
   esiLayer = null, // same pattern — ESI source power connectome/volume layer
   electrodeInitialSettings, // the settings a scene gives the electrodes layer, for when its card is made
   esiInitialSettings, // same, for the ESI layer
+  esiPosition = null, // the place a scene gives the ESI volume's card among the images, from 1
   imagingView = null, // how a scene shows this panel: camera, crosshair, slice type, … (see getImagingView)
   isSceneMoment = false, // the ESI is of the scene's own time point, so it keeps the scene's camera and crosshair
   onViewReady,
@@ -345,17 +347,19 @@ export const NiiViewer = ({
     colorBlindMode,
   });
   // Merges the ESI source-power layer into the card list and builds/rebuilds its mesh or volume.
-  const { esiMeshRef, clearEsiMesh, clearEsiVolume, dismissEsiLayer } = useEsiLayer({
-    esiLayer,
-    initialSettings: esiInitialSettings,
-    isEsiVolumeMode,
-    keepView: isSceneMoment && Boolean(imagingView?.camera || imagingView?.crosshair),
-    onBuilt: () => applySceneView(),
-    nvRef,
-    layerState,
-    dispatchLayers,
-    nvTopoRef,
-  });
+  const { esiMeshRef, clearEsiMesh, clearEsiVolume, dismissEsiLayer, releaseEsiPosition } =
+    useEsiLayer({
+      esiLayer,
+      initialSettings: esiInitialSettings,
+      position: esiPosition,
+      isEsiVolumeMode,
+      keepView: isSceneMoment && Boolean(imagingView?.camera || imagingView?.crosshair),
+      onBuilt: () => applySceneView(),
+      nvRef,
+      layerState,
+      dispatchLayers,
+      nvTopoRef,
+    });
 
   // ─── Handlers ───────────────────────────────────────────────────────────────
   // Switches the active 2D/3D slice view and syncs it to nv.
@@ -563,6 +567,7 @@ export const NiiViewer = ({
       const urls = orderedLayers.map((layer) => layer.url); // Get the current order of URLs
       const newUrls = move(urls, event); // Get the new order of URLs based on the drag event
       if (newUrls === urls) return; // no change (canceled or same position)
+      releaseEsiPosition(); // the user's own order from here on
 
       // Reorder the cards (each layer moves together with its settings)
       const reorderAction = { type: REORDER, urls: newUrls };
@@ -584,7 +589,7 @@ export const NiiViewer = ({
         requestAnimationFrame(() => setIsLoading(false));
       }
     },
-    [orderedLayers, layerState, nvRef]
+    [orderedLayers, layerState, nvRef, releaseEsiPosition]
   );
 
   // Removes a layer's card and its underlying nv volume/mesh, dispatching by kind.
@@ -672,6 +677,12 @@ export const NiiViewer = ({
     setActiveSliceType(SLICE_TYPE.RENDER);
     nvRef.current?.setSliceType(SLICE_TYPE.RENDER);
   }, [hasImageVolumes, nvRef]);
+
+  // Keeps the volumes in card order, as they don't all load in that order. Before the scene's view
+  // below: the crosshair position is relative to the first volume.
+  useEffect(() => {
+    if (nvRef.current && !isLoading) orderNvVolumes(nvRef.current, orderedLayers);
+  }, [orderedLayers, isLoading, nvRef]);
 
   // Shows the canvas as a scene has it. After the two effects above, which would otherwise undo
   // its convention and slice type.

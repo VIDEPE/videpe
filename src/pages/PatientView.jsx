@@ -333,7 +333,11 @@ export const PatientView = () => {
   // A scene's electrodes and ESI layers: turned on with its recording, and its settings for them
   // (used when their cards are made, see layerState.js). Done during render (comparing against the
   // previous view), so the recording never shows without them first.
-  const [sceneLayerSettings, setSceneLayerSettings] = useState({ electrodes: {}, esi: {} });
+  const [sceneLayerSettings, setSceneLayerSettings] = useState({
+    electrodes: {},
+    esi: {},
+    esiPosition: null,
+  });
   const [prevRecordingView, setPrevRecordingView] = useState(recordingView);
   if (recordingView !== prevRecordingView) {
     setPrevRecordingView(recordingView);
@@ -342,6 +346,7 @@ export const PatientView = () => {
     setSceneLayerSettings({
       electrodes: cleanLayerSettings(recordingView?.electrodes),
       esi: cleanLayerSettings(recordingView?.esi),
+      esiPosition: recordingView?.esiPosition ?? null,
     });
   }
 
@@ -376,7 +381,7 @@ export const PatientView = () => {
   };
   const handleEsiEnabledChange = (enabled) => {
     setEsiEnabled(enabled);
-    if (!enabled) setSceneLayerSettings((prev) => ({ ...prev, esi: {} }));
+    if (!enabled) setSceneLayerSettings((prev) => ({ ...prev, esi: {}, esiPosition: null }));
   };
 
   // Top-bar "Reset" button — clears both panels back to their empty drop zone state, as
@@ -698,6 +703,7 @@ export const PatientView = () => {
               esiLayer={esiLayer}
               electrodeInitialSettings={electrodeInitialSettings}
               esiInitialSettings={sceneLayerSettings.esi}
+              esiPosition={sceneLayerSettings.esiPosition}
               imagingView={imagingView}
               isSceneMoment={
                 channelSnapshot !== null &&

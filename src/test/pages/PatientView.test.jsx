@@ -883,7 +883,7 @@ describe('PatientView — BIDS selection screen', () => {
       files: { recording: 'sub-01/eeg/sub-01_eeg.edf' },
       view: {
         electrodes: { enabled: true, nodeScale: 2, electrodeDisplayMode: 'no_such_metric' },
-        esi: { enabled: true, isEsiVolume: false, opacity: 7 },
+        esi: { enabled: true, isEsiVolume: false, opacity: 7, position: 2 },
       },
     };
     const dropItem = (path, content = 'x') => ({
@@ -908,6 +908,7 @@ describe('PatientView — BIDS selection screen', () => {
     // without values the cards can't show: a metric the electrodes don't have, opacity above 1
     expect(layerProps.electrodeInitialSettings).toEqual({ nodeScale: 2 });
     expect(layerProps.esiInitialSettings).toEqual({ isEsiVolume: false });
+    expect(layerProps.esiPosition).toBe(2);
 
     // Turned off and on again by the user, the electrodes start with their defaults as always
     await userEvent.click(screen.getByTestId('disable-electrode-render'));

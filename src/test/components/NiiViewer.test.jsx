@@ -192,6 +192,11 @@ vi.mock('@niivue/niivue', () => ({
         instance.meshes = [...instance.meshes, ...addedMeshes];
         return addedMeshes;
       }),
+      // mirrors what real NiiVue does — moves the volume to this index
+      setVolume: vi.fn().mockImplementation(function (volume, toIndex) {
+        instance.volumes = instance.volumes.filter((v) => v !== volume);
+        instance.volumes.splice(toIndex, 0, volume);
+      }),
       updateGLVolume: vi.fn(),
       setSliceType: vi.fn(),
       setMultiplanarLayout: vi.fn(),
@@ -3294,6 +3299,24 @@ describe('NiiViewer', () => {
     });
   });
 
+  // Settings are applied by position, so nv.volumes has to follow the cards
+  describe('order of the image volumes', () => {
+    const MRI = { type: 'MRI', name: 'mri.nii', url: '/mri.nii' };
+    const volumeNames = (nv) => nv.volumes.map((volume) => volume.name);
+
+    it('loads images that arrive after the ESI volume, and puts them before it like their cards', async () => {
+      const { Niivue } = await import('@niivue/niivue');
+      const nvRef = { current: new Niivue() };
+      const esiLayer = makeEsiLayer();
+      const { rerender } = render(<NiiViewer nvRef={nvRef} layers={[]} esiLayer={esiLayer} />);
+      const nv = nvRef.current;
+      await waitFor(() => expect(nv.volumes).toHaveLength(1));
+      const layers = [MRI];
+      rerender(<NiiViewer nvRef={nvRef} layers={layers} esiLayer={esiLayer} />);
+      await waitFor(() => expect(volumeNames(nv)).toEqual(['mri.nii', 'ESI Source Power.nii']));
+    });
+  });
+
   describe('imagingView (a scene)', () => {
     const IMAGING_VIEW = {
       sliceType: 'coronal',
@@ -3341,6 +3364,24 @@ describe('NiiViewer', () => {
       expect(nv.setRenderAzimuthElevation).not.toHaveBeenCalled();
       expect(nv.setRadiologicalConvention).not.toHaveBeenCalled();
       expect(pressed('Multiplanar view')).toBe('true');
+    });
+
+    it("puts the ESI volume at the scene's position, also when the images load after it", async () => {
+      const layers = ['a.nii', 'b.nii'].map((name) => ({ type: name, name, url: `/${name}` }));
+      const esiLayer = makeEsiLayer({ volume: makeVolumeLayer({ type: 'ESI' }) });
+      // The ESI appears before the images
+      const { nv, rerender } = await setup({ esiPosition: 2, esiLayer });
+      await waitFor(() => expect(nv.volumes).toHaveLength(1));
+      rerender({ layers });
+      const volumeNames = () => nv.volumes.map((volume) => volume.name);
+      const expected = ['a.nii', 'ESI Source Power.nii', 'b.nii'];
+      await waitFor(() => expect(volumeNames()).toEqual(expected));
+      const cards = screen.getAllByRole('button', { name: /^Expand layer/ });
+      expect(cards.map((card) => card.getAttribute('aria-label').split(': ')[1])).toEqual([
+        'a.nii',
+        'ESI',
+        'b.nii',
+      ]);
     });
 
     it('applies the slice type and crosshair to images that load after the electrodes', async () => {

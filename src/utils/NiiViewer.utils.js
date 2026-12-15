@@ -426,20 +426,52 @@ export function isAnyColorbarActive(layerSettings) {
 // ─── Syncing layers into NiiVue ─────────────────────────────────────────────
 
 /**
+ * A layer's volume in nv.volumes, or undefined while it isn't loaded. Looked up by url: a file's
+ * volume keeps its layer's url, and only the ESI volume has its raw bytes as url.
+ *
+ * @param   {Object}  nv     The Niivue instance
+ * @param   {Object}  layer  An image-volume layer
+ * @return  {Object|undefined}
+ */
+const findNvVolume = (nv, layer) =>
+  nv.volumes.find((volume) =>
+    layer.url === ESI_LAYER_URL ? typeof volume.url !== 'string' : volume.url === layer.url
+  );
+
+/**
+ * Puts nv.volumes in the order of the layers. The order decides which volume is drawn on top,
+ * and the settings are applied by position (see selectNvVolumeIndex). Volumes load at
+ * different times, so one can end up at the wrong place. Does nothing when the order is right.
+ *
+ * @param   {Object}    nv      The Niivue instance
+ * @param   {Object[]}  layers  All layers, in card order; those without a loaded volume are skipped
+ */
+export function orderNvVolumes(nv, layers) {
+  layers
+    .filter(isImageVolumeLayer)
+    .map((layer) => findNvVolume(nv, layer))
+    .filter(Boolean)
+    .forEach((volume, index) => {
+      if (nv.volumes[index] !== volume) nv.setVolume(volume, index);
+    });
+}
+
+/**
  * Loads only new image volumes into nv (existing ones stay) and applies all settings.
- * Connectome/mesh layers are excluded — they're tracked separately by the build effects.
+ * Connectome/mesh layers are excluded — they're tracked separately by the build effects. So is
+ * loading the ESI volume, but its settings are applied here too once it's there.
  *
  * @param   {Object}    nv             The Niivue instance
- * @param   {Object[]}  layers         The image-volume layers, in nv.volumes order. Those past
- *                                     the ones already in nv.volumes are loaded
+ * @param   {Object[]}  layers         The image-volume layers. Those not in nv.volumes are loaded
  * @param   {Object[]}  layerSettings  The settings for `layers`, matching them 1:1 by index
  * @return  {Promise<void>}            Resolves once the new volumes are loaded and redrawn
  */
 export async function syncVolumesAndApplySettings(nv, layers, layerSettings) {
-  const indexOffset = nv.volumes.length; // Volumes before this index are already loaded into nv.
-  const newLayers = layers.slice(indexOffset);
+  const newLayers = layers.filter(
+    (layer) => layer.url !== ESI_LAYER_URL && !findNvVolume(nv, layer)
+  );
   if (newLayers.length > 0) {
-    if (indexOffset === 0) {
+    if (nv.volumes.length === 0) {
       await nv.loadVolumes(newLayers);
     } else {
       await nv.addVolumesFromUrl(newLayers);
@@ -448,9 +480,10 @@ export async function syncVolumesAndApplySettings(nv, layers, layerSettings) {
     revokeLayerUrls(newLayers);
   }
 
-  // nv.volumes now matches layers 1:1, so settings can be applied by index directly.
-  layerSettings.forEach((layerSetting, index) => {
-    const nvVolume = nv.volumes[index];
+  layerSettings.forEach((layerSetting, i) => {
+    const nvVolume = findNvVolume(nv, layers[i]);
+    if (!nvVolume) return; // the ESI volume is still loading
+    const index = nv.volumes.indexOf(nvVolume);
     applyColormap(nv, nvVolume, layerSetting.colormap);
     nv.setOpacity(index, layerSetting.visible ? layerSetting.opacity : 0);
     if (layerSetting.invert) nvVolume.colormapInvert = true;
@@ -460,7 +493,7 @@ export async function syncVolumesAndApplySettings(nv, layers, layerSettings) {
     // Applied after setColormap, same requirement as the ESI volume build effect below:
     // setColormap's internal updateGLVolume() re-triggers NiiVue's own cal_min/cal_max
     // auto-scan, which would otherwise silently overwrite these right after they're set.
-    const { boundMin, boundMax } = getCalBounds(layers[index], nvVolume, layerSetting.colormap);
+    const { boundMin, boundMax } = getCalBounds(layers[i], nvVolume, layerSetting.colormap);
     nvVolume.cal_min = fractionToCalValue(layerSetting.cal_min, boundMin, boundMax);
     nvVolume.cal_max = fractionToCalValue(layerSetting.cal_max, boundMin, boundMax);
   });

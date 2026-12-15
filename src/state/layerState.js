@@ -67,6 +67,7 @@ export const APPEND_FILE_LAYERS = 'APPEND_FILE_LAYERS'; // { layers } — add fi
 export const REMOVE_LAYERS = 'REMOVE_LAYERS'; // { urls }
 export const SYNC_GENERATED_LAYER = 'SYNC_GENERATED_LAYER'; // { url, layer, initialSettings } — make a generated layer's entry match `layer`: add (with a scene's initialSettings, if any) / replace / (layer null) remove
 export const REORDER = 'REORDER'; // { urls } — new display order
+export const PLACE_ESI_VOLUME = 'PLACE_ESI_VOLUME'; // { position } — a scene's place for the ESI volume among the images, from 1
 export const UPDATE_SETTINGS = 'UPDATE_SETTINGS'; // { url, patch }
 
 // Generated layers: not loaded from files but built in memory (today from EEG data),
@@ -267,6 +268,17 @@ export function layerReducer(state, action) {
       // Anything the new order didn't mention keeps its place at the end, rather than vanishing.
       const rest = state.entries.filter((entry) => !action.urls.includes(entry.url));
       return withEntries(state, [...reordered, ...rest]);
+    }
+
+    case PLACE_ESI_VOLUME: {
+      const esi = selectEntry(state, ESI_LAYER_URL);
+      // No ESI, or it's a connectome: those always come after the images
+      if (!esi || !isImageVolumeLayer(esi.layer)) return state;
+      const others = state.entries.filter((entry) => entry !== esi);
+      const imageCount = others.filter((entry) => isImageVolumeLayer(entry.layer)).length;
+      const index = Math.min(action.position - 1, imageCount); // last, with fewer images
+      if (state.entries[index] === esi) return state;
+      return withEntries(state, [...others.slice(0, index), esi, ...others.slice(index)]);
     }
 
     case UPDATE_SETTINGS: {

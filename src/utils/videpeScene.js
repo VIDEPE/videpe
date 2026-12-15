@@ -20,7 +20,7 @@ import { getCompanionDefaults, getSessionDefaults } from '@/utils/indexBidsFiles
 //         "enabled": true, "camera": { "azimuth": 110, "elevation": 10, "zoom": 1 }
 //       },
 //       "electrodes": { "enabled": true, "electrodeDisplayMode": "voltage" },
-//       "esi": { "enabled": true, "isEsiVolume": true, "cal_min": 0.3, "cal_max": 1 },
+//       "esi": { "enabled": true, "isEsiVolume": true, "position": 2, "cal_min": 0.3, ... },
 //       "imaging": {
 //         "sliceType": "multiplanar", "radiologicalConvention": false,
 //         "camera": { "azimuth": 110, "elevation": 10, "zoom": 1 }, "crosshair": [12, -30, 8],
@@ -42,6 +42,8 @@ import { getCompanionDefaults, getSessionDefaults } from '@/utils/indexBidsFiles
 //   keep scenes small. A row's filter that differs from the global one is its own.
 // - `settings`, `electrodes` and `esi` use the layer cards' setting names (see layerState.js).
 //   The electrodes and ESI layers are under `view` because they're made from the EEG, not files.
+// - The images' cards are in the order of `files`. The ESI volume can be between them: `position` is
+//   its card's place, counted from 1 at the top. Left out, it comes after the images.
 // - `imaging`: `sliceType` is axial, coronal, sagittal, multiplanar or 3d. `camera` is the 3D view's
 //   angles (degrees) and zoom, `crosshair` its position in mm. `slicePanZoom` is the slices' shift
 //   in mm (x, y, z) and zoom. `clipPlane` is its depth, azimuth and elevation; left out, it's off.
@@ -322,7 +324,7 @@ export function getImagingView(scene) {
  *   snapshotTime: number|null, range: number|null, visibleChannelCount: number|null,
  *   stacked: boolean, badChannels: string[], globalFilters: Object|null,
  *   topographyEnabled: boolean, topographyCamera: Object|null, electrodes: Object,
- *   esi: Object } | null} times in seconds and the range in µV, null for what the scene leaves
+ *   esi: Object, esiPosition: number|null } | null} times in seconds and the range in µV, null for what the scene leaves
  *   out. The global filters are as saved (see toGlobalFilters), and so are the layer settings in
  *   `electrodes` and `esi` (see cleanLayerSettings), next to their `enabled`. Null as a whole
  *   when the scene's recording isn't picked: its times mean nothing for another one.
@@ -354,5 +356,6 @@ export function getRecordingView(scene, items) {
     topographyCamera: pickCamera(topography?.camera, imaging?.camera) ?? null,
     electrodes: layerView(electrodes),
     esi: layerView(esi),
+    esiPosition: Number.isInteger(esi?.position) ? positiveOrNull(esi.position) : null,
   };
 }

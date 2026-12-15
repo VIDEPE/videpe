@@ -362,6 +362,19 @@ describe('the two 3D cameras', () => {
   });
 });
 
+describe("getRecordingView's ESI position", () => {
+  const recording = 'sub-01/eeg/sub-01_eeg.edf';
+  const positionFor = (position) => {
+    const parsed = parseScene(scene({ recording }, { view: { esi: { enabled: true, position } } }));
+    return getRecordingView(parsed, items(recording)).esiPosition;
+  };
+
+  it('is a card number, counted from 1', () => {
+    expect(positionFor(2)).toBe(2);
+    expect([0, -1, 1.5, '2', undefined].map(positionFor)).toEqual([null, null, null, null, null]);
+  });
+});
+
 describe('getRecordingView', () => {
   const picked = items('study/sub-01/eeg/sub-01_task-rest_eeg.vhdr');
   const viewFor = (view, recording = 'sub-01/eeg/sub-01_task-rest_eeg.vhdr') =>
@@ -397,6 +410,7 @@ describe('getRecordingView', () => {
       globalFilters: { eeg: { highPass: 0.5 } },
       topographyEnabled: true,
       topographyCamera: null,
+      esiPosition: null,
       electrodes: { enabled: true, nodeScale: 2 },
       esi: { enabled: true, isEsiVolume: false },
     });
@@ -415,6 +429,7 @@ describe('getRecordingView', () => {
       globalFilters: null,
       topographyEnabled: false,
       topographyCamera: null,
+      esiPosition: null,
       electrodes: { enabled: false },
       esi: { enabled: false },
     };

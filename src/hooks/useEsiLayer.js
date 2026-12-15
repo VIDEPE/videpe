@@ -4,10 +4,17 @@ import {
   fractionToCalValue,
   isAnyColorbarActive,
   isImageVolumeLayer,
+  orderNvVolumes,
   ESI_LAYER_URL,
   rotateViews,
 } from '@/utils/NiiViewer.utils';
-import { selectEntry, selectLayerSettings, SYNC_GENERATED_LAYER } from '@/state/layerState';
+import {
+  selectEntry,
+  selectLayerSettings,
+  selectOrderedLayers,
+  PLACE_ESI_VOLUME,
+  SYNC_GENERATED_LAYER,
+} from '@/state/layerState';
 import { EEG_NODE_POS_KEY } from '@/utils/eegColormaps';
 
 /**
@@ -24,6 +31,8 @@ import { EEG_NODE_POS_KEY } from '@/utils/eegColormaps';
  *   flatSourceFilters).
  * @param {Object} [params.initialSettings] - the settings a scene gives this layer, for when its
  *   card is made; anything left out gets its default.
+ * @param {number|null} [params.position] - the place a scene gives the ESI volume's card among the
+ *   images, from 1; null to leave it after them.
  * @param {boolean} params.isEsiVolumeMode - true to render `esiLayer.sourcePowerVolume` (an
  *   NVImage), false to render `esiLayer.sourcePowerConnectomes` (a connectome mesh).
  * @param {boolean} [params.keepView] - true to leave the crosshair and the 3D views where they are,
@@ -50,10 +59,13 @@ import { EEG_NODE_POS_KEY } from '@/utils/eegColormaps';
  *   - `dismissEsiLayer` (Function) — call from handleDeleteLayer alongside clearEsiMesh/
  *     clearEsiVolume so the merge effect stops resurrecting the just-deleted card until esiLayer
  *     actually changes upstream.
+ *   - `releaseEsiPosition` (Function) — call when the user drags a card, so `position` isn't
+ *     applied any more.
  */
 export function useEsiLayer({
   esiLayer,
   initialSettings,
+  position = null,
   isEsiVolumeMode,
   keepView = false,
   onBuilt,
@@ -110,6 +122,22 @@ export function useEsiLayer({
     });
   }, [esiLayer, initialSettings, isEsiVolumeMode, layerState, dispatchLayers]);
 
+  // Holds the scene's place for the ESI volume until the user drags a card, as images can still
+  // load after it. Does nothing when it's already there.
+  const heldPositionRef = useRef(null);
+  useEffect(() => {
+    heldPositionRef.current = position;
+  }, [position]);
+  useEffect(() => {
+    // The scene gives it a place, and the user hasn't changed the order
+    if (heldPositionRef.current !== null) {
+      dispatchLayers({ type: PLACE_ESI_VOLUME, position: heldPositionRef.current });
+    }
+  }, [position, layerState, dispatchLayers]);
+  const releaseEsiPosition = useCallback(() => {
+    heldPositionRef.current = null;
+  }, []);
+
   // Moves the crosshair and turns both 3D views to the location where the ESI source power is max
   const showStrongestSource = useEffectEvent((nv, position) => {
     if (keepView) {
@@ -119,6 +147,11 @@ export function useEsiLayer({
     nv.scene.crosshairPos = nv.mm2frac(position);
     rotateViews([nv, nvTopoRef?.current], position);
   });
+
+  // A new volume is added last: moves it to its card's place, by the card order of that moment
+  const moveVolumeToCardPlace = useEffectEvent((nv) =>
+    orderNvVolumes(nv, selectOrderedLayers(layerState))
+  );
 
   // Builds/rebuilds/removes the ESI source-power mesh (connectome mode) or NVImage volume
   // (volume mode) whenever esiLayer's data or the Connectome/Volume toggle changes. Same
@@ -283,6 +316,7 @@ export function useEsiLayer({
             const staleIndex = nv.volumes.indexOf(staleVolume);
             if (staleIndex !== -1) nv.removeVolumeByIndex(staleIndex);
           }
+          moveVolumeToCardPlace(nv);
 
           showStrongestSource(nv, esiLayer.maxSourcePowerLocation);
           nv.updateGLVolume();
@@ -291,5 +325,12 @@ export function useEsiLayer({
     }
   }, [esiLayer, isEsiVolumeMode, layerState, nvRef, nvTopoRef]);
 
-  return { esiMeshRef, esiVolumeRef, clearEsiMesh, clearEsiVolume, dismissEsiLayer };
+  return {
+    esiMeshRef,
+    esiVolumeRef,
+    clearEsiMesh,
+    clearEsiVolume,
+    dismissEsiLayer,
+    releaseEsiPosition,
+  };
 }
