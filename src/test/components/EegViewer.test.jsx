@@ -1900,6 +1900,31 @@ describe('EegViewer — topography always uses the common-average reference', ()
     // channels are non-bad by default) → EEG1: 4-7=-3, EEG2: 7-7=0.
     expect(screen.getByTestId('topo-voltages').textContent).toBe('-3,0');
   });
+
+  it('keeps the voltages of the clicked moment after moving far away', async () => {
+    // Long enough that the end of the recording needs another buffer, without the clicked 5 s
+    const provider = {
+      ...makeProvider(1000),
+      getChunk: vi.fn(async (start, end) => {
+        const times = Array.from({ length: Math.floor(end - start) }, (_, i) => start + i);
+        return {
+          timestamps: Float32Array.from(times),
+          channels: [1, 2, 6].map((gain) => Float32Array.from(times, (time) => gain * time)),
+        };
+      }),
+    };
+    await renderViewer(provider);
+    await enableTopoAndClick(); // at 5 s: 5, 10, 30 with average 15
+    expect(screen.getByTestId('topo-voltages').textContent).toBe('-10,-5');
+
+    fireEvent.keyDown(screen.getByTestId('eeg-viewer-container'), { key: 'End' });
+    await waitFor(() => expect(provider.getChunk).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.getByTestId('topo-voltages').textContent).toBe('-10,-5');
+  });
 });
 
 // ── Channel-name auto-detection (EEG vs SEEG) ─────────────────────────────────
@@ -3048,7 +3073,7 @@ describe("EegViewer — a scene's recording view", () => {
     expect(screen.getByTitle(/Stacked EEG\/Montage channels/i)).toBeInTheDocument();
   });
 
-  // Its data may not be loaded then, and the voltages of another time would be shown
+  // Its data may not be loaded then, so there would be no voltages to show
   it('leaves out a snapshot time outside the window', async () => {
     await renderWithView({ startTime: 0, windowSize: 10, snapshotTime: 25 });
     fireEvent.click(screen.getByRole('button', { name: /enable topograph map/i }));

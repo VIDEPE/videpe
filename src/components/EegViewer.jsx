@@ -323,7 +323,7 @@ export const EegViewer = ({
   const [topoEnabled, setTopoEnabled] = useState(recordingView?.topographyEnabled ?? false);
   const [topoTimepoint, setTopoTimepoint] = useState(() => {
     // A scene's snapshot only counts inside the window it opens with: data outside it may not be
-    // loaded, and the voltages of the nearest loaded time would be shown instead
+    // loaded, and there would be no voltages to show
     const time = recordingView?.snapshotTime ?? null;
     const isInWindow = time !== null && time >= startTime && time <= startTime + windowSize;
     return isInWindow ? time : null;
@@ -697,7 +697,7 @@ export const EegViewer = ({
   // positions must stay aligned with channelNames/the inverse-solution model), only zeroed
   // out so they stop contributing real-looking data. Memoized so the onChannelSnapshotChange
   // wrapper below keeps a stable identity across renders — useTimepointSnapshot's effect
-  // deliberately fires only on topoTimepoint changes, not on every re-render.
+  // deliberately fires only when the snapshot changes, not on every re-render.
   const zeroBadChannelVoltages = useCallback(
     (voltages) => voltages.map((v, index) => (channelSettings[channelNames[index]]?.bad ? 0 : v)),
     [channelSettings, channelNames]
@@ -720,6 +720,8 @@ export const EegViewer = ({
     globalFilters,
     topoTimepoint,
     timestamps,
+    bufferStart,
+    bufferEnd,
     fs: provider.fs,
     matched: visibleMatched,
     channelNames,

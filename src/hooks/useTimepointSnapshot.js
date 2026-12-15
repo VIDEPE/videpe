@@ -1,4 +1,4 @@
-import { useMemo, useEffect } from 'react';
+import { useMemo, useEffect, useState } from 'react';
 
 import { filterChannelsAtSample } from '@/utils/eegFilters';
 
@@ -9,7 +9,9 @@ import { filterChannelsAtSample } from '@/utils/eegFilters';
  * the common average of the good (non-bad) channels (only that one time point is filtered and
  * referenced, not the whole buffer) — and lifts both upward so PatientView can build the intracranial
  * connectome layer (fires regardless of whether the topography window is open) and drive
- * Electrical Source Imaging (fires only on user clicks, not on every buffer refresh).
+ * Electrical Source Imaging.
+ * The snapshot stays that of the clicked moment when the user moves to another part of the
+ * recording: it's computed from the buffer that held the moment, not from the current one.
  * Unlike the montage editor's per-row references, this referencing isn't user-selectable —
  * topography/connectome/ESI always need the common-average reference, so it's unconditional.
  *
@@ -25,6 +27,9 @@ import { filterChannelsAtSample } from '@/utils/eegFilters';
  *   clicked in the channel plots, or `null` before any click.
  * @param {number[]|null} params.timestamps - sample timestamps for the current buffer,
  *   used to convert `topoTimepoint` into a sample index.
+ * @param {number|null} params.bufferStart - start of the current buffer's time range in seconds,
+ *   used with bufferEnd to tell whether the buffer holds `topoTimepoint`.
+ * @param {number|null} params.bufferEnd - end of that range.
  * @param {number} params.fs - the recording's sampling rate, used for the same
  *   timestamp-to-sample-index conversion.
  * @param {Array<{channelIdx:number}>} params.matched - electrode-to-channel matches (from
@@ -41,13 +46,12 @@ import { filterChannelsAtSample } from '@/utils/eegFilters';
  *   Called whenever the electrode-matched voltage snapshot changes, so PatientView can
  *   rebuild the intracranial 3D connectome layer.
  * @param {(snapshot: {isIntracranial: boolean, channelNames: string[], channelTypes: Array, voltages: number[]}) => void} params.onChannelSnapshotChange
- *   Called when the user clicks a new topography timepoint (or, for a scene's timepoint, once the
- *   recording's data has loaded), or when the channel types, bad channels or global filters
- *   change, so PatientView/ESI can recompute source power from the full per-channel snapshot —
- *   not on buffer refreshes alone.
+ *   Called when the user clicks a new topography timepoint (once its data has loaded), or when
+ *   the channel types, bad channels or global filters change, so PatientView/ESI can recompute
+ *   source power from the full per-channel snapshot — not on buffer refreshes.
  * @returns {Object} The filtered, average-referenced voltage snapshots:
  *   - `topoVoltages` (number[]) — one voltage per position-matched electrode at
- *     `topoTimepoint`, `[]` when there's nothing to show yet.
+ *     `topoTimepoint`, `[]` when there's nothing to show yet (no click, or its data is loading).
  *   - `topoVoltagesByChannel` (number[]) — one voltage per channel (not position-gated)
  *     at `topoTimepoint`, `[]` when there's nothing to show yet.
  */
@@ -57,6 +61,8 @@ export function useTimepointSnapshot({
   globalFilters,
   topoTimepoint,
   timestamps,
+  bufferStart,
+  bufferEnd,
   fs,
   matched,
   channelNames,
@@ -65,28 +71,48 @@ export function useTimepointSnapshot({
   onElectrodeSnapshotChange,
   onChannelSnapshotChange,
 }) {
-  // Sample index shared by both voltage snapshots below.
-  const topoSampleIndex = useMemo(() => {
-    if (topoTimepoint === null || !timestamps?.length) return null;
-    return Math.max(
-      0,
-      Math.min(timestamps.length - 1, Math.round((topoTimepoint - timestamps[0]) * fs))
-    );
-  }, [topoTimepoint, timestamps, fs]);
+  // The buffer that held the clicked moment, kept until another moment is clicked: the current
+  // buffer is replaced when the user moves away. Kept whole rather than as voltages, so changed
+  // filters, types and bad channels still apply. Set during render, so no render ever shows the
+  // voltages of another moment.
+  const [snapshotBuffer, setSnapshotBuffer] = useState(null); // { timepoint, channels, timestamps }
+  const isSnapshotCurrent = snapshotBuffer !== null && snapshotBuffer.timepoint === topoTimepoint;
+  const halfSample = 0.5 / fs; // a click at the very end can round to just outside the range
+  if (
+    !isSnapshotCurrent &&
+    topoTimepoint !== null &&
+    channels &&
+    timestamps?.length &&
+    topoTimepoint >= bufferStart - halfSample &&
+    topoTimepoint <= bufferEnd + halfSample
+  ) {
+    setSnapshotBuffer({ timepoint: topoTimepoint, channels, timestamps });
+  }
+  const snapshotChannels = isSnapshotCurrent ? snapshotBuffer.channels : null;
+  const snapshotTimestamps = isSnapshotCurrent ? snapshotBuffer.timestamps : null;
 
   // Extract one filtered, average-referenced voltage per channel (not just position-matched
   // ones) at the clicked timepoint — drives the intracranial matrix, which has no position-file gate.
   const topoVoltagesByChannel = useMemo(() => {
-    if (topoSampleIndex === null || !channels) return [];
+    if (!snapshotChannels) return [];
+    const sampleIndex = Math.round((topoTimepoint - snapshotTimestamps[0]) * fs);
     return snapshotVoltagesAt(
-      channels,
-      topoSampleIndex,
+      snapshotChannels,
+      Math.max(0, Math.min(snapshotTimestamps.length - 1, sampleIndex)),
       channelTypes,
       globalFilters,
       badChannelFlags,
       fs
     );
-  }, [topoSampleIndex, channels, channelTypes, globalFilters, badChannelFlags, fs]);
+  }, [
+    topoTimepoint,
+    snapshotChannels,
+    snapshotTimestamps,
+    channelTypes,
+    globalFilters,
+    badChannelFlags,
+    fs,
+  ]);
 
   // Extract one voltage per matched channel at the same timepoint — drives the scalp mesh
   // and the intracranial 3D connectome (both need real x/y/z positions).
@@ -104,32 +130,18 @@ export function useTimepointSnapshot({
 
   // Lift all-channel voltages for ESI — fires when topoTimepoint changes (i.e. on user
   // clicks) or the settings that change the values (types, bad channels, filters), NOT on
-  // every buffer refresh. Depending on topoVoltagesByChannel would also fire whenever
-  // timestamps shift during buffer loads, causing rapid cascading re-renders that supersede
-  // EegTopoViewer's async mesh load and leave it stuck loading. It still reads
-  // topoVoltagesByChannel (already up to date for this render), so a click filters only once.
-  // `hasVoltages` covers a timepoint that a scene sets before the first buffer has loaded.
-  const hasVoltages = topoVoltagesByChannel.length > 0;
+  // buffer refreshes: those would cause rapid cascading re-renders that supersede
+  // EegTopoViewer's async mesh load and leave it stuck loading. The kept snapshotBuffer
+  // ensures that, as topoVoltagesByChannel doesn't depend on the current buffer.
   useEffect(() => {
-    if (!hasVoltages) return; // no click yet, or no buffer loaded
+    if (!topoVoltagesByChannel.length) return; // no click yet, or its data is still loading
     onChannelSnapshotChange?.({
       isIntracranial,
       channelNames,
       channelTypes,
       voltages: topoVoltagesByChannel,
     });
-    // topoVoltagesByChannel is left out on purpose — see the comment above this effect
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    hasVoltages,
-    topoTimepoint,
-    isIntracranial,
-    channelNames,
-    channelTypes,
-    badChannelFlags,
-    globalFilters,
-    onChannelSnapshotChange,
-  ]);
+  }, [topoVoltagesByChannel, isIntracranial, channelNames, channelTypes, onChannelSnapshotChange]);
 
   return { topoVoltages, topoVoltagesByChannel };
 }
