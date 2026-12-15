@@ -1,6 +1,7 @@
 import { Activity, Bookmark, Brain, ChevronRight, Folder, FolderOpen, User } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 import { TrafficLightButtons } from '@/components/TrafficLightButtons';
+import { MONTAGE_TEMPLATES } from '@/hooks/useMontageTemplates';
 import { getCompanionDefaults, getSessionDefaults } from '@/utils/indexBidsFiles';
 import { findSceneSession, getSceneDefaults } from '@/utils/videpeScene';
 
@@ -39,6 +40,10 @@ function getFormatLabel(recording) {
 // 'sub-01 · ses-1', or 'sub-01' without a session
 const subjectSessionLabel = ({ subject, session }) =>
   session ? `sub-${subject} · ses-${session}` : `sub-${subject}`;
+
+// A companion's name in its dropdown: its file name, or a montage template's name
+const companionName = ({ item, template }) =>
+  item?.file.name ?? MONTAGE_TEMPLATES.find(({ id }) => id === template)?.name ?? template;
 
 // 'derivatives/freesurfer · anat', or the source alone for files without a datatype folder
 const sourceLabel = ({ source, modality }) => (modality ? `${source} · ${modality}` : source);
@@ -174,9 +179,10 @@ function groupBy(items, getHeading) {
  *   - `files`: [{ path, item, subject, session, modality, source, entities, kind }], kind e.g.
  *     recording, electrodes, imaging; only used through getSessionDefaults and
  *     getCompanionDefaults.
- * @param {(items: { file: File, path: string }[], scene: Object | null) => void} props.onLoad -
- *   the picked items, and the selected scene's content (see parseScene), for its view and
- *   imaging settings.
+ * @param {(items: { file: File, path: string }[], scene: Object | null,
+ *   montageTemplate: string | null) => void} props.onLoad - the picked items, the selected scene's
+ *   content (see parseScene) for its view and imaging settings, and the id of its montage
+ *   template, while that's selected.
  * @param {() => void} props.onCancel - closes without loading anything.
  */
 export function BidsSelectionDialog({ index, onLoad, onCancel }) {
@@ -422,7 +428,7 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
 
                 {/* Recording: one at most, grouped by source and datatype folder, or None */}
                 <div data-testid="bids-recording" className="mt-2">
-                  <SectionHeader icon={Activity}>EEG Recording</SectionHeader>
+                  <SectionHeader icon={Activity}>Recording</SectionHeader>
                   {recordings.length === 0 ? (
                     <span className="pl-3 text-xs">— none found</span>
                   ) : (
@@ -456,7 +462,7 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
                               // clear where the selection is when that folder is closed
                               className={`flex items-center gap-1 px-1 text-xs cursor-pointer hover:text-heading ${
                                 group.includes(recording) ? 'text-primary' : 'text-foreground/80'
-                              }`}
+                              } ${isOpen ? 'mb-1' : ''}`}
                               onClick={() => toggleFolder(heading)}
                             >
                               <ChevronRight
@@ -526,7 +532,7 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
                                   <optgroup key={source} label={source}>
                                     {files.map((f) => (
                                       <option key={f.path} value={f.path}>
-                                        {f.item.file.name}
+                                        {companionName(f)}
                                       </option>
                                     ))}
                                   </optgroup>
@@ -598,7 +604,13 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
             type="button"
             className="button"
             disabled={pickedItems.length === 0}
-            onClick={() => onLoad(pickedItems, scene?.content ?? null)}
+            onClick={() =>
+              onLoad(
+                pickedItems,
+                scene?.content ?? null,
+                companions.montage.selected?.template ?? null
+              )
+            }
           >
             Load
           </button>

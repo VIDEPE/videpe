@@ -120,6 +120,7 @@ describe('BidsSelectionDialog — scenes', () => {
         {
           recording: 'sub-01/ses-1/ieeg/sub-01_ses-1_task-rest_ieeg.vhdr', // raw, not the default
           electrodes: 'sub-01/ses-1/ieeg/sub-01_ses-1_electrodes.tsv',
+          montage: { template: 'LongBipolar_10-20' },
           imaging: [{ path: 'sub-01/ses-1/anat/sub-01_ses-1_T1w.nii.gz' }],
         },
         { recording: { startTime: 12 } }
@@ -179,7 +180,8 @@ describe('BidsSelectionDialog — scenes', () => {
     expect(screen.getByRole('combobox', { name: /electrodes/i })).toHaveValue(
       'sub-01/ses-1/ieeg/sub-01_ses-1_electrodes.tsv'
     );
-    expect(screen.getByRole('combobox', { name: /montage/i })).toHaveValue('');
+    const montage = screen.getByRole('combobox', { name: /montage/i });
+    expect(montage.selectedOptions[0]).toHaveTextContent('Long. Bipolar (10-20)');
     expect(imageBox('sub-01_ses-1_T1w')).toBeChecked();
     expect(imageBox('T1.mgz')).not.toBeChecked(); // the session's default, still on offer
     expect(screen.queryByTestId('bids-scene-missing')).not.toBeInTheDocument();
@@ -222,13 +224,23 @@ describe('BidsSelectionDialog — scenes', () => {
     expect(screen.queryByTestId('bids-scene-missing')).not.toBeInTheDocument();
   });
 
-  it('hands the scene on with the files, and null without a scene', async () => {
+  it('hands the scene and montage template on with the files, and null without a scene', async () => {
     const { onLoad } = await setupScenes();
     load();
     chooseScene(/Seizure onset/);
     load();
-    expect(onLoad.mock.calls[0][1]).toBeNull();
-    expect(onLoad.mock.calls[1][1].view).toEqual({ recording: { startTime: 12 } });
+    expect(onLoad.mock.calls[0].slice(1)).toEqual([null, null]);
+    const [, scene, montageTemplate] = onLoad.mock.calls[1];
+    expect(scene.view).toEqual({ recording: { startTime: 12 } });
+    expect(montageTemplate).toBe('LongBipolar_10-20');
+  });
+
+  it('leaves the montage template out when another montage is chosen', async () => {
+    const { onLoad } = await setupScenes();
+    chooseScene(/Seizure onset/);
+    fireEvent.change(screen.getByRole('combobox', { name: /montage/i }), { target: { value: '' } });
+    load();
+    expect(onLoad.mock.calls[0][2]).toBeNull();
   });
 });
 

@@ -247,6 +247,13 @@ describe('useEegFileIntake › montage files', () => {
     expect(hook.result.current.droppedMontage?.fileName).toBe('good.mtg');
   });
 
+  it('takes a bundled montage template by its id, replacing a dropped montage', async () => {
+    const { hook, drop } = setup();
+    await drop(file('my_montage.mtg', MTG));
+    act(() => hook.result.current.handleMontageTemplate('LongBipolar_10-20'));
+    expect(hook.result.current.droppedMontage).toEqual({ templateId: 'LongBipolar_10-20' });
+  });
+
   it('clears the montage on resetIntake', async () => {
     const { hook, drop } = setup();
     await drop(file('my_montage.mtg', MTG));

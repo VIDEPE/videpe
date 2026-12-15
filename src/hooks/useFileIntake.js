@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import toast from 'react-hot-toast';
 import { indexBidsFiles, needsSelection } from '@/utils/indexBidsFiles';
-import { readScenes } from '@/utils/videpeScene';
+import { getSceneImages, readScenes } from '@/utils/videpeScene';
 import { isEegRecordingFile } from '@/utils/launchFiles';
 import { sortDroppedFiles } from '@/utils/sortDroppedFiles';
 
@@ -13,10 +13,14 @@ import { sortDroppedFiles } from '@/utils/sortDroppedFiles';
  * @param {boolean} options.isEegLoaded - a recording is shown; a new recording is then skipped.
  * @param {(files: File[]) => Promise} options.handleEegFiles - useEegFileIntake's handler
  *   (recording, electrode positions, inverse solutions, montages).
- * @param {(files: File[]) => Promise} options.loadImagingFiles - loads imaging into the empty
- *   Neuroimaging panel.
+ * @param {(templateId: string) => void} options.handleMontageTemplate - applies a bundled montage
+ *   template, for a scene that names one (from useEegFileIntake).
+ * @param {(files: File[], sceneImages: Object[]) => Promise} options.loadImagingFiles - loads
+ *   imaging into the empty Neuroimaging panel. `sceneImages`: the images among the files that a
+ *   scene lists, with their settings (see getSceneImages).
  * @param {{ current: ((files: File[]) => Promise) | null }} options.appendImagingFilesRef - set by
- *   NiiViewer to its own handler, which adds layers to the ones already shown.
+ *   NiiViewer to its own handler, which adds layers to the ones already shown. Takes the same
+ *   arguments as loadImagingFiles.
  * @param {boolean} options.isImagingLoaded - NiiViewer is shown, so imaging is appended.
  * @returns {Object}
  *   - `handleFiles(items)`: the onFiles for every drop zone, taking the zone's { file, path }
@@ -24,11 +28,13 @@ import { sortDroppedFiles } from '@/utils/sortDroppedFiles';
  *     loading, or once the selection screen is opened.
  *   - `selectionIndex`: the BIDS index for the selection screen (BidsSelectionDialog), or null
  *     while it's closed.
- *   - `handleSelectionLoad(items)` / `handleSelectionCancel()`: the screen's Load and Cancel.
+ *   - `handleSelectionLoad(items, scene, montageTemplate)` / `handleSelectionCancel()`: the
+ *     screen's Load (see BidsSelectionDialog's onLoad) and Cancel.
  */
 export function useFileIntake({
   isEegLoaded,
   handleEegFiles,
+  handleMontageTemplate,
   loadImagingFiles,
   appendImagingFilesRef,
   isImagingLoaded,
@@ -36,8 +42,9 @@ export function useFileIntake({
   // The BIDS index of a drop that offers a choice, while the selection screen shows it
   const [selectionIndex, setSelectionIndex] = useState(null);
 
-  // Sends the items to the viewers that open them
-  const loadItems = async (items) => {
+  // Sends the items to the viewers that open them; the scene they were picked through (if any)
+  // gives its images their settings
+  const loadItems = async (items, scene = null) => {
     // The viewers only need the Files; the paths were for choosing what to load (BIDS)
     const files = items.map((item) => item.file);
 
@@ -68,10 +75,11 @@ export function useFileIntake({
 
     // Imaging is added to what's already shown (NiiViewer's own handler), or loaded fresh
     if (imagingFiles.length > 0) {
+      const sceneImages = getSceneImages(scene, items);
       loads.push(
         isImagingLoaded
-          ? appendImagingFilesRef.current?.(imagingFiles)
-          : loadImagingFiles(imagingFiles)
+          ? appendImagingFilesRef.current?.(imagingFiles, sceneImages)
+          : loadImagingFiles(imagingFiles, sceneImages)
       );
     }
 
@@ -104,9 +112,11 @@ export function useFileIntake({
   };
 
   // The selection screen's Load: closes it and loads the picked items
-  const handleSelectionLoad = async (items) => {
+  const handleSelectionLoad = async (items, scene, montageTemplate) => {
     setSelectionIndex(null);
-    await loadItems(items);
+    // Before the recording, like a montage file: EegViewer applies it once it shows the recording
+    if (montageTemplate) handleMontageTemplate(montageTemplate);
+    await loadItems(items, scene);
   };
 
   const handleSelectionCancel = () => setSelectionIndex(null);

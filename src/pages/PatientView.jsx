@@ -153,6 +153,7 @@ export const PatientView = () => {
     customElecPosFileName,
     droppedMontage,
     handleElecPosFile,
+    handleMontageTemplate,
     handleEegFiles,
     resetIntake,
   } = useEegFileIntake({
@@ -289,11 +290,12 @@ export const PatientView = () => {
   // Handler for when imaging files are dropped or selected. It reads the files as ArrayBuffers and prepares them for visualization, updating state accordingly.
   // Shows the loading toast from the drop: converting a DICOM series can take seconds before
   // NiiViewer mounts and takes over the toast (same id) to turn it into its success message.
-  const loadImagingFiles = async (files) => {
+  // `sceneImages`: the images among them that a scene lists, with their settings (see filesToLayers).
+  const loadImagingFiles = async (files, sceneImages) => {
     setIsLoading(true);
     toast.loading('Loading imaging data…', { id: NII_LOADING_TOAST_ID });
     try {
-      const result = await filesToLayers(files);
+      const result = await filesToLayers(files, sceneImages);
       setLayers(result);
       // nothing to show, so NiiViewer won't mount to take the toast over
       if (result.length === 0) toast.dismiss(NII_LOADING_TOAST_ID);
@@ -309,6 +311,7 @@ export const PatientView = () => {
     {
       isEegLoaded: Boolean(eeg),
       handleEegFiles,
+      handleMontageTemplate,
       loadImagingFiles,
       appendImagingFilesRef,
       isImagingLoaded: niiViewerHasContent,
@@ -610,7 +613,9 @@ export const PatientView = () => {
                   ...(inverseSolutionFileName
                     ? [{ name: `Inverse solution: ${inverseSolutionFileName}` }]
                     : []),
-                  ...(droppedMontage ? [{ name: `Montage: ${droppedMontage.fileName}` }] : []),
+                  ...(droppedMontage
+                    ? [{ name: `Montage: ${droppedMontage.fileName ?? droppedMontage.templateId}` }]
+                    : []),
                 ]}
                 hint={eegHint}
                 className="h-full min-h-48"

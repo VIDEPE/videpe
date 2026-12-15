@@ -65,6 +65,38 @@ describe('initLayerState', () => {
   });
 });
 
+// Layers of a scene carry the settings it saved (see filesToLayers)
+describe('initialSettings', () => {
+  it('replace the defaults they name, on load and on append', () => {
+    const scenePet = { ...pet, initialSettings: { colormap: 'inferno', opacity: 0.3 } };
+    const loaded = initLayerState([mri, scenePet]);
+    const appended = run(initLayerState([mri]), { type: APPEND_FILE_LAYERS, layers: [scenePet] });
+    [loaded, appended].forEach((state) => {
+      const { settings } = selectEntry(state, 'blob:pet');
+      expect(settings).toMatchObject({ url: 'blob:pet', colormap: 'inferno', opacity: 0.3 });
+      expect(settings.cal_max).toBe(1); // not named, so the default
+    });
+  });
+
+  it('share their meshXRay with every mesh and connectome', () => {
+    const scenePial = { ...pial, initialSettings: { meshXRay: 0.2 } };
+    const state = run(
+      initLayerState(),
+      { type: SYNC_GENERATED_LAYER, url: ELECTRODE_LAYER_URL, layer: electrodes },
+      { type: APPEND_FILE_LAYERS, layers: [fileConnectome, scenePial] }
+    );
+    state.entries.forEach((entry) => expect(entry.settings.meshXRay).toBe(0.2));
+    expectInvariants(state);
+
+    const loaded = run(
+      initLayerState(),
+      { type: SYNC_GENERATED_LAYER, url: ELECTRODE_LAYER_URL, layer: electrodes },
+      { type: LOAD_FILE_LAYERS, layers: [scenePial] }
+    );
+    loaded.entries.forEach((entry) => expect(entry.settings.meshXRay).toBe(0.2));
+  });
+});
+
 describe('LOAD_FILE_LAYERS', () => {
   it('replaces the file layers but keeps the electrode/ESI entries and their settings', () => {
     let state = run(

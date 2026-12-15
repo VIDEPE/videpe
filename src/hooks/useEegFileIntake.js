@@ -56,10 +56,13 @@ import { findDuplicateChannelNames } from '../utils/eegTopographyUtils';
  *   - `droppedMontage` ({fileName, rows, channelTypes}|null) — the last montage file
  *     dropped, parsed (see parseMontageText) but still in the file's own channel spelling,
  *     or `null` if none. A new object per drop, so EegViewer can tell a new drop apart.
+ *     `{ templateId }` instead for a bundled template (see handleMontageTemplate).
  *   - `handleElecPosFile` (file: File) => Promise<void> — parses a single
  *     electrode-position file and, if valid, makes it the active custom electrode set.
  *   - `handleMontageFile` (file: File) => Promise<void> — parses a single montage file
  *     and, if valid, makes it the `droppedMontage`.
+ *   - `handleMontageTemplate` (templateId: string) => void — makes a bundled montage template
+ *     the `droppedMontage`, for a scene that names one.
  *   - `handleEegFiles` (newFiles: FileList|File[]) => Promise<void> — the main entry
  *     point: routes one drop/selection's worth of files (EEG recording files, electrode
  *     positions, inverse solutions, montages, or any mix) to the right handling logic.
@@ -71,7 +74,7 @@ export function useEegFileIntake({ setEeg, setIsLoading, onInverseSolutionFile }
   const [eegHint, setEegHint] = useState(null);
   const [customElectrodes, setCustomElectrodes] = useState([]); // [{label,x,y,z}]
   const [customElecPosFileName, setCustomElecPosFileName] = useState(null);
-  const [droppedMontage, setDroppedMontage] = useState(null); // {fileName, rows, channelTypes}
+  const [droppedMontage, setDroppedMontage] = useState(null); // {fileName, rows, channelTypes} or {templateId}
 
   /**
    * Parses one electrode-position file and, if it contains any usable positions, makes it
@@ -115,6 +118,16 @@ export function useEegFileIntake({ setEeg, setIsLoading, onInverseSolutionFile }
       // Leaves the previous montage as it was, same as the montage editor's Load button
       toast.error(`Error loading montage file:\n${err.message}`);
     }
+  }, []);
+
+  /**
+   * Makes a bundled montage template the `droppedMontage`. Only its id is passed on: the
+   * template's rows depend on how the recording names its channels, which EegViewer works out.
+   *
+   * @param {string} templateId - an id from MONTAGE_TEMPLATES, e.g. 'LongBipolar_10-20'.
+   */
+  const handleMontageTemplate = useCallback((templateId) => {
+    setDroppedMontage({ templateId });
   }, []);
 
   /**
@@ -312,6 +325,7 @@ export function useEegFileIntake({ setEeg, setIsLoading, onInverseSolutionFile }
     droppedMontage,
     handleElecPosFile,
     handleMontageFile,
+    handleMontageTemplate,
     handleEegFiles,
     resetIntake,
   };

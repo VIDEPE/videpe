@@ -795,6 +795,34 @@ describe('PatientView — BIDS selection screen', () => {
     ]);
   });
 
+  it("loads a scene's images with its settings", async () => {
+    renderPatientView();
+    const scene = {
+      videpe: 'scene',
+      version: 1,
+      name: 'Onset',
+      files: {
+        imaging: [{ path: 'sub-02/anat/sub-02_T1w.nii', settings: { colormap: 'inferno' } }],
+      },
+    };
+    const name = 'sub-02_desc-onset.videpe.json';
+    const sceneItem = {
+      file: new File([JSON.stringify(scene)], name),
+      path: `study/derivatives/videpe/sub-02/${name}`,
+    };
+    await act(async () => {
+      await getRawImagingOnFiles()([...TWO_SUBJECTS, sceneItem]);
+    });
+    fireEvent.click(screen.getByRole('radio', { name: /Onset/ }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Load' }));
+    });
+
+    expect(
+      NiiViewer.mock.lastCall[0].layers.map((layer) => [layer.name, layer.initialSettings])
+    ).toEqual([['sub-02_T1w.nii', { colormap: 'inferno' }]]);
+  });
+
   it('closes the selection screen without loading on Cancel', async () => {
     renderPatientView();
 

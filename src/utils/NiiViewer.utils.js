@@ -57,6 +57,33 @@ export const ESI_LAYER_URL = '__esi-source-power__';
 export const DEFAULT_NODE_SCALE = 4;
 export const DEFAULT_EDGE_SCALE = 0.5;
 
+// Bounds for the connectome Node/Edge size sliders. Node radius = node.sizeValue (0-1, data-
+// driven — see convertSourcePowersToConnectome) × nodeScale, so nodeScale is a plain multiplier,
+// not a 0-1 fraction like opacity — this range just covers a sensible on-screen sphere size.
+// Edge radius follows the same pattern from a typically-larger colorValue, hence the smaller range.
+export const NODE_SCALE_STEP = 0.1;
+export const NODE_SCALE_MIN = NODE_SCALE_STEP; // 0 makes NiiVue drop the mesh's 3D render entirely, not just shrink nodes to invisible
+export const NODE_SCALE_MAX = 10;
+export const EDGE_SCALE_STEP = 0.05;
+export const EDGE_SCALE_MIN = EDGE_SCALE_STEP; // same NiiVue quirk as NODE_SCALE_MIN
+export const EDGE_SCALE_MAX = 4;
+
+// The colormaps a layer card's dropdown offers
+export const COLORMAP_OPTIONS = [
+  { value: 'gray', label: 'Grayscale' },
+  { value: 'viridis', label: 'Viridis' },
+  { value: 'cividis', label: 'Cividis' },
+  { value: 'inferno', label: 'Inferno' },
+  { value: 'magma', label: 'Magma' },
+  { value: 'mako', label: 'Mako' },
+  { value: 'rocket', label: 'Rocket' },
+  { value: 'turbo', label: 'Turbo' },
+  { value: 'ct_skull', label: 'CT Skull' },
+  { value: 'ct_head', label: 'CT Head' },
+  { value: 'random', label: 'Random (NiiVue preset)' },
+  { value: 'randomised', label: 'Random (reshuffled each time)' },
+];
+
 // Mesh X-ray default — the starting value for a scene's first mesh/connectome. Exported for the
 // same reason as the scale defaults above: ImagingControls' double-click reset uses it.
 export const DEFAULT_MESH_XRAY = 0.75;
@@ -201,6 +228,44 @@ export const getInitialLayerSettings = (
     cal_max: 1,
     ...(layer.url === ELECTRODE_LAYER_URL ? { electrodeDisplayMode: 'none' } : {}), // Electrodes layer's display-mode dropdown
   }));
+
+const isBoolean = (value) => typeof value === 'boolean';
+const isBetween = (min, max) => (value) =>
+  typeof value === 'number' && value >= min && value <= max;
+
+// The settings a scene can give a file layer, and the values each can have: those its card's
+// controls can show
+const SETTING_CHECKS = {
+  visible: isBoolean,
+  opacity: isBetween(0, 1),
+  colormap: (value) => COLORMAP_OPTIONS.some((option) => option.value === value),
+  invert: isBoolean,
+  showColorbar: isBoolean,
+  cal_min: isBetween(0, 1),
+  cal_max: isBetween(0, 1),
+  meshXRay: isBetween(0, 1),
+  nodeScale: isBetween(NODE_SCALE_MIN, NODE_SCALE_MAX),
+  edgeScale: isBetween(EDGE_SCALE_MIN, EDGE_SCALE_MAX),
+};
+
+/**
+ * The usable part of an image's settings in a scene file, which can be edited by hand: unknown
+ * settings and values out of range are left out, so the layer gets its default for those.
+ *
+ * @param   {Object}  [settings]  e.g. { colormap: 'inferno', opacity: 0.5 }
+ * @return  {Object}              The valid ones, {} when there are none
+ */
+export function cleanLayerSettings(settings) {
+  const cleaned = Object.fromEntries(
+    Object.entries(settings ?? {}).filter(([key, value]) => SETTING_CHECKS[key]?.(value))
+  );
+  // A lower threshold above the upper one: leave out both, as there's no telling which is wrong
+  if (cleaned.cal_min > cleaned.cal_max) {
+    delete cleaned.cal_min;
+    delete cleaned.cal_max;
+  }
+  return cleaned;
+}
 
 // ─── Colormaps, thresholds + colorbars ──────────────────────────────────────
 
@@ -532,10 +597,26 @@ async function dicomFilesToLayers(dicomFiles) {
  * DICOM files are converted to NIfTI as a group (see isDicomFile/dicomFilesToLayers).
  *
  * @param   {FileList|File[]}  files  The dropped or selected files
- * @return  {Promise<Object[]>}       The layers, each with a blob: url; the other files' layers
- *                                    first, then the converted DICOM series
+ * @param   {{ files: File[], settings: Object }[]}  [sceneImages]  The images among `files` that
+ *                                    a scene lists (see getSceneImages)
+ * @return  {Promise<Object[]>}       The layers, each with a blob: url: the scene's images in its
+ *                                    order, with its settings as `initialSettings`, then the
+ *                                    other files' layers, then the converted DICOM series
  */
-export async function filesToLayers(files) {
+export async function filesToLayers(files, sceneImages = []) {
+  if (sceneImages.length > 0) {
+    // One image at a time, as a converted DICOM series no longer tells which files it came from
+    const layers = [];
+    for (const image of sceneImages) {
+      const initialSettings = cleanLayerSettings(image.settings);
+      const imageLayers = await filesToLayers(image.files);
+      layers.push(...imageLayers.map((layer) => ({ ...layer, initialSettings })));
+    }
+    const sceneFiles = new Set(sceneImages.flatMap((image) => image.files));
+    const otherFiles = Array.from(files).filter((file) => !sceneFiles.has(file));
+    return [...layers, ...(await filesToLayers(otherFiles))];
+  }
+
   const fileArray = Array.from(files);
   const dicomFlags = await Promise.all(fileArray.map(isDicomFile)); // real true/false values, resolved
 

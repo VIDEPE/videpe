@@ -36,6 +36,8 @@
 //                  the ESI layer in connectome mode ({ nodes, edges: [], boundMin, boundMax }),
 //                  or a .jcon/.json file (no nodes/edges here — they're read from its url)
 //                The ESI layer in volume mode is an image volume carrying its raw NIfTI `bytes`.
+//              A file layer loaded through a scene also has `initialSettings`: the settings saved
+//              in that scene, which replace the defaults below when its entry is made.
 //   settings — how to show it: what the user changes on the card. Created by
 //              getInitialLayerSettings, e.g.
 //                { url, visible: true, opacity: 0.6, colormap: 'gray', invert: false,
@@ -117,8 +119,9 @@ function currentMeshXRay(entries) {
 }
 
 /**
- * Builds new entries, with default settings, for layers joining the list. Every default is
- * created here — callers never seed their own fallback.
+ * Builds new entries for layers joining the list, with default settings, or a scene's where the
+ * layer has them (`initialSettings`). Every default is created here — callers never seed their
+ * own fallback.
  *
  * @param {Array} layers - the layers to wrap in entries.
  * @param {number} startIndex - the position the first of them takes among all layers; only the
@@ -134,8 +137,29 @@ function makeEntries(layers, startIndex, state, entriesForXRay) {
     // The ESI layer's mode (and its 0.9 volume-mode opacity) follows the last chosen mode.
     const isEsiVolumeMode = layer.url === ESI_LAYER_URL ? state.lastEsiVolumeMode : undefined;
     const [settings] = getInitialLayerSettings([layer], startIndex + i, isEsiVolumeMode, meshXRay);
-    return { url: layer.url, layer, settings };
+    return { url: layer.url, layer, settings: { ...settings, ...layer.initialSettings } };
   });
+}
+
+/**
+ * Keeps meshXRay shared when layers from a scene join: the scene's value goes to every mesh and
+ * connectome, also those already there.
+ *
+ * @param {Array} entries - all entries, the new ones included.
+ * @param {Array} layers - the new layers.
+ * @returns {Array} the entries, unchanged when no new mesh or connectome brings a meshXRay.
+ */
+function shareSceneMeshXRay(entries, layers) {
+  const meshXRay = layers
+    .filter((layer) => !isImageVolumeLayer(layer))
+    .map((layer) => layer.initialSettings?.meshXRay)
+    .find((value) => value !== undefined);
+  if (meshXRay === undefined) return entries;
+  return entries.map((entry) =>
+    isImageVolumeLayer(entry.layer)
+      ? entry
+      : { ...entry, settings: { ...entry.settings, meshXRay } }
+  );
 }
 
 /**
@@ -180,12 +204,12 @@ export function layerReducer(state, action) {
       const kept = state.entries.filter((entry) => isGeneratedLayerUrl(entry.url));
       // New file layers start at index 0, so the first one is fully opaque again.
       const fileEntries = makeEntries(action.layers, 0, state, kept);
-      return withEntries(state, [...fileEntries, ...kept]);
+      return withEntries(state, shareSceneMeshXRay([...fileEntries, ...kept], action.layers));
     }
 
     case APPEND_FILE_LAYERS: {
       const added = makeEntries(action.layers, state.entries.length, state, state.entries);
-      return withEntries(state, [...state.entries, ...added]);
+      return withEntries(state, shareSceneMeshXRay([...state.entries, ...added], action.layers));
     }
 
     case REMOVE_LAYERS: {

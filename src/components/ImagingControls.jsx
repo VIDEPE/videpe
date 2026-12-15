@@ -11,22 +11,18 @@ import {
   DEFAULT_NODE_SCALE,
   DEFAULT_EDGE_SCALE,
   DEFAULT_MESH_XRAY,
+  NODE_SCALE_STEP,
+  NODE_SCALE_MIN,
+  NODE_SCALE_MAX,
+  EDGE_SCALE_STEP,
+  EDGE_SCALE_MIN,
+  EDGE_SCALE_MAX,
+  COLORMAP_OPTIONS,
 } from '@/utils/NiiViewer.utils';
 import { isFileConnectomeLayer } from '@/state/layerState';
 import { useDoubleClickToDefault } from '@/hooks/useSingleAndDoubleClick';
 import { emptySpaceDoubleClickProps } from '@/utils/emptySpaceDoubleClick';
 import { cn } from '@/utils/utils';
-
-// Bounds for the connectome Node/Edge size sliders. Node radius = node.sizeValue (0-1, data-
-// driven — see convertSourcePowersToConnectome) × nodeScale, so nodeScale is a plain multiplier,
-// not a 0-1 fraction like opacity — this range just covers a sensible on-screen sphere size.
-// Edge radius follows the same pattern from a typically-larger colorValue, hence the smaller range.
-const NODE_SCALE_STEP = 0.1;
-const NODE_SCALE_MIN = NODE_SCALE_STEP; // 0 makes NiiVue drop the mesh's 3D render entirely, not just shrink nodes to invisible
-const NODE_SCALE_MAX = 10;
-const EDGE_SCALE_STEP = 0.05;
-const EDGE_SCALE_MIN = EDGE_SCALE_STEP; // same NiiVue quirk as NODE_SCALE_MIN
-const EDGE_SCALE_MAX = 4;
 
 // Where a slider's default value sits along its track, as a 0-100 percent — used to place the
 // DefaultMarker tick so users can see where to drag back to.
@@ -54,21 +50,6 @@ const DefaultMarker = ({ percent }) => (
     aria-hidden="true"
   />
 );
-
-const COLORMAP_OPTIONS = [
-  { value: 'gray', label: 'Grayscale' },
-  { value: 'viridis', label: 'Viridis' },
-  { value: 'cividis', label: 'Cividis' },
-  { value: 'inferno', label: 'Inferno' },
-  { value: 'magma', label: 'Magma' },
-  { value: 'mako', label: 'Mako' },
-  { value: 'rocket', label: 'Rocket' },
-  { value: 'turbo', label: 'Turbo' },
-  { value: 'ct_skull', label: 'CT Skull' },
-  { value: 'ct_head', label: 'CT Head' },
-  { value: 'random', label: 'Random (NiiVue preset)' },
-  { value: 'randomised', label: 'Random (reshuffled each time)' },
-];
 
 const ToggleSwitch = ({ checked, disabled, onChange, 'aria-label': ariaLabel, title }) => (
   <button

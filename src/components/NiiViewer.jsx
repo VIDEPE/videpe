@@ -456,7 +456,8 @@ export const NiiViewer = ({
   );
 
   // Loads files dropped into this component's own drop zone, appending them alongside whatever's already loaded.
-  const appendImagingFiles = async (files) => {
+  // `sceneImages`: the images among them that a scene lists, with their settings (see filesToLayers).
+  const appendImagingFiles = async (files, sceneImages) => {
     if (!nvRef.current) return;
     setIsLoading(true);
     setHasLoadError(false); // this internal-dropzone path never touches `layers`, so the effect above won't reset it
@@ -465,7 +466,7 @@ export const NiiViewer = ({
       // A dropped .dcm file runs dcm2niix conversion inside filesToLayers, which can reject on
       // corrupt/unsupported data — every other format just wraps the File in a blob: URL and
       // can't fail. PatientView's loadImagingFiles guards the same call for the same reason.
-      newLayers = await filesToLayers(files);
+      newLayers = await filesToLayers(files, sceneImages);
     } catch (err) {
       setHasLoadError(true);
       toast.error(`Error loading imaging data:\n${err.message}`);

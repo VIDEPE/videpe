@@ -196,7 +196,7 @@ export const EegViewer = ({
   esiChannelTotalCount, // paired with esiChannelMatchCount for the Inverse Solution status LED
   isEsiChannelMatchGoodForLed = false, // true only for a *full* match — a partial match means ESI can't compute at all
   esiSeegChannelNames = [], // which of the model's own channels are matched by name but themselves typed SEEG — explains an amber/disabled state a bare match count can't
-  droppedMontage = null, // {fileName, rows, channelTypes} — owned by PatientView (useEegFileIntake), the last .mtg file dropped; applied once per new drop
+  droppedMontage = null, // {fileName, rows, channelTypes} — owned by PatientView (useEegFileIntake), the last .mtg file dropped, or {templateId} for a scene's montage template; applied once per new drop
   onElecPosFile,
   onElectrodeSnapshotChange,
   onChannelSnapshotChange,
@@ -542,6 +542,21 @@ export const EegViewer = ({
     setGlobalFilters(nextGlobalFilters);
   };
 
+  // Applies the droppedMontage prop: a parsed file, or the template a scene names by id
+  const applyDroppedMontage = ({ fileName, templateId, ...montage }) => {
+    if (!templateId) {
+      applyMontageFile({ name: fileName, ...remapMontageToRecording(montage, channelNames) });
+      return;
+    }
+    const template = montageTemplates.find(({ id }) => id === templateId);
+    if (template)
+      applyMontageFile(template); // already in the recording's spelling
+    else
+      toast(`Montage template "${templateId}" isn't available for this recording.`, {
+        icon: '⚠️',
+      });
+  };
+
   // Applies a montage file dropped in either dropzone, through the same path as a bundled template:
   // converted to the recording's spelling first (like the montage editor's Load button), so a
   // file written with Fp1 works on a recording with FP1. Runs on mount too, for a file dropped
@@ -551,10 +566,7 @@ export const EegViewer = ({
   useEffect(() => {
     if (!droppedMontage || appliedDroppedMontageRef.current === droppedMontage) return;
     appliedDroppedMontageRef.current = droppedMontage;
-    applyMontageFile({
-      name: droppedMontage.fileName,
-      ...remapMontageToRecording(droppedMontage, channelNames),
-    });
+    applyDroppedMontage(droppedMontage);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- apply once per new drop only, not on every channelNames/channelSettings change
   }, [droppedMontage]);
 

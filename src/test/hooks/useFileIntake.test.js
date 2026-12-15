@@ -20,11 +20,13 @@ function setup(options = {}) {
   const loadImagingFiles = vi.fn().mockResolvedValue(undefined);
   const appendImagingFiles = vi.fn().mockResolvedValue(undefined);
   const appendImagingFilesRef = { current: appendImagingFiles };
+  const handleMontageTemplate = vi.fn();
   const { result } = renderHook(() =>
     useFileIntake({
       isEegLoaded: false,
       isImagingLoaded: false,
       handleEegFiles,
+      handleMontageTemplate,
       loadImagingFiles,
       appendImagingFilesRef,
       ...options,
@@ -34,6 +36,7 @@ function setup(options = {}) {
     result, // for the state that changes after a drop (the selection screen's index)
     handleFiles: result.current.handleFiles,
     handleEegFiles,
+    handleMontageTemplate,
     loadImagingFiles,
     appendImagingFiles,
   };
@@ -173,6 +176,29 @@ describe('useFileIntake — BIDS selection screen', () => {
     expect(result.current.selectionIndex).toBeNull();
     expect(names(handleEegFiles.mock.calls[0][0])).toEqual(['sub-01_task-sleep_eeg.edf']);
     expect(names(loadImagingFiles.mock.calls[0][0])).toEqual(['sub-01_T1w.nii.gz']);
+  });
+
+  it("hands on the scene's imaging settings and montage template", async () => {
+    const imaging = [
+      { path: 'sub-01/anat/sub-01_T1w.nii.gz', settings: { opacity: 0.5 } },
+      { path: 'sub-01/anat/sub-01_T2w.nii.gz', settings: {} }, // not picked
+    ];
+    const scene = { name: '', files: { imaging }, view: {} };
+    const sceneImages = [{ files: [TWO_RECORDINGS[2].file], settings: { opacity: 0.5 } }];
+
+    const fresh = setup();
+    await act(() =>
+      fresh.result.current.handleSelectionLoad(TWO_RECORDINGS.slice(1), scene, 'LongBipolar_10-20')
+    );
+    expect(fresh.handleMontageTemplate).toHaveBeenCalledWith('LongBipolar_10-20');
+    expect(fresh.loadImagingFiles.mock.calls[0][1]).toEqual(sceneImages);
+
+    const loaded = setup({ isImagingLoaded: true });
+    await act(() =>
+      loaded.result.current.handleSelectionLoad(TWO_RECORDINGS.slice(1), scene, null)
+    );
+    expect(loaded.handleMontageTemplate).not.toHaveBeenCalled();
+    expect(loaded.appendImagingFiles.mock.calls[0][1]).toEqual(sceneImages);
   });
 
   it('closes the screen without loading on cancel', async () => {

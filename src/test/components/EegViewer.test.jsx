@@ -2876,6 +2876,34 @@ describe('EegViewer — file-backed montage templates', () => {
     montageTemplatesMock.current = [makeTemplate(TEMPLATE_MTG_TEXT)];
   });
 
+  // A scene names its template by id (see useEegFileIntake's handleMontageTemplate)
+  it('applies the template a scene names, and says so when this recording has none by that id', async () => {
+    const { default: toast } = await import('react-hot-toast');
+    toast.mockClear();
+    const provider = makeProvider();
+    const viewer = (templateId) => (
+      <EegViewer
+        provider={provider}
+        channelNames={provider.channelNames}
+        droppedMontage={{ templateId }}
+      />
+    );
+    const { rerender } = render(viewer('test-template'));
+    await act(async () => {});
+    expect(screen.getByTestId('montage-template-select')).toHaveValue('test-template');
+    expect(toast).not.toHaveBeenCalledWith(
+      expect.stringMatching(/isn't available/),
+      expect.anything()
+    );
+
+    rerender(viewer('other-template'));
+    expect(toast).toHaveBeenCalledWith(
+      expect.stringMatching(/other-template.*isn't available/),
+      expect.anything()
+    );
+    expect(screen.getByTestId('montage-template-select')).toHaveValue('test-template');
+  });
+
   const optionValues = () =>
     Array.from(screen.getByTestId('montage-template-select').options).map((o) => o.value);
 

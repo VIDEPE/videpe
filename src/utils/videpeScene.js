@@ -23,7 +23,7 @@ import { getCompanionDefaults, getSessionDefaults } from '@/utils/indexBidsFiles
 // - `settings`, `electrodes` and `esi` use the layer cards' setting names (see layerState.js).
 //   The electrodes and ESI layers are under `view` because they're made from the EEG, not files.
 // Unknown keys are ignored, so a newer version still loads what this one understands.
-// `view` and `settings` are only read so far, not applied yet.
+// `view` is only read so far, not applied yet.
 
 /**
  * Reads a scene file's text.
@@ -145,8 +145,8 @@ export function findSceneSession(index, scene) {
  * @returns {{ recording, companions, imaging, missing }}
  *   - `recording`, `companions`, `imaging`: as getSessionDefaults and getCompanionDefaults
  *     return them, with the scene's choices selected. A scene file outside the session's
- *     candidates is added to them. A montage template has no file, so no montage file is
- *     selected.
+ *     candidates is added to them. A montage template is one of the montage candidates too:
+ *     { path, source, template }, with its id as `template` and no `item`, as it has no file.
  *   - `missing`: the scene's paths the drop doesn't hold, in the scene's order.
  */
 export function getSceneDefaults(index, scene, session) {
@@ -182,6 +182,18 @@ export function getSceneDefaults(index, scene, session) {
     inverseSolution: companion('inverseSolution', files.inverseSolution),
     montage: companion('montage', files.montage?.path ?? null),
   };
+  const templateId = files.montage?.template;
+  if (recording && templateId && !files.montage.path) {
+    const template = {
+      path: `template:${templateId}`,
+      source: 'VIDEPE templates',
+      template: templateId,
+    };
+    companions.montage = {
+      candidates: [...companions.montage.candidates, template],
+      selected: template,
+    };
+  }
 
   // Images by their id, so a DICOM series is found by its folder
   const sceneImages = files.imaging
@@ -201,4 +213,26 @@ export function getSceneDefaults(index, scene, session) {
     imaging,
     missing,
   };
+}
+
+/**
+ * The scene's images among the picked files, so they load with the scene's settings.
+ *
+ * @param {ReturnType<typeof parseScene> | null} scene - null when no scene was picked.
+ * @param {{ file: File, path: string }[]} items - the picked files.
+ * @returns {{ files: File[], settings: Object }[]} one per image, in the scene's order, with
+ *   all its files (a DICOM series has many). Images that weren't picked are left out.
+ */
+export function getSceneImages(scene, items) {
+  if (!scene) return [];
+  const folderOf = (path) => path.split('/').slice(0, -1).join('/');
+  return scene.files.imaging
+    .map(({ path, settings }) => ({
+      // A DICOM series is listed by its folder
+      files: items
+        .filter((item) => isSamePath(item.path, path) || isSamePath(folderOf(item.path), path))
+        .map((item) => item.file),
+      settings,
+    }))
+    .filter(({ files }) => files.length > 0);
 }

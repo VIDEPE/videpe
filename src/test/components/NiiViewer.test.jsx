@@ -894,6 +894,32 @@ describe('filesToLayers', () => {
     expect(dicomLoader).toHaveBeenCalledWith([expect.objectContaining({ name: 'IM0001.dcm' })]);
   });
 
+  it("puts a scene's images first, in the scene's order and with its settings", async () => {
+    const [t1, t2, pial] = ['a_T1w.nii', 'a_T2w.nii', 'lh.gii'].map(makeFile);
+    const layers = await filesToLayers(
+      [t1, t2, pial],
+      [
+        { files: [pial], settings: { meshXRay: 0.4 } },
+        { files: [t2], settings: { colormap: 'inferno', opacity: 9 } },
+      ]
+    );
+    expect(layers.map((l) => [l.name, l.initialSettings])).toEqual([
+      ['lh.gii', { meshXRay: 0.4 }],
+      ['a_T2w.nii', { colormap: 'inferno' }],
+      ['a_T1w.nii', undefined],
+    ]);
+  });
+
+  it("converts each of a scene's DICOM series apart, so each gets its own settings", async () => {
+    dicomLoader.mockImplementation(async ([file]) => [
+      { name: `${file.name}.nii`, data: new ArrayBuffer(8) },
+    ]);
+    const [a, b] = ['A1.dcm', 'B1.dcm'].map(makeFile);
+    const layers = await filesToLayers([a, b], [{ files: [b], settings: { opacity: 0.5 } }]);
+    expect(dicomLoader.mock.calls).toEqual([[[b]], [[a]]]);
+    expect(layers.map((l) => l.initialSettings)).toEqual([{ opacity: 0.5 }, undefined]);
+  });
+
   it('does not call dicomLoader when no .dcm files are dropped', async () => {
     await filesToLayers([makeFile('brain_T1w.nii.gz')]);
     expect(dicomLoader).not.toHaveBeenCalled();

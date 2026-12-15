@@ -16,6 +16,7 @@ import {
   isAnyColorbarActive,
   makeRandomColormap,
   applyColormap,
+  cleanLayerSettings,
   MAX_RANDOM_COLORMAP_LABELS,
   ESI_LAYER_URL,
   computeAzimuthElevation,
@@ -184,6 +185,47 @@ describe('fractionToCalValue', () => {
 
   it('works with a negative boundMin', () => {
     expect(fractionToCalValue(0.5, -10, 10)).toBe(0);
+  });
+});
+
+describe('cleanLayerSettings', () => {
+  it('keeps every setting a layer card can hold', () => {
+    const settings = {
+      visible: false,
+      opacity: 0.5,
+      colormap: 'randomised',
+      invert: true,
+      showColorbar: true,
+      cal_min: 0.2,
+      cal_max: 0.8,
+      meshXRay: 0,
+      nodeScale: 2,
+      edgeScale: 0.1,
+    };
+    expect(cleanLayerSettings(settings)).toEqual(settings);
+  });
+
+  it('drops unknown settings and values the cards could not show', () => {
+    expect(
+      cleanLayerSettings({
+        url: 'blob:other',
+        opacity: 1.5,
+        meshXRay: '0.5',
+        cal_min: -1,
+        nodeScale: 0,
+        visible: 'yes',
+        colormap: 'hot', // a NiiVue colormap the dropdown doesn't offer
+      })
+    ).toEqual({});
+    expect(cleanLayerSettings({ cal_min: 0.8, cal_max: 0.2, invert: true })).toEqual({
+      invert: true,
+    });
+  });
+
+  it('is empty for settings that are left out or not an object', () => {
+    expect(cleanLayerSettings(undefined)).toEqual({});
+    expect(cleanLayerSettings(null)).toEqual({});
+    expect(cleanLayerSettings('gray')).toEqual({});
   });
 });
 

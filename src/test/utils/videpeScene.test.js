@@ -1,6 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import { indexBidsFiles } from '@/utils/indexBidsFiles';
-import { findSceneSession, getSceneDefaults, parseScene, readScenes } from '@/utils/videpeScene';
+import {
+  findSceneSession,
+  getSceneDefaults,
+  getSceneImages,
+  parseScene,
+  readScenes,
+} from '@/utils/videpeScene';
 
 // A dropped { file, path } item, as the drop zones hand it on
 const item = (path) => ({ file: new File(['x'], path.split('/').pop()), path });
@@ -220,12 +226,48 @@ describe('getSceneDefaults', () => {
     expect(defaults.recording.selected).toBeNull();
   });
 
-  it('selects a montage template by leaving the montage file empty', () => {
+  it('offers and selects a montage template next to the montage files', () => {
     const defaults = defaultsFor({
       recording: 'sub-01/ses-1/eeg/sub-01_ses-1_task-rest_eeg.vhdr',
       montage: { template: 'LongBipolar_10-20' },
     });
-    expect(defaults.companions.montage.selected).toBeNull();
+    const { candidates, selected } = defaults.companions.montage;
+    expect(selected.template).toBe('LongBipolar_10-20');
+    expect(candidates).toContain(selected);
     expect(defaults.missing).toEqual([]);
+  });
+});
+
+describe('getSceneImages', () => {
+  it("pairs each of the scene's images with its picked files, in the scene's order", () => {
+    const picked = items(
+      'study/sub-01/eeg/sub-01_eeg.edf',
+      'study/sub-01/anat/sub-01_T1w.nii',
+      'study/sub-01/anat/sub-01_T2w.nii',
+      'study/sourcedata/sub-01/anat/MPRAGE/IM1.dcm',
+      'study/sourcedata/sub-01/anat/MPRAGE/IM2.dcm'
+    );
+    const content = parseScene(
+      scene({
+        imaging: [
+          { path: 'sourcedata/sub-01/anat/MPRAGE', settings: { opacity: 0.5 } }, // a DICOM folder
+          { path: 'sub-01/anat/sub-01_FLAIR.nii' }, // not picked
+          { path: 'sub-01/anat/sub-01_T1w.nii', settings: { colormap: 'gray' } },
+        ],
+      })
+    );
+    expect(
+      getSceneImages(content, picked).map(({ files, settings }) => [
+        files.map((f) => f.name),
+        settings,
+      ])
+    ).toEqual([
+      [['IM1.dcm', 'IM2.dcm'], { opacity: 0.5 }],
+      [['sub-01_T1w.nii'], { colormap: 'gray' }],
+    ]);
+  });
+
+  it('is empty without a scene', () => {
+    expect(getSceneImages(null, items('sub-01/anat/sub-01_T1w.nii'))).toEqual([]);
   });
 });
