@@ -37,6 +37,20 @@ describe('useChannelSettings — initial bad channels', () => {
   });
 });
 
+describe('useChannelSettings — initial channel types', () => {
+  it("starts with the given types, also after the recording's default type changes", () => {
+    const channelNames = ['Fp1', 'Fp2'];
+    const { result, rerender } = renderHook(
+      ({ defaultType }) => useChannelSettings(channelNames, defaultType, [], { Fp2: 'other' }),
+      { initialProps: { defaultType: 'eeg' } }
+    );
+    const types = () => channelNames.map((name) => result.current.channelSettings[name].type);
+    expect(types()).toEqual(['eeg', 'other']);
+    rerender({ defaultType: 'seeg' });
+    expect(types()).toEqual(['seeg', 'other']);
+  });
+});
+
 describe('useChannelSettings — defaultType changes', () => {
   // Regression guard: isIntracranial detection resolves asynchronously and often changes
   // defaultType a render or two after channelNames first arrives, once the earlier seed

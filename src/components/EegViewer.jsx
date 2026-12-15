@@ -56,6 +56,7 @@ import { useMontageChannels } from '@/hooks/useMontage';
 import { useMontageTemplates } from '@/hooks/useMontageTemplates';
 import { useTimepointSnapshot } from '@/hooks/useTimepointSnapshot';
 import { useRowResize } from '@/hooks/useRowResize';
+import { useSceneChannelScroll } from '@/hooks/useSceneChannelScroll';
 import { DEFAULT_GLOBAL_FILTERS, countChannelsByType } from '@/utils/channelTypes';
 
 import { EegTopoViewer } from '@/components/EegTopoViewer';
@@ -504,6 +505,14 @@ export const EegViewer = ({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- updateVisibleChannelCount isn't memoized
   }, [visibleChannelCount, displayRows.length]);
+
+  // Opens the channel list scrolled to where a scene has it
+  useSceneChannelScroll({
+    containerRef,
+    firstVisibleChannel: recordingView?.firstVisibleChannel ?? null,
+    rowHeight: eegIsStacked ? 0 : plotHeight,
+    rowCount: displayRows.length,
+  });
 
   // Applies a parsed montage file: a bundled template picked in the dropdown, or a file dropped
   // in a dropzone or passed on launch. `montage` is { name, rows, channelTypes }, already in the
@@ -1780,6 +1789,7 @@ export const EegViewer = ({
           globalFilters={globalFilters}
           channelCountByType={channelCountByType}
           hasMontageRowFilters={hasMontageRowFilters}
+          openingLayout={recordingView?.topographyWindow}
         />
       )}
       {/* Floating EEG Global Filters Editor */}

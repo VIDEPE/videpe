@@ -92,6 +92,29 @@ describe('SplitPane — layout (a scene)', () => {
     rerender(pane(null)); // no scene any more: nothing changes
     expect(getLeftPanel().style.width).toBe('100%');
   });
+
+  it('sizes and swaps the panels, and goes back to the defaults for a layout without', () => {
+    const { rerender } = render(pane({ maximized: null, leftPercent: 70, swapped: true }));
+    expect(getLeftPanel().style.width).toBe('70%'); // also when it's shown on the right
+    expect(getLeftPanel().style.order).toBe('3');
+    rerender(pane({ maximized: null, leftPercent: null, swapped: false }));
+    expect(getLeftPanel().style.width).toBe('50%');
+    expect(getLeftPanel().style.order).toBe('1');
+  });
+
+  it("keeps the panels' minimum width", () => {
+    const { rerender } = render(pane({ maximized: null, leftPercent: 95, swapped: false }));
+    expect(getLeftPanel().style.width).toBe('75%');
+    rerender(pane({ maximized: null, leftPercent: 5, swapped: true }));
+    expect(getLeftPanel().style.width).toBe('25%');
+  });
+
+  it("keeps the layout's split after a click on the divider that doesn't move it", () => {
+    render(pane({ maximized: null, leftPercent: 70, swapped: false }));
+    fireEvent.mouseDown(getDivider());
+    fireEvent.mouseUp(window);
+    expect(getLeftPanel().style.width).toBe('70%');
+  });
 });
 
 describe('SplitPane — maximize', () => {

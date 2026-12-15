@@ -4,17 +4,32 @@ import { usePointerDrag } from './usePointerDrag';
 // The window's opening layout, fitted to the screen: shrunk to fit and moved fully on screen,
 // and maximized when the screen is smaller than the minimum size (e.g. a phone), so the title
 // bar's buttons are never off screen
-function fitToScreen({ defaultPosition, defaultSize, minSize }) {
+function fitToScreen({ defaultPosition, defaultSize, minSize, openingLayout }) {
   const screen = { width: window.innerWidth, height: window.innerHeight };
+  let wantedPosition = defaultPosition;
+  let wantedSize = defaultSize;
+  // A scene's layout, from % of the screen to px
+  if (openingLayout) {
+    const { x, y, width, height } = openingLayout;
+    const toPx = (percent, total) => Math.round((percent / 100) * total);
+    wantedPosition = { x: toPx(x, screen.width), y: toPx(y, screen.height) };
+    wantedSize = {
+      width: Math.max(minSize.width, toPx(width, screen.width)),
+      height: Math.max(minSize.height, toPx(height, screen.height)),
+    };
+  }
   const size = {
-    width: Math.min(defaultSize.width, screen.width),
-    height: Math.min(defaultSize.height, screen.height),
+    width: Math.min(wantedSize.width, screen.width),
+    height: Math.min(wantedSize.height, screen.height),
   };
   return {
-    isMaximized: screen.width < minSize.width || screen.height < minSize.height,
+    isMaximized:
+      Boolean(openingLayout?.maximized) ||
+      screen.width < minSize.width ||
+      screen.height < minSize.height,
     position: {
-      x: Math.max(0, Math.min(defaultPosition.x, screen.width - size.width)),
-      y: Math.max(0, Math.min(defaultPosition.y, screen.height - size.height)),
+      x: Math.max(0, Math.min(wantedPosition.x, screen.width - size.width)),
+      y: Math.max(0, Math.min(wantedPosition.y, screen.height - size.height)),
     },
     size,
   };
@@ -28,6 +43,9 @@ function fitToScreen({ defaultPosition, defaultSize, minSize }) {
  * @param {{x: number, y: number}} options.defaultPosition - px, the window's top-left corner on open.
  * @param {{width: number, height: number}} options.defaultSize - px, the window's size on open.
  * @param {{width: number, height: number}} options.minSize - px, resizing stops here.
+ * @param {{x: number, y: number, width: number, height: number, maximized: boolean}|null}
+ *   [options.openingLayout] - where a scene has the window, in % of the screen, instead of the
+ *   defaults. Only read on open.
  * @returns {Object}
  *   - `isMaximized` (boolean) and `toggleMaximize` (Function) — for the title bar's maximize button.
  *   - `windowProps` ({className, style}) — spread onto the window's outer element.
@@ -35,9 +53,11 @@ function fitToScreen({ defaultPosition, defaultSize, minSize }) {
  *     (and give it touch-none, so dragging it doesn't scroll the page).
  *   - `handleResizeStart` (Function) — `(event, direction)`, for WindowResizeHandles' `onResizeStart`.
  */
-export function useFloatingWindow({ defaultPosition, defaultSize, minSize }) {
+export function useFloatingWindow({ defaultPosition, defaultSize, minSize, openingLayout = null }) {
   const dragOffset = useRef(null);
-  const [opening] = useState(() => fitToScreen({ defaultPosition, defaultSize, minSize }));
+  const [opening] = useState(() =>
+    fitToScreen({ defaultPosition, defaultSize, minSize, openingLayout })
+  );
   const [isMaximized, setIsMaximized] = useState(opening.isMaximized);
   const [position, setPosition] = useState(opening.position);
   const [size, setSize] = useState(opening.size);

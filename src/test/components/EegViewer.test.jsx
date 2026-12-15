@@ -3012,10 +3012,12 @@ describe("EegViewer — a scene's recording view", () => {
   const renderWithView = async (
     recordingView,
     provider = makeProvider(),
-    droppedMontage = null
+    droppedMontage = null,
+    props = {}
   ) => {
     render(
       <EegViewer
+        {...props}
         provider={provider}
         channelNames={provider.channelNames}
         droppedMontage={droppedMontage}
@@ -3074,6 +3076,44 @@ describe("EegViewer — a scene's recording view", () => {
     expect(screen.getByLabelText('Number of channels displayed')).toHaveValue(2);
   });
 
+  describe('scrolled to its first visible channel', () => {
+    const scrollArea = () => screen.getByText('EEG1').closest('.overflow-y-auto');
+    // The plot area is 600 px high in these tests
+    const VIEW = { visibleChannelCount: 1, firstVisibleChannel: 2 };
+    const showMoreChannels = () =>
+      userEvent.click(screen.getByRole('button', { name: 'Show more channels' })); // all 3
+
+    it('starts with that channel at the top', async () => {
+      await renderWithView(VIEW);
+      expect(scrollArea().scrollTop).toBe(600);
+    });
+
+    it('can start halfway a channel', async () => {
+      await renderWithView({ ...VIEW, firstVisibleChannel: 2.5 });
+      expect(scrollArea().scrollTop).toBe(900);
+    });
+
+    it('stays there when the channels get another height', async () => {
+      await renderWithView(VIEW);
+      await showMoreChannels();
+      expect(scrollArea().scrollTop).toBe(200);
+    });
+
+    it('leaves the scroll position alone once the user takes over', async () => {
+      await renderWithView(VIEW);
+      fireEvent.wheel(scrollArea());
+      scrollArea().scrollTop = 50;
+      await showMoreChannels();
+      expect(scrollArea().scrollTop).toBe(50);
+    });
+  });
+
+  it('places the topography window', async () => {
+    const topographyWindow = { x: 10, y: 20, width: 30, height: 40, maximized: false };
+    await renderWithView({ snapshotTime: 10, topographyEnabled: true, topographyWindow });
+    expect(EegTopoViewer.mock.lastCall[0].openingLayout).toEqual(topographyWindow);
+  });
+
   it('opens stacked when the scene says so', async () => {
     await renderWithView({ stacked: true });
     expect(screen.getByRole('button', { name: 'Unstack EEG Plots' })).toBeInTheDocument();
@@ -3084,6 +3124,16 @@ describe("EegViewer — a scene's recording view", () => {
     await renderWithView({ badChannels: ['EEG2'] });
     expect(screen.getByText('EEG1')).toBeInTheDocument();
     expect(screen.queryByText('EEG2')).not.toBeInTheDocument();
+  });
+
+  it("opens with its channel types, which go before the montage's", async () => {
+    const onChannelTypesChange = vi.fn();
+    const rows = ['EEG1', 'EEG2'].map((channel) => ({ channel, reference: null, color: null }));
+    const montage = { fileName: 'a.mtg', rows, channelTypes: { EEG1: 'eeg', EEG2: 'other' } };
+    await renderWithView({ channelTypes: { EEG1: 'seeg' } }, makeProvider(), montage, {
+      onChannelTypesChange,
+    });
+    expect(onChannelTypesChange).toHaveBeenLastCalledWith(['seeg', 'other', 'eeg']);
   });
 
   describe('global filters', () => {

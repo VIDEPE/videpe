@@ -110,6 +110,7 @@ export function EegTopoViewer({
   globalFilters, // Record<type, {highPass, lowPass, notch}> — the filters the voltages went through; no filter row without it
   channelCountByType, // Record<type, number> — only types with channels are listed in the filter row
   hasMontageRowFilters = false, // whether any montage row has its own filters, which don't apply here
+  openingLayout = null, // where a scene has this window (see useFloatingWindow); null for the default place
 }) {
   // ─── Refs ───────────────────────────────────────────────────────────────────
   const canvasRef = useRef(null);
@@ -119,7 +120,7 @@ export function EegTopoViewer({
   // ─── State ──────────────────────────────────────────────────────────────────
   // Floating window position, size and maximize state, with title bar drag and edge resize
   const { isMaximized, toggleMaximize, windowProps, handleDragStart, handleResizeStart } =
-    useFloatingWindow(WINDOW_LAYOUT);
+    useFloatingWindow({ ...WINDOW_LAYOUT, openingLayout });
   // App-wide colorblind colormap mode, toggled in the PatientView header (ColorBlindToggle)
   const { isColorBlindMode: colorBlindMode } = useColorBlindMode();
   // Which of the two views (3D mesh / electrode matrix) the user last picked, via the title

@@ -12,12 +12,14 @@ import { getCompanionDefaults, getSessionDefaults } from '@/utils/indexBidsFiles
 //     },
 //     "view": {
 //       "recording": { "startTime": 40, "windowSize": 10, "timeStep": 5, "snapshotTime": 42.5,
-//         "range": 50, "visibleChannelCount": 20, "stacked": false, "badChannels": ["T3"],
+//         "range": 50, "visibleChannelCount": 20, "firstVisibleChannel": 1, "stacked": false,
+//         "badChannels": ["T3"],
 //         "globalFilters": {
 //           "eeg": { "highPass": 0.5, "lowPass": 70, "notch": 50, "notchHarmonics": false }, ...
 //         } },
 //       "topography": {
-//         "enabled": true, "camera": { "azimuth": 110, "elevation": 10, "zoom": 1 }
+//         "enabled": true, "camera": { "azimuth": 110, "elevation": 10, "zoom": 1 },
+//         "window": { "x": 10, "y": 10, "width": 25, "height": 40, "maximized": false }
 //       },
 //       "electrodes": { "enabled": true, "electrodeDisplayMode": "voltage" },
 //       "esi": { "enabled": true, "isEsiVolume": true, "position": 2, "cal_min": 0.3, ... },
@@ -27,7 +29,7 @@ import { getCompanionDefaults, getSessionDefaults } from '@/utils/indexBidsFiles
 //         "slicePanZoom": [0, 0, 0, 1], "clipPlane": [0, 180, 0],
 //         "performanceMode": false, "canvasExpanded": false
 //       },
-//       "maximizedPanel": "eeg"
+//       "maximizedPanel": "eeg", "eegPanelSize": 60, "panelsSwapped": false
 //     }
 //   }
 // - Times are in seconds from the start of the recording. `snapshotTime` is the clicked time
@@ -36,7 +38,9 @@ import { getCompanionDefaults, getSessionDefaults } from '@/utils/indexBidsFiles
 // - `range` is the Range (µV) under the plot: 50 shows -50 to 50 µV per channel. Left out, the
 //   range is fitted to the data.
 // - `visibleChannelCount` is how many channels fit in the plot area at once. A smaller screen
-//   may show fewer. `stacked` overlays all channels in one plot.
+//   may show fewer. `firstVisibleChannel` is the one at the top, counted from 1 in the list as
+//   shown (so in the montage's order); 2.5 is scrolled halfway the second one. `stacked` overlays
+//   all channels in one plot.
 // - `badChannels` uses the recording's own channel names. `globalFilters` is in Hz per channel type
 //   (eeg, seeg, other); what's left out is off. Both are here because montage files can't hold
 //   them. The rest of a montage (rows, channel types, rows' own filters) stays in its file, to
@@ -50,7 +54,11 @@ import { getCompanionDefaults, getSessionDefaults } from '@/utils/indexBidsFiles
 //   angles (degrees) and zoom, `crosshair` its position in mm. `slicePanZoom` is the slices' shift
 //   in mm (x, y, z) and zoom. `clipPlane` is its depth, azimuth and elevation; left out, it's off.
 // - The topography and `imaging` each have a `camera`. With only one of them, both views use it.
-// - `maximizedPanel` is eeg or imaging. Left out, both panels are shown.
+// - The topography's `window` is the place of its top-left corner and its size, in % of VIDEPE's
+//   width and height. It's kept on screen and above the window's minimum size.
+// - `maximizedPanel` is eeg or imaging. Left out, both panels are shown. `eegPanelSize` is the EEG
+//   panel's share of the two in %, from 25 to 75 (left out: 50), also when `panelsSwapped` puts it
+//   on the right.
 // Unknown keys are ignored, so a newer version still loads what this one understands.
 
 /**
@@ -277,6 +285,14 @@ const isBoolean = (value) => typeof value === 'boolean';
 const isNumberList = (value, length) =>
   Array.isArray(value) && value.length === length && value.every(Number.isFinite);
 const isZoom = (value) => Number.isFinite(value) && value >= 0.1 && value <= 10; // NiiVue's limits for the slices
+// A window's place and size in % of the screen. useFloatingWindow keeps it on screen
+const isWindow = (value) =>
+  Number.isFinite(value?.x) &&
+  Number.isFinite(value.y) &&
+  Number.isFinite(value.width) &&
+  value.width > 0 &&
+  Number.isFinite(value.height) &&
+  value.height > 0;
 const isCamera = (value) =>
   Number.isFinite(value?.azimuth) && Number.isFinite(value?.elevation) && isZoom(value.zoom);
 
@@ -325,12 +341,13 @@ export function getImagingView(scene) {
  * @param {{ file: File, path: string }[]} items - the picked files.
  * @returns {{ startTime: number|null, windowSize: number|null, timeStep: number|null,
  *   snapshotTime: number|null, range: number|null, visibleChannelCount: number|null,
- *   stacked: boolean, badChannels: string[], globalFilters: Object|null,
- *   topographyEnabled: boolean, topographyCamera: Object|null, electrodes: Object,
- *   esi: Object, esiPosition: number|null } | null} times in seconds and the range in µV, null for what the scene leaves
- *   out. The global filters are as saved (see toGlobalFilters), and so are the layer settings in
- *   `electrodes` and `esi` (see cleanLayerSettings), next to their `enabled`. Null as a whole
- *   when the scene's recording isn't picked: its times mean nothing for another one.
+ *   firstVisibleChannel: number|null, stacked: boolean, badChannels: string[],
+ *   globalFilters: Object|null, topographyEnabled: boolean, topographyCamera: Object|null,
+ *   topographyWindow: Object|null, electrodes: Object, esi: Object, esiPosition: number|null
+ *   } | null} times in seconds, the range in µV and the window in % of the screen, null for what
+ *   the scene leaves out. The global filters are as saved (see toGlobalFilters), and so are the
+ *   layer settings in `electrodes` and `esi` (see cleanLayerSettings), next to their `enabled`.
+ *   Null as a whole when the scene's recording isn't picked: its times mean nothing for another one.
  */
 export function getRecordingView(scene, items) {
   const recordingPath = scene?.files.recording;
@@ -343,6 +360,8 @@ export function getRecordingView(scene, items) {
   });
   const { recording, topography, electrodes, esi, imaging } = scene.view;
   const channelCount = recording?.visibleChannelCount;
+  const firstChannel = recording?.firstVisibleChannel;
+  const { x, y, width, height, maximized } = topography?.window ?? {};
   return {
     startTime: secondsOrNull(recording?.startTime),
     windowSize: secondsOrNull(recording?.windowSize),
@@ -350,6 +369,7 @@ export function getRecordingView(scene, items) {
     snapshotTime: secondsOrNull(recording?.snapshotTime),
     range: positiveOrNull(recording?.range),
     visibleChannelCount: Number.isInteger(channelCount) ? positiveOrNull(channelCount) : null,
+    firstVisibleChannel: Number.isFinite(firstChannel) && firstChannel >= 1 ? firstChannel : null,
     stacked: recording?.stacked === true,
     badChannels: Array.isArray(recording?.badChannels)
       ? recording.badChannels.filter((name) => typeof name === 'string')
@@ -357,6 +377,9 @@ export function getRecordingView(scene, items) {
     globalFilters: isPlainObject(recording?.globalFilters) ? recording.globalFilters : null,
     topographyEnabled: topography?.enabled === true,
     topographyCamera: pickCamera(topography?.camera, imaging?.camera) ?? null,
+    topographyWindow: isWindow(topography?.window)
+      ? { x, y, width, height, maximized: maximized === true }
+      : null,
     electrodes: layerView(electrodes),
     esi: layerView(esi),
     esiPosition: Number.isInteger(esi?.position) ? positiveOrNull(esi.position) : null,
@@ -368,17 +391,23 @@ export function getRecordingView(scene, items) {
  *
  * @param {ReturnType<typeof parseScene>} scene
  * @param {{ file: File, path: string }[]} items - the picked files.
- * @returns {{ maximized: null | 'left' | 'right' }} the EEG panel is SplitPane's left one, also
- *   when they're swapped. Null for both panels, also when the files of the scene's maximized
- *   panel weren't picked: an empty panel would hide the other one.
+ * @returns {{ maximized: null | 'left' | 'right', leftPercent: number|null, swapped: boolean }} the
+ *   EEG panel is SplitPane's left one, also when they're swapped. `maximized` is null for both
+ *   panels, also when the files of the scene's maximized panel weren't picked: an empty panel
+ *   would hide the other one. `leftPercent` is null for the default size.
  */
 export function getPanelLayout(scene, items) {
   const recordingView = getRecordingView(scene, items);
   const hasImaging =
     getSceneImages(scene, items).length > 0 ||
     Boolean(recordingView?.electrodes.enabled || recordingView?.esi.enabled);
-  const { maximizedPanel } = scene.view;
-  if (maximizedPanel === 'eeg' && recordingView) return { maximized: 'left' };
-  if (maximizedPanel === 'imaging' && hasImaging) return { maximized: 'right' };
-  return { maximized: null };
+  const { maximizedPanel, eegPanelSize, panelsSwapped } = scene.view;
+  let maximized = null;
+  if (maximizedPanel === 'eeg' && recordingView) maximized = 'left';
+  if (maximizedPanel === 'imaging' && hasImaging) maximized = 'right';
+  return {
+    maximized,
+    leftPercent: Number.isFinite(eegPanelSize) ? eegPanelSize : null,
+    swapped: panelsSwapped === true,
+  };
 }

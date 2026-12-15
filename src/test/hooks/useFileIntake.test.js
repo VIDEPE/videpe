@@ -245,7 +245,7 @@ describe('useFileIntake — BIDS selection screen', () => {
     const loadScene = () => result.current.handleSelectionLoad(TWO_RECORDINGS, scene, null);
     await act(loadScene);
     const first = result.current.panelLayout;
-    expect(first).toEqual({ maximized: 'left' });
+    expect(first).toMatchObject({ maximized: 'left' });
     await act(loadScene);
     expect(result.current.panelLayout).not.toBe(first);
   });

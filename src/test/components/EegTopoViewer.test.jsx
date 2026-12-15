@@ -109,6 +109,14 @@ describe('EegTopoViewer', () => {
     expect(screen.getByText('µV')).toBeTruthy();
   });
 
+  it("opens at a scene's place and size", async () => {
+    const openingLayout = { x: 10, y: 10, width: 50, height: 50, maximized: false };
+    const { container } = await act(async () =>
+      render(<EegTopoViewer {...defaultProps} openingLayout={openingLayout} />)
+    );
+    expect(container.firstChild.style.width).toBe(`${window.innerWidth / 2}px`);
+  });
+
   it('calls onClose when the close button is clicked', async () => {
     const onClose = vi.fn();
     await act(async () => render(<EegTopoViewer {...defaultProps} onClose={onClose} />));

@@ -332,10 +332,22 @@ describe('getImagingView', () => {
 describe('getPanelLayout', () => {
   const recording = 'sub-01/eeg/sub-01_eeg.edf';
   const image = 'sub-01/anat/sub-01_T1w.nii';
-  const maximizedFor = (view, picked = [recording, image]) => {
+  const layoutFor = (view, picked = [recording, image]) => {
     const files = { recording, imaging: [{ path: image }] };
-    return getPanelLayout(parseScene(scene(files, { view })), items(...picked)).maximized;
+    return getPanelLayout(parseScene(scene(files, { view })), items(...picked));
   };
+  const maximizedFor = (view, picked) => layoutFor(view, picked).maximized;
+
+  it("gives the EEG panel's share of the screen and whether the panels are swapped", () => {
+    expect(layoutFor({ eegPanelSize: 60, panelsSwapped: true })).toEqual({
+      maximized: null,
+      leftPercent: 60,
+      swapped: true,
+    });
+    const defaults = { maximized: null, leftPercent: null, swapped: false };
+    expect(layoutFor({})).toEqual(defaults);
+    expect(layoutFor({ eegPanelSize: '60', panelsSwapped: 1 })).toEqual(defaults);
+  });
 
   it("gives the maximized panel's side, or null", () => {
     expect(maximizedFor({ maximizedPanel: 'eeg' })).toBe('left');
@@ -400,6 +412,27 @@ describe("getRecordingView's ESI position", () => {
   });
 });
 
+describe("getRecordingView's topography window", () => {
+  const recording = 'sub-01/eeg/sub-01_eeg.edf';
+  const windowFor = (window) => {
+    const parsed = parseScene(scene({ recording }, { view: { topography: { window } } }));
+    return getRecordingView(parsed, items(recording)).topographyWindow;
+  };
+  const WINDOW = { x: 10, y: 20, width: 30, height: 40 };
+
+  it('is its place and size, and whether it is maximized', () => {
+    expect(windowFor(WINDOW)).toEqual({ ...WINDOW, maximized: false });
+    expect(windowFor({ ...WINDOW, maximized: true })).toEqual({ ...WINDOW, maximized: true });
+  });
+
+  it('is left out when a part is missing or unusable', () => {
+    expect(windowFor(undefined)).toBeNull();
+    expect(windowFor({ ...WINDOW, width: undefined })).toBeNull();
+    expect(windowFor({ ...WINDOW, height: 0 })).toBeNull();
+    expect(windowFor({ ...WINDOW, x: '10' })).toBeNull();
+  });
+});
+
 describe('getRecordingView', () => {
   const picked = items('study/sub-01/eeg/sub-01_task-rest_eeg.vhdr');
   const viewFor = (view, recording = 'sub-01/eeg/sub-01_task-rest_eeg.vhdr') =>
@@ -415,8 +448,10 @@ describe('getRecordingView', () => {
           snapshotTime: 42.5,
           range: 50,
           visibleChannelCount: 8,
+          firstVisibleChannel: 3.5,
           stacked: true,
           badChannels: ['Fp1', 'T3'],
+          channelTypes: { Fp1: 'SEEG', T3: 'other', T4: 'muscle', T5: 1 }, // upper or lower case
           globalFilters: { eeg: { highPass: 0.5 } },
         },
         topography: { enabled: true },
@@ -430,11 +465,14 @@ describe('getRecordingView', () => {
       snapshotTime: 42.5,
       range: 50,
       visibleChannelCount: 8,
+      firstVisibleChannel: 3.5,
       stacked: true,
       badChannels: ['Fp1', 'T3'],
+      channelTypes: { Fp1: 'seeg', T3: 'other' },
       globalFilters: { eeg: { highPass: 0.5 } },
       topographyEnabled: true,
       topographyCamera: null,
+      topographyWindow: null,
       esiPosition: null,
       electrodes: { enabled: true, nodeScale: 2 },
       esi: { enabled: true, isEsiVolume: false },
@@ -449,11 +487,14 @@ describe('getRecordingView', () => {
       snapshotTime: null,
       range: null,
       visibleChannelCount: null,
+      firstVisibleChannel: null,
       stacked: false,
       badChannels: [],
+      channelTypes: {},
       globalFilters: null,
       topographyEnabled: false,
       topographyCamera: null,
+      topographyWindow: null,
       esiPosition: null,
       electrodes: { enabled: false },
       esi: { enabled: false },
@@ -469,8 +510,10 @@ describe('getRecordingView', () => {
           snapshotTime: null,
           range: 0,
           visibleChannelCount: 2.5,
+          firstVisibleChannel: 0,
           stacked: 'yes',
           badChannels: 'Fp1',
+          channelTypes: 'SEEG',
           globalFilters: [0.5, 70],
         },
         topography: { enabled: 'yes' },
