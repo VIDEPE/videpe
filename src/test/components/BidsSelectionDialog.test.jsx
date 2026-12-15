@@ -470,3 +470,38 @@ describe('BidsSelectionDialog — loading and cancelling', () => {
     expect(onCancel).toHaveBeenCalledTimes(3);
   });
 });
+
+describe('BidsSelectionDialog — a folder with a scene that is not a BIDS dataset', () => {
+  const setupFolder = async () => {
+    const scene = {
+      videpe: 'scene',
+      version: 1,
+      name: 'Onset',
+      files: { recording: 'case/night.edf', imaging: [{ path: 'case/T1.nii' }] },
+    };
+    const items = [
+      item('case/night.edf'),
+      item('case/T1.nii'),
+      item('case/T2.nii'),
+      { file: new File([JSON.stringify(scene)], 'a.videpe.json'), path: 'case/a.videpe.json' },
+    ];
+    return setup(items, await readScenes(indexBidsFiles(items)));
+  };
+
+  it('starts with the scene selected, and loads only its files', async () => {
+    const { onLoad } = await setupFolder();
+    expect(screen.getByRole('radio', { name: /Onset/ })).toBeChecked();
+    expect(screen.getByTestId('bids-files-heading')).toHaveTextContent(/^Onset$/);
+    load();
+    expect(loadedNames(onLoad)).toEqual(['T1.nii', 'night.edf']);
+    expect(onLoad.mock.calls[0][1].name).toBe('Onset');
+  });
+
+  it('offers all files instead of subjects', async () => {
+    const { onLoad } = await setupFolder();
+    expect(screen.queryByRole('radiogroup', { name: /subjects/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('radio', { name: 'All files' }));
+    load();
+    expect(loadedNames(onLoad)).toEqual(['T1.nii', 'T2.nii', 'night.edf']);
+  });
+});

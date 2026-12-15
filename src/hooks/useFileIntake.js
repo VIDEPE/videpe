@@ -136,7 +136,8 @@ export function useFileIntake({
   };
 
   // A BIDS drop that offers a choice (several recordings, subjects or sessions, derivatives, or
-  // many images) opens the selection screen; everything else loads straight away
+  // many images), or a folder with a scene, opens the selection screen; everything else loads
+  // straight away
   const handleFiles = async (items) => {
     const index = indexBidsFiles(items);
     const prefix = index.root ? `${index.root}/` : '';
@@ -147,6 +148,12 @@ export function useFileIntake({
     if (needsSelection(index)) {
       // The scene files are read first (they're tiny), so the screen can show their names
       setSelectionIndex(await readScenes(index));
+      return;
+    }
+    if (index.scenes.length > 0 && index.files.length === 0) {
+      toast('A scene only lists its files: drop the folder with the scene and its data.', {
+        icon: '⚠️',
+      });
       return;
     }
     await loadItems(items);

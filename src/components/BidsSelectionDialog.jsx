@@ -9,6 +9,7 @@ import { findSceneSession, getSceneDefaults } from '@/utils/videpeScene';
 // Left: a saved scene, or which subject and session (one patient at a time). Right: the files (a
 // recording or none, its companions, the images), pre-selected by getSessionDefaults and
 // getCompanionDefaults (derivatives first), or by getSceneDefaults for a scene, and changeable.
+// A folder with a scene that isn't a BIDS dataset has one group, "All files", instead of subjects.
 // Load hands the picked { file, path } items back, to go through the usual routing.
 
 // The companions of a recording, in the order they're shown
@@ -37,9 +38,12 @@ function getFormatLabel(recording) {
   return extension === 'vhdr' || extension === 'eeg' ? 'BrainVision' : extension.toUpperCase();
 }
 
+// 'sub-01', or 'All files' in a folder that isn't BIDS
+const subjectLabel = (subject) => (subject === null ? 'All files' : `sub-${subject}`);
+
 // 'sub-01 · ses-1', or 'sub-01' without a session
 const subjectSessionLabel = ({ subject, session }) =>
-  session ? `sub-${subject} · ses-${session}` : `sub-${subject}`;
+  session ? `${subjectLabel(subject)} · ses-${session}` : subjectLabel(subject);
 
 // A companion's name in its dropdown: its file name, or a montage template's name
 const companionName = ({ item, template }) =>
@@ -188,10 +192,23 @@ function groupBy(items, getHeading) {
 export function BidsSelectionDialog({ index, onLoad, onCancel }) {
   const titleId = useId();
   // One state object, so a new session replaces the recording, companions and images at once
-  const [selection, setSelection] = useState(() => getSessionSelection(index, index.sessions[0]));
+  // A folder that isn't BIDS only opens this screen for its scene, so it starts with that one
+  const [selection, setSelection] = useState(() =>
+    index.isBids
+      ? getSessionSelection(index, index.sessions[0])
+      : getSceneSelection(index, index.scenes[0], index.sessions[0])
+  );
   const { session, scene, recordings, recording, companions, imaging, missing, openFolders } =
     selection;
   const isBrokenScene = scene !== null && !scene.content;
+  // The scene's name after the subject and session, or on its own without a subject
+  const filesHeading = [
+    (!scene || session.subject !== null) && subjectSessionLabel(session),
+    scene && sceneShortLabel(scene),
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const subjectsTitle = index.isBids ? 'Subjects' : 'Files';
 
   // Escape cancels, like the red X
   useEffect(() => {
@@ -347,12 +364,16 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
             subject is clicked. None is checked while a scene is selected */}
             <div
               role="radiogroup"
-              aria-label="Subjects"
+              aria-label={subjectsTitle}
               className="flex-1 min-h-0 overflow-auto bg-background text-sm"
             >
               <p className={`${HEADER_ROW_CLASS} flex items-end gap-1.5`}>
-                <User size={14} className="shrink-0" />
-                Subjects
+                {index.isBids ? (
+                  <User size={14} className="shrink-0" />
+                ) : (
+                  <Folder size={14} className="shrink-0" />
+                )}
+                {subjectsTitle}
               </p>
               <div className="px-3 py-1">
                 {groupBy(index.sessions, (s) => s.subject).map(([subject, subjectSessions]) => {
@@ -364,13 +385,13 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
                         <input
                           type="radio"
                           name={`${titleId}-subject`}
-                          aria-label={`sub-${subject}`}
+                          aria-label={subjectLabel(subject)}
                           checked={isSubjectSelected}
                           onChange={() => chooseSession(subjectSessions[0])}
                         />
                         {/* Truncated in the narrow pane, with the full name as a tooltip */}
-                        <span className="min-w-0 truncate" title={`sub-${subject}`}>
-                          sub-{subject}
+                        <span className="min-w-0 truncate" title={subjectLabel(subject)}>
+                          {subjectLabel(subject)}
                         </span>
                       </label>
                       {/* Its own radio group, indented to line up with the subject name */}
@@ -400,9 +421,7 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
               so a narrow window scrolls sideways instead of squeezing names, format and size */}
           <div className="flex-1 min-w-0 overflow-auto bg-background text-sm">
             <p data-testid="bids-files-heading" className={`${HEADER_ROW_CLASS} min-w-[28rem]`}>
-              {/* With a scene selected, its name after the subject and session */}
-              {subjectSessionLabel(session)}
-              {scene && ` · ${sceneShortLabel(scene)}`}
+              {filesHeading}
             </p>
             {isBrokenScene && (
               <div role="alert" className="min-w-[28rem] px-3 py-2 text-xs text-error break-words">

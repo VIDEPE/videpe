@@ -586,3 +586,42 @@ describe('needsSelection', () => {
     expect(needsSelection(indexBidsFiles(STUDY))).toBe(true);
   });
 });
+
+describe('indexBidsFiles — a folder with a scene that is not a BIDS dataset', () => {
+  const FOLDER = items(
+    'case/night 1.vhdr',
+    'case/night 1.eeg',
+    'case/positions.tsv',
+    'case/images/sub-01_T1w.nii',
+    'case/images/sub-02_T1w.nii',
+    'case/onset.videpe.json'
+  );
+
+  it('opens the selection screen, unlike the same folder without the scene', () => {
+    expect(needsSelection(indexBidsFiles(FOLDER))).toBe(true);
+    expect(needsSelection(indexBidsFiles(FOLDER.slice(0, -1)))).toBe(false);
+    expect(needsSelection(indexBidsFiles(FOLDER.slice(-1)))).toBe(false); // nothing to select
+  });
+
+  it('takes all files as one group, also with subjects in their names', () => {
+    const index = indexBidsFiles(FOLDER);
+    expect(index.sessions).toEqual([{ id: '/', subject: null, session: null }]);
+    expect(index.scenes[0].subject).toBeNull();
+
+    const { recording, imaging } = getSessionDefaults(index, index.sessions[0]);
+    expect(recording.selected.label).toBe('night 1');
+    expect(recording.selected.source).toBe('case');
+    // all checked, as without a scene they'd all load
+    expect(imaging.map(({ image, checked }) => [image.label, checked])).toEqual([
+      ['sub-01_T1w.nii', true],
+      ['sub-02_T1w.nii', true],
+    ]);
+  });
+
+  it('offers any .tsv as electrode positions, without selecting it by default', () => {
+    const index = indexBidsFiles(FOLDER);
+    const { electrodes } = getCompanionDefaults(index, index.recordings[0]);
+    expect(paths(electrodes.candidates)).toEqual(['case/positions.tsv']);
+    expect(electrodes.selected).toBeNull();
+  });
+});

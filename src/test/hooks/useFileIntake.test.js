@@ -322,3 +322,17 @@ describe('useFileIntake — file paths (for saving a scene)', () => {
     expect(result.current.getFilePath(new File(['x'], 'cap.elc'))).toBe('cap.elc');
   });
 });
+
+describe('useFileIntake — a scene file without its data', () => {
+  it('tells to drop the folder with the data too, and loads nothing', async () => {
+    const { result, handleEegFiles, loadImagingFiles } = setup();
+    await act(() => result.current.handleFiles([item('onset.videpe.json', '{}')]));
+    expect(toast).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/folder/i),
+      expect.anything()
+    );
+    expect(result.current.selectionIndex).toBeNull();
+    expect(handleEegFiles).not.toHaveBeenCalled();
+    expect(loadImagingFiles).not.toHaveBeenCalled();
+  });
+});
