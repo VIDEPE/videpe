@@ -1,7 +1,9 @@
 import { Activity, Bookmark, Brain, ChevronRight, Folder, FolderOpen, User } from 'lucide-react';
-import { useEffect, useId, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { TrafficLightButtons } from '@/components/TrafficLightButtons';
 import { MONTAGE_TEMPLATES } from '@/hooks/useMontageTemplates';
+import { usePointerDrag } from '@/hooks/usePointerDrag';
+import { useDoubleClickToDefault } from '@/hooks/useSingleAndDoubleClick';
 import { getCompanionDefaults, getSessionDefaults } from '@/utils/indexBidsFiles';
 import { findSceneSession, getSceneDefaults } from '@/utils/videpeScene';
 
@@ -224,6 +226,24 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [onCancel]);
 
+  // Dragging the divider resizes the left pane; the right one takes the rest. Writes to the DOM
+  // directly, so a long file list isn't re-rendered on every move
+  const leftPaneRef = useRef(null);
+  const startPaneDrag = useCallback(({ clientX: startX }) => {
+    const startWidth = leftPaneRef.current.getBoundingClientRect().width;
+    return {
+      onMove: ({ clientX }) => {
+        leftPaneRef.current.style.width = `${startWidth + clientX - startX}px`;
+      },
+    };
+  }, []);
+  const { handleDragStart: handlePaneDragStart, isDragging: isPaneResizing } =
+    usePointerDrag(startPaneDrag);
+  // A double click or double tap removes the dragged width, so the default (w-60) applies again
+  const handlePaneReset = useDoubleClickToDefault((width) => {
+    leftPaneRef.current.style.width = width;
+  }, '');
+
   // Another session (or subject) resets the whole bottom half to that session's defaults
   const chooseSession = (next) => setSelection(getSessionSelection(index, next));
 
@@ -331,9 +351,13 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
             scrollable list is a background-coloured block inset by grey padding (the padding is
             its border), with a sticky header row at its top. Side by side, so the selected
             subject sits right next to its files, and a long subject list gets the full height */}
-        <div className="flex-1 min-h-0 flex gap-2 p-2">
-          {/* Left: the scenes (if any) above the subjects, one radio choice across both */}
-          <div className="w-60 shrink-0 min-h-0 flex flex-col gap-2">
+        <div className="flex-1 min-h-0 flex p-2">
+          {/* Left: the scenes (if any) above the subjects, one radio choice across both. However far
+              the divider is dragged, each pane keeps about a quarter of the width */}
+          <div
+            ref={leftPaneRef}
+            className="w-60 min-w-[25%] max-w-[75%] shrink-0 min-h-0 flex flex-col gap-2"
+          >
             {/* Scenes, on top so they're found without searching: those for the whole dataset
               first, then one group per subject and session under a 'sub-01 · ses-1' heading.
               No indents, so the scene names get the full width */}
@@ -421,6 +445,15 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
               </div>
             </div>
           </div>
+
+          {/* Divider, same look as SplitPane's */}
+          <div
+            className={`w-1.5 pointer-coarse:w-4 shrink-0 cursor-col-resize rounded-sm mx-1 transition-colors select-none touch-none ${isPaneResizing ? 'bg-primary' : 'bg-border hover:bg-secondary'}`}
+            title="Drag to resize the panes, double-click to reset"
+            onMouseDown={handlePaneDragStart}
+            onTouchStart={handlePaneDragStart}
+            onClick={handlePaneReset}
+          />
 
           {/* Right: that session's files, headed by the subject and session. A minimum width,
               so a narrow window scrolls sideways instead of squeezing names, format and size */}

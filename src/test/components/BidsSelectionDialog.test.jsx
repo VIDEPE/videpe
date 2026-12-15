@@ -505,3 +505,66 @@ describe('BidsSelectionDialog — a folder with a scene that is not a BIDS datas
     expect(loadedNames(onLoad)).toEqual(['T1.nii', 'T2.nii', 'night.edf']);
   });
 });
+
+describe('BidsSelectionDialog — resizing the panes', () => {
+  // The left pane is 240 px wide at the start (jsdom has no layout, so that's mocked)
+  const setupPanes = () => {
+    setup();
+    const divider = screen.getByTitle(/drag to resize/i);
+    const leftPane = divider.previousElementSibling;
+    vi.spyOn(leftPane, 'getBoundingClientRect').mockReturnValue({ width: 240 });
+    return { divider, leftPane };
+  };
+
+  it('has a divider between the subjects and the files', () => {
+    const { divider, leftPane } = setupPanes();
+    expect(leftPane).toContainElement(subjects());
+    expect(divider.nextElementSibling).toContainElement(recordings());
+  });
+
+  it('makes the left pane wider or narrower by the dragged distance', () => {
+    const { divider, leftPane } = setupPanes();
+    fireEvent.mouseDown(divider, { clientX: 500 });
+    fireEvent.mouseMove(window, { clientX: 600 });
+    expect(leftPane.style.width).toBe('340px');
+    fireEvent.mouseMove(window, { clientX: 450 });
+    fireEvent.mouseUp(window);
+    expect(leftPane.style.width).toBe('190px');
+  });
+
+  it('can be dragged by touch', () => {
+    const { divider, leftPane } = setupPanes();
+    fireEvent.touchStart(divider, { touches: [{ clientX: 500, clientY: 0 }] });
+    fireEvent.touchMove(window, { touches: [{ clientX: 560, clientY: 0 }] });
+    fireEvent.touchEnd(window);
+    expect(leftPane.style.width).toBe('300px');
+  });
+
+  it('highlights the divider while it is dragged', () => {
+    const { divider } = setupPanes();
+    fireEvent.mouseDown(divider, { clientX: 500 });
+    expect(divider).toHaveClass('bg-primary');
+    fireEvent.mouseUp(window);
+    expect(divider).not.toHaveClass('bg-primary');
+  });
+
+  it('keeps the dragged width when another subject is chosen', () => {
+    const { divider, leftPane } = setupPanes();
+    fireEvent.mouseDown(divider, { clientX: 500 });
+    fireEvent.mouseMove(window, { clientX: 600 });
+    fireEvent.mouseUp(window);
+    chooseSession('sub-02');
+    expect(leftPane.style.width).toBe('340px');
+  });
+
+  it('goes back to the default width on a double click', () => {
+    const { divider, leftPane } = setupPanes();
+    fireEvent.mouseDown(divider, { clientX: 500 });
+    fireEvent.mouseMove(window, { clientX: 600 });
+    fireEvent.mouseUp(window);
+    // two clicks, which a double tap also sends
+    fireEvent.click(divider);
+    fireEvent.click(divider);
+    expect(leftPane.style.width).toBe('');
+  });
+});
