@@ -1,5 +1,6 @@
 import { Activity, Bookmark, Brain, ChevronRight, Folder, FolderOpen, User } from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { COLUMN_BREAKPOINT } from '@/components/SplitPane';
 import { TrafficLightButtons } from '@/components/TrafficLightButtons';
 import { MONTAGE_TEMPLATES } from '@/hooks/useMontageTemplates';
 import { usePointerDrag } from '@/hooks/usePointerDrag';
@@ -143,11 +144,15 @@ function SectionHeader({ icon: Icon, children }) {
 }
 
 // A clickable row (subject, session, recording, image): the light primary tint of the outline
-// buttons on hover, and a stronger tint while selected, so the selection is easy to find
+// buttons on hover, and a stronger tint while selected, so the selection is easy to find.
+// Higher on touchscreens, to tap the right one
 const rowClass = (isSelected) =>
-  `flex items-center gap-2 px-1 rounded cursor-pointer [&>input]:shrink-0 ${
+  `flex items-center gap-2 px-1 pointer-coarse:py-1.5 rounded cursor-pointer [&>input]:shrink-0 ${
     isSelected ? 'bg-primary/15' : 'hover:bg-primary/10'
   }`;
+
+// A file's name in its row: cut off with … (its path is the tooltip), or wrapped in a narrow pane
+const FILE_NAME_CLASS = 'flex-1 min-w-0 truncate @max-md:whitespace-normal @max-md:wrap-anywhere';
 
 // A folder heading: the part that tells folders apart (pipeline name, or 'raw') in front, the
 // rest muted after it, e.g. "spike_trials  derivatives · eeg"
@@ -157,7 +162,7 @@ function FolderLabel({ source, modality }) {
   const rest = [isPipeline && 'derivatives', modality].filter(Boolean).join(' · ');
   return (
     <>
-      <span className="font-medium">{name}</span>
+      <span className="min-w-0 font-medium wrap-anywhere">{name}</span>
       {rest && <span className="text-foreground/50">{rest}</span>}
     </>
   );
@@ -226,22 +231,27 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [onCancel]);
 
-  // Dragging the divider resizes the left pane; the right one takes the rest. Writes to the DOM
-  // directly, so a long file list isn't re-rendered on every move
+  // Dragging the divider resizes the left pane (its height when the panes are stacked); the other
+  // one takes the rest. Writes to the DOM directly, so a long file list isn't re-rendered on every
+  // move
   const leftPaneRef = useRef(null);
-  const startPaneDrag = useCallback(({ clientX: startX }) => {
-    const startWidth = leftPaneRef.current.getBoundingClientRect().width;
+  const startPaneDrag = useCallback(({ clientX: startX, clientY: startY }) => {
+    const { width, height } = leftPaneRef.current.getBoundingClientRect();
+    // The same breakpoint as the sm: and max-sm: classes below
+    const isStacked = window.matchMedia(`(max-width: ${COLUMN_BREAKPOINT - 1}px)`).matches;
     return {
-      onMove: ({ clientX }) => {
-        leftPaneRef.current.style.width = `${startWidth + clientX - startX}px`;
+      onMove: ({ clientX, clientY }) => {
+        if (isStacked) leftPaneRef.current.style.height = `${height + clientY - startY}px`;
+        else leftPaneRef.current.style.width = `${width + clientX - startX}px`;
       },
     };
   }, []);
   const { handleDragStart: handlePaneDragStart, isDragging: isPaneResizing } =
     usePointerDrag(startPaneDrag);
-  // A double click or double tap removes the dragged width, so the default (w-60) applies again
-  const handlePaneReset = useDoubleClickToDefault((width) => {
-    leftPaneRef.current.style.width = width;
+  // A double click or double tap removes the dragged size, so the default from the classes applies
+  const handlePaneReset = useDoubleClickToDefault((size) => {
+    leftPaneRef.current.style.width = size;
+    leftPaneRef.current.style.height = size;
   }, '');
 
   // Another session (or subject) resets the whole bottom half to that session's defaults
@@ -335,12 +345,13 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        // A fixed height, so the window doesn't jump when another session has more or fewer files
-        className="flex flex-col w-[50rem] max-w-[calc(100vw-2rem)] h-[min(44rem,calc(100vh-2rem))] rounded-lg border border-border bg-surface shadow-lg overflow-hidden"
+        // A fixed height, so the window doesn't jump when another session has more or fewer files.
+        // svh: on a phone, the height without the browser's bars, so Load is never behind them
+        className="flex flex-col w-[50rem] max-w-[calc(100vw-2rem)] max-sm:max-w-[calc(100vw-1rem)] h-[min(44rem,calc(100svh-2rem))] max-sm:h-[calc(100svh-1rem)] rounded-lg border border-border bg-surface shadow-lg overflow-hidden"
       >
         {/* Title bar, like the editor windows; the dataset folder on the right */}
         <div className="flex items-center gap-2 px-2 py-1 border-b border-border bg-surface shrink-0 select-none">
-          <span id={titleId} className="text-sm font-medium text-heading">
+          <span id={titleId} className="shrink-0 text-sm font-medium text-heading">
             Choose what to load
           </span>
           <span className="ml-auto text-xs text-foreground truncate">{index.root}</span>
@@ -350,13 +361,16 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
         {/* Body, like the montage and filter editors: the window is surface grey, and each
             scrollable list is a background-coloured block inset by grey padding (the padding is
             its border), with a sticky header row at its top. Side by side, so the selected
-            subject sits right next to its files, and a long subject list gets the full height */}
-        <div className="flex-1 min-h-0 flex p-2">
+            subject sits right next to its files, and a long subject list gets the full height.
+            On a narrow screen (below sm) the panes are stacked, like the montage editor's */}
+        <div className="flex-1 min-h-0 flex max-sm:flex-col p-2">
           {/* Left: the scenes (if any) above the subjects, one radio choice across both. However far
-              the divider is dragged, each pane keeps about a quarter of the width */}
+              the divider is dragged, each pane keeps about a quarter of the space. Stacked, the two
+              lists scroll as one, as they'd be too low to scroll each on their own.
+              The ! sizes ignore a size dragged in the other layout (e.g. before turning a phone) */}
           <div
             ref={leftPaneRef}
-            className="w-60 min-w-[25%] max-w-[75%] shrink-0 min-h-0 flex flex-col gap-2"
+            className="shrink-0 flex flex-col gap-2 sm:w-60 sm:min-w-[25%] sm:max-w-[75%] sm:h-auto! sm:min-h-0 max-sm:w-auto! max-sm:h-[40%] max-sm:min-h-[25%] max-sm:max-h-[75%] max-sm:overflow-auto"
           >
             {/* Scenes, on top so they're found without searching: those for the whole dataset
               first, then one group per subject and session under a 'sub-01 · ses-1' heading.
@@ -365,7 +379,7 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
               <div
                 role="radiogroup"
                 aria-label="Scenes"
-                className="shrink-0 max-h-[40%] overflow-auto bg-background text-sm"
+                className="shrink-0 sm:max-h-[40%] sm:overflow-auto bg-background text-sm"
               >
                 <p className={`${HEADER_ROW_CLASS} flex items-end gap-1.5`}>
                   <Bookmark size={14} className="shrink-0" />
@@ -394,7 +408,7 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
             <div
               role="radiogroup"
               aria-label={subjectsTitle}
-              className="flex-1 min-h-0 overflow-auto bg-background text-sm"
+              className="sm:flex-1 sm:min-h-0 sm:overflow-auto max-sm:grow max-sm:shrink-0 bg-background text-sm"
             >
               <p className={`${HEADER_ROW_CLASS} flex items-end gap-1.5`}>
                 {index.isBids ? (
@@ -446,29 +460,30 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
             </div>
           </div>
 
-          {/* Divider, same look as SplitPane's */}
+          {/* Divider, same look as SplitPane's: a vertical bar, or a horizontal one when stacked */}
           <div
-            className={`w-1.5 pointer-coarse:w-4 shrink-0 cursor-col-resize rounded-sm mx-1 transition-colors select-none touch-none ${isPaneResizing ? 'bg-primary' : 'bg-border hover:bg-secondary'}`}
+            className={`sm:w-1.5 sm:pointer-coarse:w-4 sm:mx-1 sm:cursor-col-resize max-sm:h-1.5 max-sm:pointer-coarse:h-4 max-sm:my-1 max-sm:cursor-row-resize shrink-0 rounded-sm transition-colors select-none touch-none ${isPaneResizing ? 'bg-primary' : 'bg-border hover:bg-secondary'}`}
             title="Drag to resize the panes, double-click to reset"
             onMouseDown={handlePaneDragStart}
             onTouchStart={handlePaneDragStart}
             onClick={handlePaneReset}
           />
 
-          {/* Right: that session's files, headed by the subject and session. A minimum width,
-              so a narrow window scrolls sideways instead of squeezing names, format and size */}
-          <div className="flex-1 min-w-0 overflow-auto bg-background text-sm">
-            <p data-testid="bids-files-heading" className={`${HEADER_ROW_CLASS} min-w-[28rem]`}>
+          {/* Right: that session's files, headed by the subject and session. A container, so its
+              rows adapt to the pane's own width, also after dragging the divider: when it's narrow
+              (@max-md, below 28rem) names wrap instead of being cut off, with smaller indents */}
+          <div className="@container flex-1 min-w-0 min-h-0 overflow-auto bg-background text-sm">
+            <p data-testid="bids-files-heading" className={HEADER_ROW_CLASS}>
               {filesHeading}
             </p>
             {isBrokenScene && (
-              <div role="alert" className="min-w-[28rem] px-3 py-2 text-xs text-error break-words">
+              <div role="alert" className="px-3 py-2 text-xs text-error break-words">
                 {scene.error}
                 <div className="mt-1 break-all text-foreground/60">{scene.id}</div>
               </div>
             )}
             {!isBrokenScene && (
-              <div className="min-w-[28rem] px-3 py-2">
+              <div className="px-3 py-2">
                 {/* The scene's files that weren't dropped, before anything loads; the rest can
                   still be loaded */}
                 {missing.length > 0 && (
@@ -493,7 +508,9 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
                     <div
                       role="radiogroup"
                       aria-label="Recording"
-                      className="max-h-56 overflow-auto"
+                      // Stacked, only the pane itself scrolls: a list that scrolls inside it would
+                      // fill most of a phone's screen
+                      className="sm:max-h-56 sm:overflow-auto"
                     >
                       {/* None first, so it's easy to find above a long list of recordings */}
                       <label className={rowClass(recording === null)}>
@@ -518,7 +535,7 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
                               title={heading}
                               // The folder with the selected recording lights up, so it's still
                               // clear where the selection is when that folder is closed
-                              className={`flex items-center gap-1 px-1 text-xs cursor-pointer hover:text-heading ${
+                              className={`flex items-center gap-1 px-1 pointer-coarse:py-1.5 text-xs text-left cursor-pointer hover:text-heading ${
                                 group.includes(recording) ? 'text-primary' : 'text-foreground/80'
                               } ${isOpen ? 'mb-1' : ''}`}
                               onClick={() => toggleFolder(heading)}
@@ -537,7 +554,7 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
                               group.map((r) => (
                                 <label
                                   key={r.id}
-                                  className={`ml-8 ${rowClass(recording === r)}`}
+                                  className={`ml-8 @max-md:ml-4 ${rowClass(recording === r)}`}
                                   title={r.id}
                                 >
                                   <input
@@ -546,7 +563,7 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
                                     checked={recording === r}
                                     onChange={() => chooseRecording(r)}
                                   />
-                                  <span className="flex-1 min-w-0 truncate">{r.label}</span>{' '}
+                                  <span className={FILE_NAME_CLASS}>{r.label}</span>{' '}
                                   <span className="w-20 shrink-0 text-xs text-foreground/50">
                                     {getFormatLabel(r)}
                                   </span>{' '}
@@ -574,7 +591,9 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
                             data-testid={`bids-companion-${key}`}
                             className="flex items-center gap-2"
                           >
-                            <span className="w-32 shrink-0 text-xs text-heading">{label}</span>
+                            <span className="w-32 @max-md:w-24 shrink-0 text-xs text-heading">
+                              {label}
+                            </span>
                             {candidates.length === 0 && (
                               <span className="text-xs">— none found</span>
                             )}
@@ -627,7 +646,7 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
                         {group.map(({ image, checked }) => (
                           <label
                             key={image.id}
-                            className={`ml-8 ${rowClass(checked)}`}
+                            className={`ml-8 @max-md:ml-4 ${rowClass(checked)}`}
                             title={image.id}
                           >
                             <input
@@ -635,7 +654,7 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
                               checked={checked}
                               onChange={() => toggleImage(image)}
                             />
-                            <span className="flex-1 min-w-0 truncate">{image.label}</span>{' '}
+                            <span className={FILE_NAME_CLASS}>{image.label}</span>{' '}
                             <span className="w-12 shrink-0 text-xs text-right text-foreground/50">
                               {formatFileSize(totalSize(image.items))}
                             </span>
@@ -652,7 +671,7 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
 
         {/* Footer: a summary of what Load will load, Cancel and Load */}
         <div className="shrink-0 flex items-center justify-end gap-2 px-3 py-2 border-t border-border bg-surface">
-          <span data-testid="bids-load-summary" className="mr-auto text-xs">
+          <span data-testid="bids-load-summary" className="min-w-0 mr-auto text-xs">
             {loadSummary}
           </span>
           <button type="button" className="button button-outline" onClick={onCancel}>

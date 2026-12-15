@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { BidsSelectionDialog } from '@/components/BidsSelectionDialog';
 import { indexBidsFiles } from '@/utils/indexBidsFiles';
@@ -507,12 +507,12 @@ describe('BidsSelectionDialog — a folder with a scene that is not a BIDS datas
 });
 
 describe('BidsSelectionDialog — resizing the panes', () => {
-  // The left pane is 240 px wide at the start (jsdom has no layout, so that's mocked)
+  // The left pane is 240 × 200 px at the start (jsdom has no layout, so that's mocked)
   const setupPanes = () => {
     setup();
     const divider = screen.getByTitle(/drag to resize/i);
     const leftPane = divider.previousElementSibling;
-    vi.spyOn(leftPane, 'getBoundingClientRect').mockReturnValue({ width: 240 });
+    vi.spyOn(leftPane, 'getBoundingClientRect').mockReturnValue({ width: 240, height: 200 });
     return { divider, leftPane };
   };
 
@@ -566,5 +566,35 @@ describe('BidsSelectionDialog — resizing the panes', () => {
     fireEvent.click(divider);
     fireEvent.click(divider);
     expect(leftPane.style.width).toBe('');
+  });
+
+  // Below 640 px the subjects are above the files, so the divider changes the height instead
+  describe('on a narrow screen, with the panes stacked', () => {
+    const originalMatchMedia = window.matchMedia;
+    beforeEach(() => {
+      window.matchMedia = () => ({ matches: true });
+    });
+    afterEach(() => {
+      window.matchMedia = originalMatchMedia;
+    });
+
+    it('makes the top pane higher or lower by the dragged distance', () => {
+      const { divider, leftPane } = setupPanes();
+      fireEvent.touchStart(divider, { touches: [{ clientX: 100, clientY: 300 }] });
+      fireEvent.touchMove(window, { touches: [{ clientX: 150, clientY: 340 }] });
+      fireEvent.touchEnd(window);
+      expect(leftPane.style.height).toBe('240px');
+      expect(leftPane.style.width).toBe('');
+    });
+
+    it('goes back to the default height on a double tap', () => {
+      const { divider, leftPane } = setupPanes();
+      fireEvent.touchStart(divider, { touches: [{ clientX: 100, clientY: 300 }] });
+      fireEvent.touchMove(window, { touches: [{ clientX: 100, clientY: 340 }] });
+      fireEvent.touchEnd(window);
+      fireEvent.click(divider);
+      fireEvent.click(divider);
+      expect(leftPane.style.height).toBe('');
+    });
   });
 });

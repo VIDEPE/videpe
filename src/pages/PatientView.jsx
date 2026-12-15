@@ -542,7 +542,7 @@ export const PatientView = () => {
             <div className="grid grid-cols-[1fr_auto_1fr] items-start">
               {/* Left column: Back + the demo buttons (or, when launched: About + where the data came from) in normal flow — top bar never scrolls so fixed isn't needed */}
               {/* self-stretch: full banner height, so the launched-mode logo row can center in the space below the About button */}
-              <div className="self-stretch flex flex-col items-start gap-2.5 px-5 py-2 z-10">
+              <div className="self-stretch flex flex-col items-start gap-2.5 px-5 max-sm:px-2 py-2 z-10">
                 {isLaunched ? (
                   /* Launched from Shanoir or a host app: no Back (leaving the patient view would discard
                      the loaded data), but the About page in a new tab. BASE_URL drops the launch URL's
@@ -622,8 +622,9 @@ export const PatientView = () => {
                   </button>
                 ) : (
                   /* Normal VIDEPE without data: the EEG and iEEG demo buttons side by side. Both are
-                     disabled while either loads; only the clicked one says "Loading…" */
-                  <div className="flex gap-2">
+                     disabled while either loads; only the clicked one says "Loading…".
+                     flex-wrap: on a phone they go below each other instead of widening the page */
+                  <div className="flex flex-wrap gap-2">
                     {DEMO_BUTTONS.map(({ key, label, title }) => (
                       <button
                         key={key}
