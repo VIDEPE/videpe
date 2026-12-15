@@ -88,10 +88,11 @@ const SCENE_HEADING_CLASS = 'px-1 truncate text-xs text-foreground/60';
 // thin divider, so the sections stand apart from the folder headings inside them
 function SectionHeader({ icon: Icon, children }) {
   return (
-    <p className="flex items-center gap-1.5 mb-1 pb-0.5 border-b border-border text-xs font-semibold text-heading">
+    // A div: index.css's `p { margin: 0 }` would override the mb-1
+    <div className="flex items-center gap-1.5 mb-1 pb-0.5 border-b border-border text-xs font-semibold text-heading">
       <Icon size={14} className="shrink-0" />
       {children}
-    </p>
+    </div>
   );
 }
 
