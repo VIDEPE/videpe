@@ -799,6 +799,7 @@ export const PatientView = () => {
               onViewReady={() => niiReadyResolveRef.current?.()}
               onNiiNvReady={() => setNiiNvReady(true)}
               onElectrodeLayerDismissed={() => handleElectrodeRenderChange(false)}
+              onEsiLayerDismissed={() => handleEsiEnabledChange(false)}
               onLoadError={handleLoadError}
               clickedEegChannelPos={clickedEegChannelPos}
               nvTopoRef={nvRef_eegtopo}

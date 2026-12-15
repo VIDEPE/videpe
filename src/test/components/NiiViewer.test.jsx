@@ -3300,6 +3300,28 @@ describe('NiiViewer', () => {
       expect(nv.loadConnectomeAsMesh).not.toHaveBeenCalled();
     });
 
+    it.each([
+      ['volume', true],
+      ['connectome', false],
+    ])('reports it when the ESI card is closed as a %s', async (_mode, isEsiVolume) => {
+      const { Niivue } = await import('@niivue/niivue');
+      const onEsiLayerDismissed = vi.fn();
+      render(
+        <NiiViewer
+          nvRef={{ current: new Niivue() }}
+          layers={[]}
+          esiLayer={makeEsiLayer()}
+          esiInitialSettings={{ isEsiVolume }}
+          onEsiLayerDismissed={onEsiLayerDismissed}
+        />
+      );
+      await waitFor(() => expect(screen.queryByTestId('loading-spinner')).not.toBeInTheDocument());
+      await userEvent.click(screen.getByRole('button', { name: /expand.*layer 1/i }));
+      expect(onEsiLayerDismissed).not.toHaveBeenCalled();
+      await userEvent.click(screen.getByRole('button', { name: /close.*layer 1/i }));
+      expect(onEsiLayerDismissed).toHaveBeenCalledOnce();
+    });
+
     it('does not resurrect the ESI layer as a volume immediately after it is deleted in connectome mode', async () => {
       const { Niivue } = await import('@niivue/niivue');
       const nvRef = { current: new Niivue() };

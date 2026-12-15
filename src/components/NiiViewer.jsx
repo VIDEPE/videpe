@@ -218,7 +218,8 @@ export const NiiViewer = ({
   // dropped into this component's own dropzone, which never touch the layers/
   // electrodeLayer/esiLayer props, so it doesn't wrongly unmount this viewer when those go empty/null together.
   onHas3DExtentChange, // reports whether the scene has a volume/mesh (non-connectome) — gates the cross-panel rotation sync; see the effect below
-  onElectrodeLayerDismissed,
+  onElectrodeLayerDismissed, // the user closed the electrodes card — PatientView turns their toggle off
+  onEsiLayerDismissed, // likewise for the ESI card
   onLoadError,
   clickedEegChannelPos, // {pos: {x,y,z}, clickId} The location of the clicked Eeg Channel the niiviewer cursor should move to
   nvTopoRef,
@@ -659,6 +660,7 @@ export const NiiViewer = ({
             clearEsiMesh();
           }
           dismissEsiLayer();
+          onEsiLayerDismissed?.();
         } else if (layer.url === ELECTRODE_LAYER_URL) {
           if (electrodeMeshRef.current) {
             nv.removeMesh(electrodeMeshRef.current);
@@ -677,6 +679,7 @@ export const NiiViewer = ({
         if (layer?.url === ESI_LAYER_URL) {
           clearEsiVolume();
           dismissEsiLayer();
+          onEsiLayerDismissed?.();
         }
       }
       dispatchLayers({ type: REMOVE_LAYERS, urls: [url] });
@@ -692,6 +695,7 @@ export const NiiViewer = ({
       dismissEsiLayer,
       dismissElectrodeLayer,
       onElectrodeLayerDismissed,
+      onEsiLayerDismissed,
     ]
   );
 

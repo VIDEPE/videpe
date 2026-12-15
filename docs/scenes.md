@@ -48,7 +48,6 @@ A scene contains the names and folders of your files. Check that these don't ide
 | The scene isn't in the list                 | Its name must end in `.videpe.json`. If you save twice, the browser makes `onset.videpe (1).json`: rename it to `onset (1).videpe.json`.                                                                                                            |
 | The old montage is shown after saving again | The browser named the new one `onset (1).mtg`, while the scene looks for `onset.mtg`. Replace the old file with the new one, under the old name.                                                                                                    |
 | The wrong file opens                        | If you pick a file with a button in the topography window or montage editor, VIDEPE only knows its name. With several files of that name, write the full path in the scene. Dropping the dataset folder avoids this, as VIDEPE then knows the path. |
-| The ESI layer is back                       | Closing the ESI layer's card doesn't turn ESI off. Turn it off with its button next to the EEG plot before saving.                                                                                                                                  |
 
 ## Editing a scene by hand
 

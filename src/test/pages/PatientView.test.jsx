@@ -2105,6 +2105,20 @@ describe('PatientView — esiEnabled toggle', () => {
     expect(screen.getByTestId('eeg-esi-enabled')).toHaveTextContent('false');
     expect(screen.queryByTestId('nii-viewer')).not.toBeInTheDocument();
   });
+
+  it('closing the ESI card turns the toggle off, so the next click does not bring it back', async () => {
+    renderPatientView();
+    await loadEegAndInverseSolution();
+    await userEvent.click(screen.getByTestId('enable-esi'));
+    await userEvent.click(screen.getByTestId('trigger-channel-snapshot'));
+
+    // what the real NiiViewer calls when its ESI card is closed
+    act(() => NiiViewer.mock.lastCall[0].onEsiLayerDismissed());
+    expect(screen.getByTestId('eeg-esi-enabled')).toHaveTextContent('false');
+
+    await userEvent.click(screen.getByTestId('trigger-channel-snapshot'));
+    expect(screen.queryByTestId('nii-viewer')).not.toBeInTheDocument();
+  });
 });
 
 // Regression tests for the "can't rotate 3D view after removing the linked 3D render" bug:
