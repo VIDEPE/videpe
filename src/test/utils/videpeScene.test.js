@@ -3,6 +3,7 @@ import { indexBidsFiles } from '@/utils/indexBidsFiles';
 import {
   findSceneSession,
   getSceneDefaults,
+  getImagingView,
   getRecordingView,
   getSceneImages,
   parseScene,
@@ -287,6 +288,46 @@ describe('getSceneImages', () => {
   });
 });
 
+describe('getImagingView', () => {
+  const viewFor = (imaging) => getImagingView(parseScene(scene({}, { view: { imaging } })));
+
+  it('reads how the Neuroimaging panel shows its layers', () => {
+    const imaging = {
+      sliceType: 'multiplanar',
+      radiologicalConvention: true,
+      camera: { azimuth: 200, elevation: -15, zoom: 1.4 },
+      crosshair: [12, -30.5, 8],
+      slicePanZoom: [1, 2, 3, 2.5],
+      clipPlane: [0.2, 180, 0],
+      performanceMode: false,
+      canvasExpanded: true,
+    };
+    expect(viewFor(imaging)).toEqual(imaging);
+  });
+
+  it('leaves out unusable values', () => {
+    expect(
+      viewFor({
+        sliceType: 'oblique', // not valid
+        radiologicalConvention: 'yes', // not boolean
+        camera: { azimuth: 200, elevation: -15 }, // no zoom
+        crosshair: [12, -30.5], // no z
+        slicePanZoom: [1, 2, 3, 0], // zoom 0
+        clipPlane: [0, 180, '0'], // invalid number
+        performanceMode: 1, // not boolean
+        canvasExpanded: null, // not boolean
+        unknown: true, // nonexisting
+      })
+    ).toEqual({});
+    expect(viewFor('3d')).toEqual({});
+    expect(viewFor(undefined)).toEqual({});
+  });
+
+  it('is null without a scene', () => {
+    expect(getImagingView(null)).toBeNull();
+  });
+});
+
 describe('getRecordingView', () => {
   const picked = items('study/sub-01/eeg/sub-01_task-rest_eeg.vhdr');
   const viewFor = (view, recording = 'sub-01/eeg/sub-01_task-rest_eeg.vhdr') =>
@@ -321,6 +362,7 @@ describe('getRecordingView', () => {
       badChannels: ['Fp1', 'T3'],
       globalFilters: { eeg: { highPass: 0.5 } },
       topographyEnabled: true,
+      topographyCamera: null,
       electrodes: { enabled: true, nodeScale: 2 },
       esi: { enabled: true, isEsiVolume: false },
     });
@@ -338,6 +380,7 @@ describe('getRecordingView', () => {
       badChannels: [],
       globalFilters: null,
       topographyEnabled: false,
+      topographyCamera: null,
       electrodes: { enabled: false },
       esi: { enabled: false },
     };

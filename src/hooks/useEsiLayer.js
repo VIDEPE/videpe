@@ -1,4 +1,4 @@
-import { useRef, useEffect, useCallback } from 'react';
+import { useRef, useEffect, useEffectEvent, useCallback } from 'react';
 import {
   getCalBounds,
   fractionToCalValue,
@@ -26,6 +26,10 @@ import { EEG_NODE_POS_KEY } from '@/utils/eegColormaps';
  *   card is made; anything left out gets its default.
  * @param {boolean} params.isEsiVolumeMode - true to render `esiLayer.sourcePowerVolume` (an
  *   NVImage), false to render `esiLayer.sourcePowerConnectomes` (a connectome mesh).
+ * @param {boolean} [params.keepView] - true to leave the crosshair and the 3D views where they are,
+ *   as a scene has its own. Otherwise they move to the strongest source at each build.
+ * @param {Function} [params.onBuilt] - called after each build with keepView on, as a first volume
+ *   changes what NiiVue's crosshair position is relative to.
  * @param {React.RefObject} params.nvRef - the shared, long-lived NiiVue instance ref; both
  *   effects no-op until it's set.
  * @param {Object} params.layerState - NiiViewer's layer state (see layerState.js), read for
@@ -51,6 +55,8 @@ export function useEsiLayer({
   esiLayer,
   initialSettings,
   isEsiVolumeMode,
+  keepView = false,
+  onBuilt,
   nvRef,
   layerState,
   dispatchLayers,
@@ -103,6 +109,16 @@ export function useEsiLayer({
       initialSettings,
     });
   }, [esiLayer, initialSettings, isEsiVolumeMode, layerState, dispatchLayers]);
+
+  // Moves the crosshair and turns both 3D views to the location where the ESI source power is max
+  const showStrongestSource = useEffectEvent((nv, position) => {
+    if (keepView) {
+      onBuilt?.();
+      return;
+    }
+    nv.scene.crosshairPos = nv.mm2frac(position);
+    rotateViews([nv, nvTopoRef?.current], position);
+  });
 
   // Builds/rebuilds/removes the ESI source-power mesh (connectome mode) or NVImage volume
   // (volume mode) whenever esiLayer's data or the Connectome/Volume toggle changes. Same
@@ -218,9 +234,7 @@ export function useEsiLayer({
 
       nv.addMesh(mesh); // actually add it to the 3D scene
       esiMeshRef.current = mesh; // track it so the next change/removal can find it
-      nv.scene.crosshairPos = nv.mm2frac(esiLayer.maxSourcePowerLocation); // move the crosshair to the location where the ESI source power is max
-
-      rotateViews([nv, nvTopoRef?.current], esiLayer.maxSourcePowerLocation); // turn both 3D views to the max ESI
+      showStrongestSource(nv, esiLayer.maxSourcePowerLocation);
 
       // Force Redraw
       nv.updateGLVolume();
@@ -270,9 +284,7 @@ export function useEsiLayer({
             if (staleIndex !== -1) nv.removeVolumeByIndex(staleIndex);
           }
 
-          nv.scene.crosshairPos = nv.mm2frac(esiLayer.maxSourcePowerLocation); // move the crosshair to the location where the ESI source power is max
-          // rotate the 3D views to align the view to the max ESI
-          rotateViews([nv, nvTopoRef?.current], esiLayer.maxSourcePowerLocation);
+          showStrongestSource(nv, esiLayer.maxSourcePowerLocation);
           nv.updateGLVolume();
         })
         .catch((err) => console.error('ESI volume failed to load', err));

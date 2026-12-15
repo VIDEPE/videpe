@@ -16,10 +16,17 @@ import { getCompanionDefaults, getSessionDefaults } from '@/utils/indexBidsFiles
 //         "globalFilters": {
 //           "eeg": { "highPass": 0.5, "lowPass": 70, "notch": 50, "notchHarmonics": false }, ...
 //         } },
-//       "topography": { "enabled": true },
+//       "topography": {
+//         "enabled": true, "camera": { "azimuth": 110, "elevation": 10, "zoom": 1 }
+//       },
 //       "electrodes": { "enabled": true, "electrodeDisplayMode": "voltage" },
 //       "esi": { "enabled": true, "isEsiVolume": true, "cal_min": 0.3, "cal_max": 1 },
-//       "imaging": { "sliceType": "render", "radiologicalConvention": false, ... }
+//       "imaging": {
+//         "sliceType": "multiplanar", "radiologicalConvention": false,
+//         "camera": { "azimuth": 110, "elevation": 10, "zoom": 1 }, "crosshair": [12, -30, 8],
+//         "slicePanZoom": [0, 0, 0, 1], "clipPlane": [0, 180, 0],
+//         "performanceMode": false, "canvasExpanded": false
+//       }
 //     }
 //   }
 // - Times are in seconds from the start of the recording. `snapshotTime` is the clicked time
@@ -35,8 +42,10 @@ import { getCompanionDefaults, getSessionDefaults } from '@/utils/indexBidsFiles
 //   keep scenes small. A row's filter that differs from the global one is its own.
 // - `settings`, `electrodes` and `esi` use the layer cards' setting names (see layerState.js).
 //   The electrodes and ESI layers are under `view` because they're made from the EEG, not files.
+// - `imaging`: `sliceType` is axial, coronal, sagittal, multiplanar or 3d. `camera` is the 3D view's
+//   angles (degrees) and zoom, `crosshair` its position in mm. `slicePanZoom` is the slices' shift
+//   in mm (x, y, z) and zoom. `clipPlane` is its depth, azimuth and elevation; left out, it's off.
 // Unknown keys are ignored, so a newer version still loads what this one understands.
-// Of `view`, `imaging` isn't applied yet.
 
 /**
  * Reads a scene file's text.
@@ -258,6 +267,43 @@ export function getSceneImages(scene, items) {
 const isPlainObject = (value) =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
+const isBoolean = (value) => typeof value === 'boolean';
+const isNumberList = (value, length) =>
+  Array.isArray(value) && value.length === length && value.every(Number.isFinite);
+const isZoom = (value) => Number.isFinite(value) && value >= 0.1 && value <= 10; // NiiVue's limits for the slices
+const isCamera = (value) =>
+  Number.isFinite(value?.azimuth) && Number.isFinite(value?.elevation) && isZoom(value.zoom);
+
+const SLICE_TYPE_NAMES = ['axial', 'coronal', 'sagittal', 'multiplanar', '3d'];
+
+// What view.imaging can hold, and which values are usable
+const IMAGING_VIEW_CHECKS = {
+  sliceType: (value) => SLICE_TYPE_NAMES.includes(value),
+  radiologicalConvention: isBoolean,
+  camera: isCamera,
+  crosshair: (value) => isNumberList(value, 3),
+  slicePanZoom: (value) => isNumberList(value, 4) && isZoom(value[3]),
+  clipPlane: (value) => isNumberList(value, 3),
+  performanceMode: isBoolean,
+  canvasExpanded: isBoolean,
+};
+
+/**
+ * How a scene shows the Neuroimaging panel (see useSceneImagingView).
+ *
+ * @param {ReturnType<typeof parseScene> | null} scene - null when no scene was picked.
+ * @returns {Object | null} the usable part of the scene's view.imaging, {} when there's none;
+ *   null without a scene.
+ */
+export function getImagingView(scene) {
+  if (!scene) return null;
+  const { imaging } = scene.view;
+  if (!isPlainObject(imaging)) return {};
+  return Object.fromEntries(
+    Object.entries(imaging).filter(([key, value]) => IMAGING_VIEW_CHECKS[key]?.(value))
+  );
+}
+
 /**
  * How a scene shows its recording: the settings around the EEG plot, and whether the topography
  * is open. Only checked for being usable values here; EegViewer keeps them within the recording.
@@ -267,10 +313,11 @@ const isPlainObject = (value) =>
  * @returns {{ startTime: number|null, windowSize: number|null, timeStep: number|null,
  *   snapshotTime: number|null, range: number|null, visibleChannelCount: number|null,
  *   stacked: boolean, badChannels: string[], globalFilters: Object|null,
- *   topographyEnabled: boolean, electrodes: Object, esi: Object } | null} times in seconds and the range in µV, null for what the
- *   scene leaves out. The global filters are as saved (see toGlobalFilters), and so are the layer settings in
- *   `electrodes` and `esi` (see cleanLayerSettings), next to their `enabled`. Null as a whole when the scene's recording isn't picked:
- *   its times mean nothing for another one.
+ *   topographyEnabled: boolean, topographyCamera: Object|null, electrodes: Object,
+ *   esi: Object } | null} times in seconds and the range in µV, null for what the scene leaves
+ *   out. The global filters are as saved (see toGlobalFilters), and so are the layer settings in
+ *   `electrodes` and `esi` (see cleanLayerSettings), next to their `enabled`. Null as a whole
+ *   when the scene's recording isn't picked: its times mean nothing for another one.
  */
 export function getRecordingView(scene, items) {
   const recordingPath = scene?.files.recording;
@@ -296,6 +343,7 @@ export function getRecordingView(scene, items) {
       : [],
     globalFilters: isPlainObject(recording?.globalFilters) ? recording.globalFilters : null,
     topographyEnabled: topography?.enabled === true,
+    topographyCamera: isCamera(topography?.camera) ? topography.camera : null,
     electrodes: layerView(electrodes),
     esi: layerView(esi),
   };

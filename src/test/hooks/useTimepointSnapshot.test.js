@@ -346,6 +346,7 @@ describe('useTimepointSnapshot — lifted snapshots', () => {
     const onChannelSnapshotChange = vi.fn();
     setup({ onChannelSnapshotChange, topoTimepoint: 2 });
     expect(onChannelSnapshotChange).toHaveBeenCalledWith({
+      timepoint: 2,
       isIntracranial: false,
       channelNames,
       channelTypes,
@@ -377,6 +378,7 @@ describe('useTimepointSnapshot — lifted snapshots', () => {
 
     expect(onChannelSnapshotChange).toHaveBeenCalledTimes(2);
     expect(onChannelSnapshotChange).toHaveBeenLastCalledWith({
+      timepoint: 2,
       isIntracranial: false,
       channelNames,
       channelTypes: ['seeg', 'eeg'],

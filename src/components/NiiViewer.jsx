@@ -62,6 +62,7 @@ import { useLayerLoader } from '@/hooks/useLayerLoader';
 import { useElectrodeConnectome } from '@/hooks/useElectrodeConnectome';
 import { useColorBlindMode } from '@/hooks/useColorBlindMode';
 import { useEsiLayer } from '@/hooks/useEsiLayer';
+import { useSceneImagingView } from '@/hooks/useSceneImagingView';
 
 // ─── handleSettingChange dispatch helpers ──────────────────────────────────────
 // Image volumes are the default case — addressed by their index in nv.volumes (nvIndex, see
@@ -206,6 +207,8 @@ export const NiiViewer = ({
   esiLayer = null, // same pattern — ESI source power connectome/volume layer
   electrodeInitialSettings, // the settings a scene gives the electrodes layer, for when its card is made
   esiInitialSettings, // same, for the ESI layer
+  imagingView = null, // how a scene shows this panel: camera, crosshair, slice type, … (see getImagingView)
+  isSceneMoment = false, // the ESI is of the scene's own time point, so it keeps the scene's camera and crosshair
   onViewReady,
   onNiiNvReady,
   onHasContentChange, // reports orderedLayers.length > 0 — lets the parent see layers
@@ -288,7 +291,8 @@ export const NiiViewer = ({
   });
   // Lower-resolution rendering for slow devices; auto-on when the window is narrow.
   // Called after useSharedNiiVueInstance so its first sync runs once nv is attached.
-  const { isPerformanceMode, handlePerformanceModeToggle } = usePerformanceMode({ nvRef });
+  const { isPerformanceMode, handlePerformanceModeToggle, setScenePerformanceMode } =
+    usePerformanceMode({ nvRef });
 
   // Expanded canvas: the layer controls panel is hidden, so the canvas fills the whole pane
   const [isCanvasExpanded, setIsCanvasExpanded] = useState(false);
@@ -345,6 +349,8 @@ export const NiiViewer = ({
     esiLayer,
     initialSettings: esiInitialSettings,
     isEsiVolumeMode,
+    keepView: isSceneMoment && Boolean(imagingView?.camera || imagingView?.crosshair),
+    onBuilt: () => applySceneView(),
     nvRef,
     layerState,
     dispatchLayers,
@@ -354,12 +360,14 @@ export const NiiViewer = ({
   // ─── Handlers ───────────────────────────────────────────────────────────────
   // Switches the active 2D/3D slice view and syncs it to nv.
   const handleSliceTypeChange = (sliceType) => {
+    releaseSceneView();
     setActiveSliceType(sliceType);
     nvRef.current?.setSliceType(sliceType);
   };
 
   // Toggles between neurological (left-is-left) and radiological (left-is-right) display convention.
   const handleRadiologicalConventionToggle = () => {
+    releaseSceneView();
     const next = !isRadiologicalConvention;
     setIsRadiologicalConvention(next);
     nvRef.current?.setRadiologicalConvention(next);
@@ -373,6 +381,7 @@ export const NiiViewer = ({
   const handleClipPlaneToggle = () => {
     const nv = nvRef.current;
     if (!nv) return;
+    releaseSceneView();
     const next = !isClipPlaneOn;
     setIsClipPlaneOn(next);
     nv.setClipPlane(next ? [0, 180, 0] : [2, 0, 0]); // depth 2 is niivue's default "disabled" value
@@ -664,6 +673,25 @@ export const NiiViewer = ({
     nvRef.current?.setSliceType(SLICE_TYPE.RENDER);
   }, [hasImageVolumes, nvRef]);
 
+  // Shows the canvas as a scene has it. After the two effects above, which would otherwise undo
+  // its convention and slice type.
+  const { applySceneView, releaseSceneView } = useSceneImagingView({
+    imagingView,
+    nvRef,
+    isLoading,
+    layerKey: orderedLayers.map((layer) => layer.url).join(),
+    setActiveSliceType,
+    setIsRadiologicalConvention,
+    setIsClipPlaneOn,
+    setIsCanvasExpanded,
+    setScenePerformanceMode,
+  });
+
+  // Another time point's ESI moves the view, which then isn't the scene's any more
+  useEffect(() => {
+    if (esiLayer && !isSceneMoment) releaseSceneView();
+  }, [esiLayer, isSceneMoment, releaseSceneView]);
+
   // Reports whether this viewer currently holds any layers at all — see onHasContentChange
   // above for why the parent needs this instead of inferring it from its own props.
   useEffect(() => {
@@ -689,9 +717,10 @@ export const NiiViewer = ({
     const nv = nvRef.current;
     const pos = clickedEegChannelPos?.pos;
     if (!nv || !pos) return; // if nv or pos is null / undefined
+    releaseSceneView();
     nv.scene.crosshairPos = nv.mm2frac([pos.x, pos.y, pos.z]);
     nv.updateGLVolume();
-  }, [clickedEegChannelPos, nvRef]);
+  }, [clickedEegChannelPos, nvRef, releaseSceneView]);
 
   // ─── Render ─────────────────────────────────────────────────────────────────
 
@@ -731,7 +760,14 @@ export const NiiViewer = ({
         style={{ minHeight: MIN_CANVAS_HEIGHT }}
       >
         {/* NiiVue Canvas */}
-        <div ref={canvasContainerRef} className="relative flex-1 overflow-hidden">
+        {/* Rotating, zooming or moving the crosshair: a scene's view isn't applied any more */}
+        <div
+          ref={canvasContainerRef}
+          className="relative flex-1 overflow-hidden"
+          onPointerDownCapture={releaseSceneView}
+          onWheelCapture={releaseSceneView}
+          onKeyDownCapture={releaseSceneView}
+        >
           {/* Loading spinner overlay — absolute to cover the canvas, with a higher z-index so it appears on top */}
           {isLoading && (
             <div

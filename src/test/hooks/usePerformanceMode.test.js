@@ -57,6 +57,23 @@ describe('usePerformanceMode', () => {
     expect(nvRef.current.setHighResolutionCapable).toHaveBeenLastCalledWith(RATIO_ONE);
   });
 
+  it('follows a scene, but stays on in a narrow window', () => {
+    const { setNarrow } = mockMatchMedia(false);
+    const { result } = renderHook(() => usePerformanceMode({ nvRef }));
+    act(() => result.current.setScenePerformanceMode(true));
+    expect(result.current.isPerformanceMode).toBe(true);
+    // On because of the scene, so widening the window again doesn't turn it off
+    setNarrow(true);
+    setNarrow(false);
+    expect(result.current.isPerformanceMode).toBe(true);
+
+    setNarrow(true);
+    act(() => result.current.setScenePerformanceMode(false));
+    expect(result.current.isPerformanceMode).toBe(true);
+    setNarrow(false);
+    expect(result.current.isPerformanceMode).toBe(false);
+  });
+
   it('toggles on and off by hand', () => {
     mockMatchMedia(false);
     const { result } = renderHook(() => usePerformanceMode({ nvRef }));

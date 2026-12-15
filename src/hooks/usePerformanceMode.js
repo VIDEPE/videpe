@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { COLUMN_BREAKPOINT } from '@/components/SplitPane';
 
 // Same breakpoint where the panels stack vertically — below it, assume a small, low-power device
@@ -26,6 +26,8 @@ const getPerformanceModeRatio = () => (window.devicePixelRatio > 1 ? RATIO_ONE :
  * @returns {Object}
  *   - `isPerformanceMode` (boolean)
  *   - `handlePerformanceModeToggle` (Function) — the user's manual on/off toggle.
+ *   - `setScenePerformanceMode` (Function) — sets a scene's choice (a boolean). Off doesn't apply in a
+ *     narrow window, as that turns it on by itself.
  */
 export function usePerformanceMode({ nvRef }) {
   // window.matchMedia checks a CSS media query from JS — `.matches` is true while the window is
@@ -89,5 +91,11 @@ export function usePerformanceMode({ nvRef }) {
     setIsPerformanceMode((prev) => !prev);
   };
 
-  return { isPerformanceMode, handlePerformanceModeToggle };
+  const setScenePerformanceMode = useCallback((enabled) => {
+    const isNarrow = window.matchMedia(NARROW_QUERY).matches;
+    wasAutoEnabledRef.current = !enabled && isNarrow;
+    setIsPerformanceMode(enabled || isNarrow);
+  }, []);
+
+  return { isPerformanceMode, handlePerformanceModeToggle, setScenePerformanceMode };
 }

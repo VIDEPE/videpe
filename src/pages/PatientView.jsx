@@ -317,6 +317,8 @@ export const PatientView = () => {
     selectionIndex,
     recordingView,
     clearRecordingView,
+    imagingView,
+    clearImagingView,
     handleSelectionLoad,
     handleSelectionCancel,
   } = useFileIntake({
@@ -342,6 +344,22 @@ export const PatientView = () => {
       esi: cleanLayerSettings(recordingView?.esi),
     });
   }
+
+  // A scene has its own crosshair: forget the last clicked channel, or NiiViewer would move there
+  // when it opens
+  const [prevImagingView, setPrevImagingView] = useState(imagingView);
+  if (imagingView !== prevImagingView) {
+    setPrevImagingView(imagingView);
+    if (imagingView) setClickedEegChannelPos({ pos: null, clickId: null });
+  }
+
+  // Its topography's 3D camera; here, as this component owns the NiiVue instance
+  useEffect(() => {
+    const camera = recordingView?.topographyCamera;
+    if (!camera) return;
+    nvRef_eegtopo.current.setRenderAzimuthElevation(camera.azimuth, camera.elevation);
+    nvRef_eegtopo.current.setScale(camera.zoom);
+  }, [recordingView]);
 
   // Without a Node Metric these electrodes don't have
   const electrodeInitialSettings = useMemo(() => {
@@ -371,6 +389,7 @@ export const PatientView = () => {
     setNiiHasOwnContent(false);
     resetIntake();
     clearRecordingView();
+    clearImagingView();
     setElectrodeSnapshot(null);
     resetInverseSolution();
     setChannelSnapshot(null);
@@ -400,6 +419,7 @@ export const PatientView = () => {
   // Leaves the EEG side, and therefore the intracranial/ESI connectome layers derived
   // from it, untouched — NiiViewer stays mounted and simply re-renders without `layers`.
   const handleNiiReset = () => {
+    clearImagingView();
     setLayers([]);
     setNiiHasOwnContent(false);
   };
@@ -678,6 +698,11 @@ export const PatientView = () => {
               esiLayer={esiLayer}
               electrodeInitialSettings={electrodeInitialSettings}
               esiInitialSettings={sceneLayerSettings.esi}
+              imagingView={imagingView}
+              isSceneMoment={
+                channelSnapshot !== null &&
+                channelSnapshot.timepoint === recordingView?.snapshotTime
+              }
               onHasContentChange={setNiiHasOwnContent}
               onHas3DExtentChange={setNiiHas3DExtent}
               onViewReady={() => niiReadyResolveRef.current?.()}

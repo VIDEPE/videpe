@@ -117,6 +117,7 @@ vi.mock('@/components/EegViewer', () => ({
               isIntracranial: false,
               channelNames: ['1', '2'],
               voltages: [1, 2],
+              timepoint: 42.5,
             })
           }
         >
@@ -297,7 +298,7 @@ vi.mock('@niivue/niivue', async (importOriginal) => {
   return {
     ...actual,
     Niivue: vi.fn().mockImplementation(function () {
-      return { broadcastTo: vi.fn(), setRenderAzimuthElevation: vi.fn() };
+      return { broadcastTo: vi.fn(), setRenderAzimuthElevation: vi.fn(), setScale: vi.fn() };
     }),
   };
 });
@@ -918,6 +919,94 @@ describe('PatientView — BIDS selection screen', () => {
       await getRawImagingOnFiles()([dropItem('study/sub-01/eeg/sub-01_eeg.edf')]);
     });
     expect(screen.getByTestId('eeg-esi-enabled')).toHaveTextContent('false');
+  });
+
+  it("hands a scene's imaging view to NiiViewer, and turns the topography to its camera", async () => {
+    checkEegFiles.mockReturnValue({
+      formatName: 'EDF',
+      complete: true,
+      missing: [],
+      warning: null,
+    });
+    detectAndLoadEEG.mockResolvedValue({ channelNames: ['A'], fs: 1, tMax: 100 });
+    Niivue.mockClear();
+    renderPatientView();
+    const nvTopo = Niivue.mock.results[1].value; // PatientView makes the imaging viewer's first
+    const scene = {
+      videpe: 'scene',
+      version: 1,
+      name: 'View',
+      files: {
+        recording: 'sub-01/eeg/sub-01_eeg.edf',
+        imaging: [{ path: 'sub-01/anat/sub-01_T1w.nii' }],
+      },
+      view: {
+        recording: { snapshotTime: 42.5 },
+        topography: { camera: { azimuth: 30, elevation: 60, zoom: 1.2 } },
+        imaging: { sliceType: 'axial' },
+      },
+    };
+    const dropItem = (path, content = 'x') => ({
+      file: new File([content], path.split('/').pop()),
+      path,
+    });
+    await act(async () => {
+      await getRawImagingOnFiles()([
+        dropItem('study/sub-01/eeg/sub-01_eeg.edf'),
+        dropItem('study/sub-01/anat/sub-01_T1w.nii'),
+        dropItem('study/derivatives/videpe/a.videpe.json', JSON.stringify(scene)),
+      ]);
+    });
+    fireEvent.click(screen.getByRole('radio', { name: /View/ }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Load' }));
+    });
+    expect(NiiViewer.mock.lastCall[0].imagingView).toEqual({ sliceType: 'axial' });
+    expect(NiiViewer.mock.lastCall[0].isSceneMoment).toBe(false); // no snapshot reported yet
+    expect(nvTopo.setRenderAzimuthElevation).toHaveBeenCalledWith(30, 60);
+    expect(nvTopo.setScale).toHaveBeenCalledWith(1.2);
+
+    // The mocked snapshot is of the scene's own time point
+    await userEvent.click(screen.getByTestId('trigger-channel-snapshot'));
+    expect(NiiViewer.mock.lastCall[0].isSceneMoment).toBe(true);
+  });
+
+  it("drops an earlier channel click when a scene opens, so it can't move the scene's crosshair", async () => {
+    detectAndLoadEEG.mockResolvedValue({ channelNames: ['A'], fs: 1, tMax: 100 });
+    checkEegFiles.mockReturnValue({
+      formatName: 'EDF',
+      complete: true,
+      missing: [],
+      warning: null,
+    });
+    renderPatientView();
+    await act(async () => {
+      await getEegOnFiles()([makeFile('rec.edf')]);
+    });
+    act(() =>
+      EegViewer.mock.lastCall[0].onChannelPositionClick({ pos: { x: 1, y: 2, z: 3 }, clickId: 1 })
+    );
+    const scene = {
+      videpe: 'scene',
+      version: 1,
+      name: 'Later',
+      files: { imaging: [{ path: 'sub-02/anat/sub-02_T1w.nii' }] },
+      view: { imaging: { crosshair: [4, 5, 6] } },
+    };
+    const name = 'later.videpe.json';
+    const file = new File([JSON.stringify(scene)], name);
+    await act(async () => {
+      await getRawImagingOnFiles()([
+        ...TWO_SUBJECTS,
+        { file, path: `study/derivatives/videpe/${name}` },
+      ]);
+    });
+    fireEvent.click(screen.getByRole('radio', { name: /Later/ }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Load' }));
+    });
+    expect(NiiViewer.mock.lastCall[0].imagingView).toEqual({ crosshair: [4, 5, 6] });
+    expect(NiiViewer.mock.lastCall[0].clickedEegChannelPos.pos).toBeNull();
   });
 
   it('closes the selection screen without loading on Cancel', async () => {

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import toast from 'react-hot-toast';
 import { indexBidsFiles, needsSelection } from '@/utils/indexBidsFiles';
-import { getRecordingView, getSceneImages, readScenes } from '@/utils/videpeScene';
+import { getImagingView, getRecordingView, getSceneImages, readScenes } from '@/utils/videpeScene';
 import { isEegRecordingFile } from '@/utils/launchFiles';
 import { sortDroppedFiles } from '@/utils/sortDroppedFiles';
 
@@ -31,6 +31,9 @@ import { sortDroppedFiles } from '@/utils/sortDroppedFiles';
  *   - `recordingView`: how the scene shows the recording it loaded (see getRecordingView), or null
  *     for a recording loaded without a scene; for EegViewer.
  *   - `clearRecordingView()`: for when the recording is reset.
+ *   - `imagingView`: how the last opened scene shows the Neuroimaging panel (see getImagingView), or
+ *     null; for NiiViewer.
+ *   - `clearImagingView()`: for when that panel is reset.
  *   - `handleSelectionLoad(items, scene, montageTemplate)` / `handleSelectionCancel()`: the
  *     screen's Load (see BidsSelectionDialog's onLoad) and Cancel.
  */
@@ -45,6 +48,7 @@ export function useFileIntake({
   // The BIDS index of a drop that offers a choice, while the selection screen shows it
   const [selectionIndex, setSelectionIndex] = useState(null);
   const [recordingView, setRecordingView] = useState(null);
+  const [imagingView, setImagingView] = useState(null);
 
   // Loads the EEG files. A recording's view is set before it loads, as EegViewer starts with it,
   // and dropped again if it fails, so a later recording doesn't get it
@@ -70,6 +74,9 @@ export function useFileIntake({
       ? eegFiles.filter((file) => isEegRecordingFile(file.name))
       : [];
     const eegToLoad = eegFiles.filter((file) => !skippedRecordings.includes(file));
+
+    // Images loaded without a scene don't get the view of an earlier one
+    if (scene || imagingFiles.length > 0) setImagingView(getImagingView(scene));
 
     // Both viewers load at the same time; their promises are awaited at the end
     const loads = [];
@@ -135,12 +142,15 @@ export function useFileIntake({
   const handleSelectionCancel = () => setSelectionIndex(null);
 
   const clearRecordingView = () => setRecordingView(null);
+  const clearImagingView = () => setImagingView(null);
 
   return {
     handleFiles,
     selectionIndex,
     recordingView,
     clearRecordingView,
+    imagingView,
+    clearImagingView,
     handleSelectionLoad,
     handleSelectionCancel,
   };

@@ -202,6 +202,8 @@ vi.mock('@niivue/niivue', () => ({
       setClipPlane: vi.fn(),
       setHighResolutionCapable: vi.fn(),
       setRenderAzimuthElevation: vi.fn(),
+      setScale: vi.fn(),
+      setPan2Dxyzmm: vi.fn(),
       // mm2frac/scene.crosshairPos back the ESI "snap the 3D crosshair to the peak source"
       // behavior (see useEsiLayer.js) — identity stand-in, tests assert on what's passed in.
       mm2frac: vi.fn((mm) => mm),
@@ -3289,6 +3291,100 @@ describe('NiiViewer', () => {
       // card starts out expanded (not collapsed), so an 'expand...' name query would wrongly
       // pass even if the card came back, since the button it matches would read 'Collapse...'.
       expect(screen.queryByText('Layer 1')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('imagingView (a scene)', () => {
+    const IMAGING_VIEW = {
+      sliceType: 'coronal',
+      radiologicalConvention: true,
+      camera: { azimuth: 200, elevation: -15, zoom: 1.4 },
+      crosshair: [12, -30, 8],
+      slicePanZoom: [1, 2, 3, 2.5],
+      clipPlane: [0.2, 180, 0],
+      performanceMode: true,
+      canvasExpanded: true,
+    };
+    const MRI = [{ type: 'MRI', url: '/mri.nii' }];
+    const pressed = (name) => screen.getByRole('button', { name }).getAttribute('aria-pressed');
+
+    // Renders with the given props and waits for the files to load
+    const setup = async (props) => {
+      const { Niivue } = await import('@niivue/niivue');
+      const nvRef = { current: new Niivue() };
+      const utils = render(<NiiViewer nvRef={nvRef} layers={[]} {...props} />);
+      await waitFor(() => expect(screen.queryByTestId('loading-spinner')).not.toBeInTheDocument());
+      const rerender = (next) =>
+        utils.rerender(<NiiViewer nvRef={nvRef} layers={[]} {...props} {...next} />);
+      return { nv: nvRef.current, rerender };
+    };
+
+    it('shows the loaded images as the scene has them', async () => {
+      const { nv } = await setup({ layers: MRI, imagingView: IMAGING_VIEW });
+      expect(nv.setSliceType).toHaveBeenLastCalledWith(1); // coronal
+      expect(nv.setRadiologicalConvention).toHaveBeenLastCalledWith(true);
+      expect(nv.setRenderAzimuthElevation).toHaveBeenLastCalledWith(200, -15);
+      expect(nv.setScale).toHaveBeenLastCalledWith(1.4);
+      expect(nv.setPan2Dxyzmm).toHaveBeenLastCalledWith([1, 2, 3, 2.5]);
+      expect(nv.setClipPlane).toHaveBeenLastCalledWith([0.2, 180, 0]);
+      expect(nv.scene.crosshairPos).toEqual([12, -30, 8]); // mm2frac is mocked as identity
+      expect(pressed('Coronal view')).toBe('true');
+      expect(pressed('Toggle radiological/neurological convention')).toBe('true');
+      expect(pressed('Toggle clip plane')).toBe('true');
+      expect(pressed('Toggle performance mode')).toBe('true');
+      expect(pressed('Expand canvas')).toBe('true');
+    });
+
+    it('turns the clip plane off when the scene has none, and leaves the rest alone', async () => {
+      const { nv } = await setup({ layers: MRI, imagingView: {} });
+      expect(nv.setClipPlane).toHaveBeenLastCalledWith([2, 0, 0]);
+      expect(nv.setRenderAzimuthElevation).not.toHaveBeenCalled();
+      expect(nv.setRadiologicalConvention).not.toHaveBeenCalled();
+      expect(pressed('Multiplanar view')).toBe('true');
+    });
+
+    it('applies the slice type and crosshair to images that load after the electrodes', async () => {
+      const props = { imagingView: IMAGING_VIEW, electrodeLayer: makeIntracranialLayer() };
+      const { nv, rerender } = await setup(props);
+      expect(pressed('3D view')).toBe('true'); // no slices yet
+      nv.scene.crosshairPos = null;
+      rerender({ layers: MRI });
+      await waitFor(() => expect(pressed('Coronal view')).toBe('true'));
+      expect(nv.setSliceType).toHaveBeenLastCalledWith(1);
+      expect(nv.scene.crosshairPos).toEqual([12, -30, 8]);
+    });
+
+    it("keeps the scene's camera and crosshair when its own ESI appears", async () => {
+      const { nv, rerender } = await setup({ layers: MRI, imagingView: IMAGING_VIEW });
+      rerender({ esiLayer: makeEsiLayer(), isSceneMoment: true });
+      await waitFor(() => expect(nv.addVolumesFromUrl).toHaveBeenCalled());
+      await act(async () => {});
+      expect(nv.scene.crosshairPos).toEqual([12, -30, 8]);
+      expect(nv.setRenderAzimuthElevation).toHaveBeenLastCalledWith(200, -15);
+
+      // Another time point moves them to its strongest source, as without a scene
+      rerender({
+        esiLayer: makeEsiLayer({ maxSourcePowerLocation: [4, 5, 6] }),
+        isSceneMoment: false,
+      });
+      await waitFor(() => expect(nv.scene.crosshairPos).toEqual([4, 5, 6]));
+    });
+
+    it('still moves to the strongest source when the scene has no camera or crosshair', async () => {
+      const { nv, rerender } = await setup({ layers: MRI, imagingView: { sliceType: 'axial' } });
+      rerender({ esiLayer: makeEsiLayer(), isSceneMoment: true });
+      await waitFor(() => expect(nv.scene.crosshairPos).toEqual([1, 2, 3]));
+    });
+
+    it("doesn't go back to the scene's view once the user changed the view", async () => {
+      const { nv, rerender } = await setup({ layers: MRI, imagingView: IMAGING_VIEW });
+      fireEvent.pointerDown(document.querySelector('canvas')); // e.g. to rotate or move the crosshair
+      nv.scene.crosshairPos = [9, 9, 9];
+      nv.setRenderAzimuthElevation.mockClear();
+      rerender({ electrodeLayer: makeIntracranialLayer() });
+      expect(nv.addMesh).toHaveBeenCalled();
+      expect(nv.scene.crosshairPos).toEqual([9, 9, 9]);
+      expect(nv.setRenderAzimuthElevation).not.toHaveBeenCalled();
     });
   });
 

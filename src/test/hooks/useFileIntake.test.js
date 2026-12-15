@@ -237,6 +237,23 @@ describe('useFileIntake — BIDS selection screen', () => {
     });
   });
 
+  it("keeps a scene's imaging view, until other imaging files are loaded or it's cleared", async () => {
+    const scene = { name: '', files: { imaging: [] }, view: { imaging: { sliceType: '3d' } } };
+    const { result } = setup();
+    const loadScene = () => result.current.handleSelectionLoad(TWO_RECORDINGS, scene, null);
+    await act(loadScene);
+    expect(result.current.imagingView).toEqual({ sliceType: '3d' });
+    // An electrode file added later isn't imaging, so the view stays
+    await act(() => result.current.handleFiles([item('positions.elc')]));
+    expect(result.current.imagingView).toEqual({ sliceType: '3d' });
+    await act(() => result.current.handleFiles([item('T2w.nii.gz')]));
+    expect(result.current.imagingView).toBeNull();
+
+    await act(loadScene);
+    act(() => result.current.clearImagingView());
+    expect(result.current.imagingView).toBeNull();
+  });
+
   it('closes the screen without loading on cancel', async () => {
     const { result, handleEegFiles } = setup();
     await act(() => result.current.handleFiles(TWO_RECORDINGS));

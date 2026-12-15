@@ -92,6 +92,8 @@ function useHarness({
   esiLayer,
   initialSettings,
   isEsiVolumeMode,
+  keepView,
+  onBuilt,
   nvRef,
   nvTopoRef,
   initialLayers = [],
@@ -105,6 +107,8 @@ function useHarness({
     esiLayer,
     initialSettings,
     isEsiVolumeMode,
+    keepView,
+    onBuilt,
     nvRef,
     nvTopoRef,
     layerState,
@@ -126,6 +130,29 @@ describe('useEsiLayer', () => {
     nv = makeNv();
     nvRef = { current: nv };
   });
+
+  it.each([true, false])(
+    'leaves the crosshair and the 3D views alone with keepView (volume mode: %s)',
+    async (isEsiVolumeMode) => {
+      const onBuilt = vi.fn();
+      const nvTopoRef = { current: makeTopoNv() };
+      renderHook((props) => useHarness(props), {
+        initialProps: {
+          esiLayer: makeEsiLayer(),
+          isEsiVolumeMode,
+          keepView: true,
+          onBuilt,
+          nvRef,
+          nvTopoRef,
+        },
+      });
+      await waitFor(() => expect(onBuilt).toHaveBeenCalledOnce());
+      expect(nv.volumes.length + nv.meshes.length).toBe(1);
+      expect(nv.scene.crosshairPos).toBeNull();
+      expect(nv.setRenderAzimuthElevation).not.toHaveBeenCalled();
+      expect(nvTopoRef.current.setRenderAzimuthElevation).not.toHaveBeenCalled();
+    }
+  );
 
   it('does nothing when esiLayer is null', () => {
     const { result } = renderHook((props) => useHarness(props), {

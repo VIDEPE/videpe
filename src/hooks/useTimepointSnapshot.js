@@ -47,7 +47,7 @@ import { filterChannelsAtSample } from '@/utils/eegFilters';
  * @param {(snapshot: {isIntracranial: boolean, matched: Array, voltages: number[]}) => void} params.onElectrodeSnapshotChange
  *   Called whenever the electrode-matched voltage snapshot changes, so PatientView can
  *   rebuild the intracranial 3D connectome layer.
- * @param {(snapshot: {isIntracranial: boolean, channelNames: string[], channelTypes: Array, voltages: number[]}) => void} params.onChannelSnapshotChange
+ * @param {(snapshot: {timepoint: number, isIntracranial: boolean, channelNames: string[], channelTypes: Array, voltages: number[]}) => void} params.onChannelSnapshotChange
  *   Called when the user clicks a new topography timepoint (once its data has loaded), or when
  *   the channel types, bad channels or global filters change, so PatientView/ESI can recompute
  *   source power from the full per-channel snapshot — not on buffer refreshes.
@@ -161,12 +161,20 @@ export function useTimepointSnapshot({
   useEffect(() => {
     if (!topoVoltagesByChannel.length) return; // no click yet, or its data is still loading
     onChannelSnapshotChange?.({
+      timepoint: topoTimepoint,
       isIntracranial,
       channelNames,
       channelTypes,
       voltages: topoVoltagesByChannel,
     });
-  }, [topoVoltagesByChannel, isIntracranial, channelNames, channelTypes, onChannelSnapshotChange]);
+  }, [
+    topoTimepoint,
+    topoVoltagesByChannel,
+    isIntracranial,
+    channelNames,
+    channelTypes,
+    onChannelSnapshotChange,
+  ]);
 
   return { topoVoltages, topoVoltagesByChannel };
 }
