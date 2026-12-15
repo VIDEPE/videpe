@@ -839,7 +839,7 @@ describe('PatientView — BIDS selection screen', () => {
       version: 1,
       name: 'Onset',
       files: { recording: 'sub-01/eeg/sub-01_eeg.edf' },
-      view: { recording: { startTime: 40 } },
+      view: { recording: { startTime: 40 }, maximizedPanel: 'eeg' },
     };
     const dropItem = (path, content = 'x') => ({
       file: new File([content], path.split('/').pop()),
@@ -858,6 +858,7 @@ describe('PatientView — BIDS selection screen', () => {
     });
     // Already there on the first render, as EegViewer only reads it once
     expect(EegViewer.mock.calls[0][0].recordingView.startTime).toBe(40);
+    expect(screen.getByRole('button', { name: 'Restore' })).toBeInTheDocument(); // the EEG panel is maximized
 
     fireEvent.click(getResetButton());
     EegViewer.mockClear();

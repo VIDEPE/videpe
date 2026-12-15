@@ -68,6 +68,32 @@ describe('SplitPane — unrelated mouseup', () => {
   });
 });
 
+describe('SplitPane — layout (a scene)', () => {
+  const pane = (layout) => (
+    <SplitPane leftLabel="EEG" rightLabel="Imaging" left={null} right={null} layout={layout} />
+  );
+
+  it('maximizes the panel of a new layout, and restores both for one without', () => {
+    const { rerender } = render(pane(null));
+    rerender(pane({ maximized: 'right' }));
+    expect(getRightPanel().style.width).toBe('100%');
+    rerender(pane({ maximized: null }));
+    expect(getRightPanel().style.width).toBe('50%');
+  });
+
+  it("is only a start: the user's choice stays until the next layout", () => {
+    const layout = { maximized: 'left' };
+    const { rerender } = render(pane(layout));
+    fireEvent.click(within(getLeftHeader()).getByRole('button', { name: 'Restore' }));
+    rerender(pane(layout));
+    expect(getLeftPanel().style.width).toBe('50%');
+    rerender(pane({ ...layout })); // the same scene, opened again
+    expect(getLeftPanel().style.width).toBe('100%');
+    rerender(pane(null)); // no scene any more: nothing changes
+    expect(getLeftPanel().style.width).toBe('100%');
+  });
+});
+
 describe('SplitPane — maximize', () => {
   it('maximizing left sets left to 100% and right to 0%', () => {
     renderPane();

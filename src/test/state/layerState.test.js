@@ -32,6 +32,8 @@ const esiConnectome = { url: ESI_LAYER_URL, type: 'Electrical Source Imaging', k
 const fileConnectome = { url: 'blob:network', type: 'Connectome', kind: 'connectome' };
 
 const urls = (state) => state.entries.map((entry) => entry.url);
+const expandedUrls = (state) =>
+  state.entries.filter((entry) => entry.settings.expanded).map((entry) => entry.url);
 const run = (state, ...actions) => actions.reduce(layerReducer, state);
 
 // The invariants every action must leave intact — see layerState.js's header comment.
@@ -50,6 +52,7 @@ function expectInvariants(state) {
     .filter((e) => !isImageVolumeLayer(e.layer))
     .map((e) => e.settings.meshXRay);
   expect(new Set(xrays).size).toBeLessThanOrEqual(1); // shared meshXRay
+  expect(expandedUrls(state).length).toBeLessThanOrEqual(1); // one open card
 }
 
 describe('initLayerState', () => {
@@ -200,6 +203,51 @@ describe('REMOVE_LAYERS', () => {
   it('returns the same state when none of the urls are present', () => {
     const state = initLayerState([mri]);
     expect(layerReducer(state, { type: REMOVE_LAYERS, urls: ['blob:nope'] })).toBe(state);
+  });
+});
+
+// Only one card is open at a time
+describe('the expanded card', () => {
+  const expand = (url, expanded = true) => ({ type: UPDATE_SETTINGS, url, patch: { expanded } });
+  const addElectrodes = (initialSettings) => ({
+    type: SYNC_GENERATED_LAYER,
+    url: ELECTRODE_LAYER_URL,
+    layer: electrodes,
+    initialSettings,
+  });
+
+  it('is none by default, and opening one closes the other', () => {
+    let state = initLayerState([mri, pet]);
+    expect(expandedUrls(state)).toEqual([]);
+    state = run(state, expand('blob:mri'), expand('blob:pet'));
+    expect(expandedUrls(state)).toEqual(['blob:pet']);
+    expect(expandedUrls(layerReducer(state, expand('blob:pet', false)))).toEqual([]);
+  });
+
+  it('stays open when another setting changes or the cards move', () => {
+    const state = run(
+      initLayerState([mri, pet]),
+      expand('blob:mri'),
+      { type: UPDATE_SETTINGS, url: 'blob:pet', patch: { opacity: 0.2 } },
+      { type: REORDER, urls: ['blob:pet', 'blob:mri'] }
+    );
+    expect(expandedUrls(state)).toEqual(['blob:mri']);
+  });
+
+  it("is a scene's, the first one when it has more", () => {
+    const initialSettings = { expanded: true };
+    const scenePet = { ...pet, initialSettings };
+    expect(
+      expandedUrls(layerReducer(initLayerState([mri]), addElectrodes(initialSettings)))
+    ).toEqual([ELECTRODE_LAYER_URL]);
+    const state = initLayerState([mri, scenePet, { ...pial, initialSettings }]);
+    expect(expandedUrls(state)).toEqual(['blob:pet']);
+    expectInvariants(state);
+  });
+
+  it("isn't closed by a scene's layer that appears later", () => {
+    const state = run(initLayerState([mri]), expand('blob:mri'), addElectrodes({ expanded: true }));
+    expect(expandedUrls(state)).toEqual(['blob:mri']);
   });
 });
 

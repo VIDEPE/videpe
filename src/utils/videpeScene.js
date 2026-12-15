@@ -26,7 +26,8 @@ import { getCompanionDefaults, getSessionDefaults } from '@/utils/indexBidsFiles
 //         "camera": { "azimuth": 110, "elevation": 10, "zoom": 1 }, "crosshair": [12, -30, 8],
 //         "slicePanZoom": [0, 0, 0, 1], "clipPlane": [0, 180, 0],
 //         "performanceMode": false, "canvasExpanded": false
-//       }
+//       },
+//       "maximizedPanel": "eeg"
 //     }
 //   }
 // - Times are in seconds from the start of the recording. `snapshotTime` is the clicked time
@@ -42,12 +43,14 @@ import { getCompanionDefaults, getSessionDefaults } from '@/utils/indexBidsFiles
 //   keep scenes small. A row's filter that differs from the global one is its own.
 // - `settings`, `electrodes` and `esi` use the layer cards' setting names (see layerState.js).
 //   The electrodes and ESI layers are under `view` because they're made from the EEG, not files.
+//   `expanded` opens a layer's card; only one can be open.
 // - The images' cards are in the order of `files`. The ESI volume can be between them: `position` is
 //   its card's place, counted from 1 at the top. Left out, it comes after the images.
 // - `imaging`: `sliceType` is axial, coronal, sagittal, multiplanar or 3d. `camera` is the 3D view's
 //   angles (degrees) and zoom, `crosshair` its position in mm. `slicePanZoom` is the slices' shift
 //   in mm (x, y, z) and zoom. `clipPlane` is its depth, azimuth and elevation; left out, it's off.
 // - The topography and `imaging` each have a `camera`. With only one of them, both views use it.
+// - `maximizedPanel` is eeg or imaging. Left out, both panels are shown.
 // Unknown keys are ignored, so a newer version still loads what this one understands.
 
 /**
@@ -358,4 +361,24 @@ export function getRecordingView(scene, items) {
     esi: layerView(esi),
     esiPosition: Number.isInteger(esi?.position) ? positiveOrNull(esi.position) : null,
   };
+}
+
+/**
+ * How a scene divides the screen between the EEG and imaging panels, for SplitPane.
+ *
+ * @param {ReturnType<typeof parseScene>} scene
+ * @param {{ file: File, path: string }[]} items - the picked files.
+ * @returns {{ maximized: null | 'left' | 'right' }} the EEG panel is SplitPane's left one, also
+ *   when they're swapped. Null for both panels, also when the files of the scene's maximized
+ *   panel weren't picked: an empty panel would hide the other one.
+ */
+export function getPanelLayout(scene, items) {
+  const recordingView = getRecordingView(scene, items);
+  const hasImaging =
+    getSceneImages(scene, items).length > 0 ||
+    Boolean(recordingView?.electrodes.enabled || recordingView?.esi.enabled);
+  const { maximizedPanel } = scene.view;
+  if (maximizedPanel === 'eeg' && recordingView) return { maximized: 'left' };
+  if (maximizedPanel === 'imaging' && hasImaging) return { maximized: 'right' };
+  return { maximized: null };
 }

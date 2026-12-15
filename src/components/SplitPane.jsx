@@ -19,9 +19,17 @@ export const SplitPane = ({
   onMaximizeChange,
   onSwapChange,
   defaultSplitPercent = 50,
+  layout = null, // a scene's layout, { maximized: null | 'left' | 'right' }: applied when a new object comes in, after which the user can change it
 }) => {
   const [splitPercent, setSplitPercent] = useState(defaultSplitPercent); // proportion of the first panel (0–100)
   const [maximized, setMaximized] = useState(null); // null | 'left' | 'right'
+  // A scene opened: take over its layout. Compared by identity, so the same scene applies again when
+  // it's opened again. Without a scene (null) nothing changes
+  const [prevLayout, setPrevLayout] = useState(null);
+  if (layout !== prevLayout) {
+    setPrevLayout(layout);
+    if (layout) setMaximized(layout.maximized);
+  }
   const [swapped, setSwapped] = useState(false); // whether the left/right (or top/bottom) content is swapped
   const [isColumn, setIsColumn] = useState(
     () => typeof window !== 'undefined' && window.innerWidth < COLUMN_BREAKPOINT

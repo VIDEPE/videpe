@@ -205,6 +205,7 @@ export const getInitialLayerSettings = (
   layers.map((layer, index) => ({
     url: layer.url, // identifier to link this settings entry to its layer, since array position can shift
     visible: true, // eye-toggle state — hidden layers get their opacity forced to 0 downstream
+    expanded: false, // whether the layer's card is open — one at a time (kept by layerState.js)
     opacity:
       startIndex + index === 0
         ? 1.0 // first loaded layer is fully opaque, others slightly transparent by default
@@ -237,6 +238,7 @@ const isBetween = (min, max) => (value) =>
 // can show
 const SETTING_CHECKS = {
   visible: isBoolean,
+  expanded: isBoolean,
   opacity: isBetween(0, 1),
   colormap: (value) => COLORMAP_OPTIONS.some((option) => option.value === value),
   invert: isBoolean,

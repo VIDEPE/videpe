@@ -1,7 +1,13 @@
 import { useState } from 'react';
 import toast from 'react-hot-toast';
 import { indexBidsFiles, needsSelection } from '@/utils/indexBidsFiles';
-import { getImagingView, getRecordingView, getSceneImages, readScenes } from '@/utils/videpeScene';
+import {
+  getImagingView,
+  getPanelLayout,
+  getRecordingView,
+  getSceneImages,
+  readScenes,
+} from '@/utils/videpeScene';
 import { isEegRecordingFile } from '@/utils/launchFiles';
 import { sortDroppedFiles } from '@/utils/sortDroppedFiles';
 
@@ -34,6 +40,8 @@ import { sortDroppedFiles } from '@/utils/sortDroppedFiles';
  *   - `imagingView`: how the last opened scene shows the Neuroimaging panel (see getImagingView), or
  *     null; for NiiViewer.
  *   - `clearImagingView()`: for when that panel is reset.
+ *   - `panelLayout`: how the last opened scene divides the screen (see getPanelLayout), or null
+ *     before any scene; for SplitPane.
  *   - `handleSelectionLoad(items, scene, montageTemplate)` / `handleSelectionCancel()`: the
  *     screen's Load (see BidsSelectionDialog's onLoad) and Cancel.
  */
@@ -49,6 +57,7 @@ export function useFileIntake({
   const [selectionIndex, setSelectionIndex] = useState(null);
   const [recordingView, setRecordingView] = useState(null);
   const [imagingView, setImagingView] = useState(null);
+  const [panelLayout, setPanelLayout] = useState(null);
 
   // Loads the EEG files. A recording's view is set before it loads, as EegViewer starts with it,
   // and dropped again if it fails, so a later recording doesn't get it
@@ -77,6 +86,7 @@ export function useFileIntake({
 
     // Images loaded without a scene don't get the view of an earlier one
     if (scene || imagingFiles.length > 0) setImagingView(getImagingView(scene));
+    if (scene) setPanelLayout(getPanelLayout(scene, items));
 
     // Both viewers load at the same time; their promises are awaited at the end
     const loads = [];
@@ -151,6 +161,7 @@ export function useFileIntake({
     clearRecordingView,
     imagingView,
     clearImagingView,
+    panelLayout,
     handleSelectionLoad,
     handleSelectionCancel,
   };

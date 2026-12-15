@@ -17,6 +17,7 @@
 //   - urls are unique, and every entry's settings.url matches its own url
 //   - image volumes come before meshes/connectomes (stable — each group keeps its own order)
 //   - meshXRay is shared: equal across every mesh/connectome entry
+//   - at most one entry is expanded (its card is open)
 //
 // State shape:
 //   { entries: [{ url, layer, settings }], lastEsiVolumeMode }
@@ -40,7 +41,7 @@
 //              in that scene, which replace the defaults below when its entry is made.
 //   settings — how to show it: what the user changes on the card. Created by
 //              getInitialLayerSettings, e.g.
-//                { url, visible: true, opacity: 0.6, colormap: 'gray', invert: false,
+//                { url, visible: true, expanded: false, opacity: 0.6, colormap: 'gray', invert: false,
 //                  showColorbar: false, cal_min: 0, cal_max: 1, meshXRay: 0.75,
 //                  nodeScale: 4, edgeScale: 0.5 }
 //              plus `isEsiVolume` (ESI only: Connectome/Volume toggle) and
@@ -169,6 +170,26 @@ function withMeshXRay(entries, meshXRay) {
 }
 
 /**
+ * Keeps one card open when a scene's layers join: the one already open, else the first.
+ *
+ * @param {Array} entries - all entries, the new ones included.
+ * @param {Array} previousEntries - the entries before the new ones joined.
+ * @returns {Array} the entries, unchanged when no more than one is expanded.
+ */
+function withOneExpanded(entries, previousEntries) {
+  const expanded = entries.filter((entry) => entry.settings.expanded);
+  if (expanded.length <= 1) return entries;
+  const wasExpanded = (entry) =>
+    previousEntries.some((prev) => prev.url === entry.url && prev.settings.expanded);
+  const open = expanded.find(wasExpanded) ?? expanded[0];
+  return entries.map((entry) =>
+    entry === open || !entry.settings.expanded
+      ? entry
+      : { ...entry, settings: { ...entry.settings, expanded: false } }
+  );
+}
+
+/**
  * New state with these entries, image volumes first, then meshes/connectomes.
  * Image volumes are reorderable; meshes/connectomes aren't (they have no z-order relative to the
  * 2D slices), so they cluster at the bottom of the card list to make that clear.
@@ -184,7 +205,7 @@ function withMeshXRay(entries, meshXRay) {
 function withEntries(state, entries) {
   const volumes = entries.filter((entry) => isImageVolumeLayer(entry.layer));
   const others = entries.filter((entry) => !isImageVolumeLayer(entry.layer));
-  return { ...state, entries: [...volumes, ...others] };
+  return { ...state, entries: withOneExpanded([...volumes, ...others], state.entries) };
 }
 
 // ─── Reducer ────────────────────────────────────────────────────────────────────
@@ -288,6 +309,8 @@ export function layerReducer(state, action) {
       const entries = state.entries.map((entry) => {
         let settings = entry.settings;
         if (entry.url === url) settings = { ...settings, ...ownPatch };
+        // Opening a card closes the one that was open
+        else if (patch.expanded && settings.expanded) settings = { ...settings, expanded: false };
         // meshXRay maps to one scene-global NiiVue option, so it's written onto every
         // mesh/connectome entry — not just the one whose slider moved — or their cards drift.
         if (meshXRay !== undefined && !isImageVolumeLayer(entry.layer)) {

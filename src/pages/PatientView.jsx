@@ -319,6 +319,7 @@ export const PatientView = () => {
     clearRecordingView,
     imagingView,
     clearImagingView,
+    panelLayout,
     handleSelectionLoad,
     handleSelectionCancel,
   } = useFileIntake({
@@ -623,6 +624,7 @@ export const PatientView = () => {
       </div>
 
       <SplitPane
+        layout={panelLayout}
         leftLabel={
           <span className={PANEL_TITLE_CLASS}>
             EEG

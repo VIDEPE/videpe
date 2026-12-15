@@ -3337,6 +3337,7 @@ describe('NiiViewer', () => {
       const nvRef = { current: new Niivue() };
       const utils = render(<NiiViewer nvRef={nvRef} layers={[]} {...props} />);
       await waitFor(() => expect(screen.queryByTestId('loading-spinner')).not.toBeInTheDocument());
+      await act(async () => {}); // the view is applied right after the spinner goes; let it render
       const rerender = (next) =>
         utils.rerender(<NiiViewer nvRef={nvRef} layers={[]} {...props} {...next} />);
       return { nv: nvRef.current, rerender };

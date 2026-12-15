@@ -731,9 +731,6 @@ export const ImagingControls = ({
   onDeleteLayer,
   autoSelectVoltage = true,
 }) => {
-  // Track the expanded card by URL so the expanded state survives reordering
-  const [expandedUrl, setExpandedUrl] = useState(null); // only one card can be expanded at a time, so this is either a URL or null
-
   return (
     // onDragEnd fires when the user releases a drag; we forward it to onReorder (a callback prop from NiiViewer) so the parent can update layer order state and reload NiiVue
     <DragDropProvider onDragEnd={onReorder}>
@@ -748,8 +745,8 @@ export const ImagingControls = ({
             layer={layer}
             index={index}
             settings={settings}
-            isExpanded={expandedUrl === layer.url}
-            onToggleExpand={() => setExpandedUrl(expandedUrl === layer.url ? null : layer.url)}
+            isExpanded={settings.expanded}
+            onToggleExpand={() => onSettingChange(layer.url, 'expanded', !settings.expanded)}
             onSettingChange={onSettingChange}
             autoSelectVoltage={autoSelectVoltage}
             onDeleteLayer={onDeleteLayer}

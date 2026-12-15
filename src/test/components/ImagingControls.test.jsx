@@ -1,8 +1,29 @@
+import { useState } from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { ImagingControls } from '@/components/ImagingControls';
+import { ImagingControls as ImagingControlsComponent } from '@/components/ImagingControls';
 import { DEFAULT_MESH_XRAY } from '@/utils/NiiViewer.utils';
+
+// ImagingControls with the open card kept here, as NiiViewer's layer state does, so the tests can
+// open cards. Every other change only goes to the test's onSettingChange.
+function ImagingControls({ entries, onSettingChange, ...props }) {
+  const [openUrl, setOpenUrl] = useState(null);
+  const handleSettingChange = (url, key, value) => {
+    if (key === 'expanded') setOpenUrl(value ? url : null);
+    else onSettingChange(url, key, value);
+  };
+  return (
+    <ImagingControlsComponent
+      {...props}
+      entries={entries.map((entry) => ({
+        ...entry,
+        settings: { ...entry.settings, expanded: entry.url === openUrl },
+      }))}
+      onSettingChange={handleSettingChange}
+    />
+  );
+}
 
 const makeVolume = (type, url) => ({ type, url });
 
@@ -109,6 +130,22 @@ describe('ImagingControls', () => {
   });
 
   describe('expand / collapse', () => {
+    it("opens the card whose settings say so, and reports the button's click as a setting", async () => {
+      const onSettingChange = vi.fn();
+      const layers = [makeVolume('MRI', '/mri.nii'), makeVolume('PET', '/pet.nii')];
+      render(
+        <ImagingControlsComponent
+          entries={toEntries(layers, [makeSettings(), makeSettings({ expanded: true })])}
+          onSettingChange={onSettingChange}
+          onDeleteLayer={vi.fn()}
+        />
+      );
+      await userEvent.click(screen.getByRole('button', { name: 'Expand layer: MRI' }));
+      expect(onSettingChange).toHaveBeenLastCalledWith('/mri.nii', 'expanded', true);
+      await userEvent.click(screen.getByRole('button', { name: 'Collapse layer: PET' }));
+      expect(onSettingChange).toHaveBeenLastCalledWith('/pet.nii', 'expanded', false);
+    });
+
     it('expanded controls are not visible by default', () => {
       renderControls([makeVolume('MRI', '/mri.nii')], [makeSettings()]);
       // Controls are always rendered (for the collapse animation) but hidden via aria-hidden on the wrapper

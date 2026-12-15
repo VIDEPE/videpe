@@ -237,6 +237,19 @@ describe('useFileIntake — BIDS selection screen', () => {
     });
   });
 
+  it("gives a scene's panel layout, a new one each time it's opened", async () => {
+    const files = { recording: 'sub-01/eeg/sub-01_task-rest_eeg.edf', imaging: [] };
+    const scene = { name: '', files, view: { maximizedPanel: 'eeg' } };
+    const { result } = setup();
+    expect(result.current.panelLayout).toBeNull();
+    const loadScene = () => result.current.handleSelectionLoad(TWO_RECORDINGS, scene, null);
+    await act(loadScene);
+    const first = result.current.panelLayout;
+    expect(first).toEqual({ maximized: 'left' });
+    await act(loadScene);
+    expect(result.current.panelLayout).not.toBe(first);
+  });
+
   it("keeps a scene's imaging view, until other imaging files are loaded or it's cleared", async () => {
     const scene = { name: '', files: { imaging: [] }, view: { imaging: { sliceType: '3d' } } };
     const { result } = setup();

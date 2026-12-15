@@ -4,6 +4,7 @@ import {
   findSceneSession,
   getSceneDefaults,
   getImagingView,
+  getPanelLayout,
   getRecordingView,
   getSceneImages,
   parseScene,
@@ -325,6 +326,30 @@ describe('getImagingView', () => {
 
   it('is null without a scene', () => {
     expect(getImagingView(null)).toBeNull();
+  });
+});
+
+describe('getPanelLayout', () => {
+  const recording = 'sub-01/eeg/sub-01_eeg.edf';
+  const image = 'sub-01/anat/sub-01_T1w.nii';
+  const maximizedFor = (view, picked = [recording, image]) => {
+    const files = { recording, imaging: [{ path: image }] };
+    return getPanelLayout(parseScene(scene(files, { view })), items(...picked)).maximized;
+  };
+
+  it("gives the maximized panel's side, or null", () => {
+    expect(maximizedFor({ maximizedPanel: 'eeg' })).toBe('left');
+    expect(maximizedFor({ maximizedPanel: 'imaging' })).toBe('right');
+    expect(maximizedFor({ maximizedPanel: 'topography' })).toBeNull();
+    expect(maximizedFor({})).toBeNull();
+  });
+
+  it("is null for a panel whose files weren't picked, as that would hide the other one", () => {
+    expect(maximizedFor({ maximizedPanel: 'eeg' }, [image])).toBeNull();
+    expect(maximizedFor({ maximizedPanel: 'imaging' }, [recording])).toBeNull();
+    // the electrodes and ESI are shown in the imaging panel too
+    const esi = { enabled: true };
+    expect(maximizedFor({ maximizedPanel: 'imaging', esi }, [recording])).toBe('right');
   });
 });
 
