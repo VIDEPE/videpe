@@ -1,3 +1,4 @@
+import { TYPE_ORDER } from '@/utils/channelTypes';
 import { getCompanionDefaults, getSessionDefaults } from '@/utils/indexBidsFiles';
 
 // A VIDEPE scene file (*.videpe.json): which files of a BIDS dataset to load, and how to show
@@ -13,7 +14,7 @@ import { getCompanionDefaults, getSessionDefaults } from '@/utils/indexBidsFiles
 //     "view": {
 //       "recording": { "startTime": 40, "windowSize": 10, "timeStep": 5, "snapshotTime": 42.5,
 //         "range": 50, "visibleChannelCount": 20, "firstVisibleChannel": 1, "stacked": false,
-//         "badChannels": ["T3"],
+//         "badChannels": ["T3"], "channelTypes": { "EOG": "other" },
 //         "globalFilters": {
 //           "eeg": { "highPass": 0.5, "lowPass": 70, "notch": 50, "notchHarmonics": false }, ...
 //         } },
@@ -45,6 +46,8 @@ import { getCompanionDefaults, getSessionDefaults } from '@/utils/indexBidsFiles
 //   (eeg, seeg, other); what's left out is off. Both are here because montage files can't hold
 //   them. The rest of a montage (rows, channel types, rows' own filters) stays in its file, to
 //   keep scenes small. A row's filter that differs from the global one is its own.
+// - `channelTypes` (eeg, seeg or other, by the recording's own channel names) is for types that
+//   were changed without a montage file. It goes before the types in the montage.
 // - `settings`, `electrodes` and `esi` use the layer cards' setting names (see layerState.js).
 //   The electrodes and ESI layers are under `view` because they're made from the EEG, not files.
 //   `expanded` opens a layer's card; only one can be open.
@@ -342,9 +345,9 @@ export function getImagingView(scene) {
  * @returns {{ startTime: number|null, windowSize: number|null, timeStep: number|null,
  *   snapshotTime: number|null, range: number|null, visibleChannelCount: number|null,
  *   firstVisibleChannel: number|null, stacked: boolean, badChannels: string[],
- *   globalFilters: Object|null, topographyEnabled: boolean, topographyCamera: Object|null,
- *   topographyWindow: Object|null, electrodes: Object, esi: Object, esiPosition: number|null
- *   } | null} times in seconds, the range in µV and the window in % of the screen, null for what
+ *   channelTypes: Object, globalFilters: Object|null, topographyEnabled: boolean,
+ *   topographyCamera: Object|null, topographyWindow: Object|null, electrodes: Object,
+ *   esi: Object, esiPosition: number|null } | null} times in seconds, the range in µV and the window in % of the screen, null for what
  *   the scene leaves out. The global filters are as saved (see toGlobalFilters), and so are the
  *   layer settings in `electrodes` and `esi` (see cleanLayerSettings), next to their `enabled`.
  *   Null as a whole when the scene's recording isn't picked: its times mean nothing for another one.
@@ -374,6 +377,14 @@ export function getRecordingView(scene, items) {
     badChannels: Array.isArray(recording?.badChannels)
       ? recording.badChannels.filter((name) => typeof name === 'string')
       : [],
+    // Also as the app shows them, e.g. "SEEG". Unknown types are left out
+    channelTypes: isPlainObject(recording?.channelTypes)
+      ? Object.fromEntries(
+          Object.entries(recording.channelTypes)
+            .map(([name, type]) => [name, String(type).toLowerCase()])
+            .filter(([, type]) => TYPE_ORDER.includes(type))
+        )
+      : {},
     globalFilters: isPlainObject(recording?.globalFilters) ? recording.globalFilters : null,
     topographyEnabled: topography?.enabled === true,
     topographyCamera: pickCamera(topography?.camera, imaging?.camera) ?? null,

@@ -382,7 +382,8 @@ export const EegViewer = ({
   const { channelSettings, applyChannelSettings } = useChannelSettings(
     channelNames,
     detectedIsSeeg ? 'seeg' : 'eeg',
-    recordingView?.badChannels
+    recordingView?.badChannels,
+    recordingView?.channelTypes
   );
 
   // Channels per type — the per-type aggregates below are derived from it, and the Global
@@ -517,8 +518,9 @@ export const EegViewer = ({
   // Applies a parsed montage file: a bundled template picked in the dropdown, or a file dropped
   // in a dropzone or passed on launch. `montage` is { name, rows, channelTypes }, already in the
   // recording's spelling. With keepGlobalFilters (a scene with its own global filters), filters in
-  // the montage don't replace the global ones.
-  const applyMontageFile = (montage, { keepGlobalFilters = false } = {}) => {
+  // the montage don't replace the global ones. keepChannelTypes (a scene's channel types, by
+  // channel name) go before the montage's.
+  const applyMontageFile = (montage, { keepGlobalFilters = false, keepChannelTypes } = {}) => {
     // Warn about any channel/reference the montage names that this recording doesn't
     // have — those rows still get applied to montageChannels state below (so the dropdown
     // keeps reflecting "this is the montage, as loaded"), but buildMontageDisplayRows
@@ -549,7 +551,8 @@ export const EegViewer = ({
     // Patch the type of every channel the montage names. A name not in this recording
     // still gets added (harmless — nothing reads channelSettings by iterating its keys).
     const nextChannelSettings = { ...channelSettings };
-    for (const [name, type] of Object.entries(montage.channelTypes)) {
+    const types = { ...montage.channelTypes, ...keepChannelTypes };
+    for (const [name, type] of Object.entries(types)) {
       nextChannelSettings[name] = { ...nextChannelSettings[name], type };
     }
     applyChannelSettings(nextChannelSettings);
@@ -606,8 +609,10 @@ export const EegViewer = ({
   useEffect(() => {
     if (!droppedMontage || appliedDroppedMontageRef.current === droppedMontage) return;
     appliedDroppedMontageRef.current = droppedMontage;
+    const isOpeningMontage = droppedMontage === openingMontage;
     applyDroppedMontage(droppedMontage, {
-      keepGlobalFilters: droppedMontage === openingMontage && Boolean(recordingView?.globalFilters),
+      keepGlobalFilters: isOpeningMontage && Boolean(recordingView?.globalFilters),
+      keepChannelTypes: isOpeningMontage ? recordingView?.channelTypes : undefined,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- apply once per new drop only, not on every channelNames/channelSettings change
   }, [droppedMontage]);

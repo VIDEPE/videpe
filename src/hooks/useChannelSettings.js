@@ -1,12 +1,12 @@
 import { useState, useCallback } from 'react';
 
-// Builds a settings entry for every channel in channelNames, typed defaultType. bad is
-// preserved from prev — unlike type, it has no "default" to resync to, so it shouldn't be
-// reset just because defaultType changed.
-const buildChannelSettings = (channelNames, defaultType, prev) => {
+// Builds a settings entry for every channel in channelNames, typed defaultType unless
+// initialTypes (a scene's) has another type for it. bad is preserved from prev — unlike type, it
+// has no "default" to resync to, so it shouldn't be reset just because defaultType changed.
+const buildChannelSettings = (channelNames, defaultType, initialTypes, prev) => {
   const next = {};
   for (const name of channelNames) {
-    next[name] = { type: defaultType, bad: prev[name]?.bad ?? false };
+    next[name] = { type: initialTypes[name] ?? defaultType, bad: prev[name]?.bad ?? false };
   }
   return next;
 };
@@ -23,12 +23,20 @@ const buildChannelSettings = (channelNames, defaultType, prev) => {
  *   the whole-recording isIntracranial detection from useElectrodeMatching.
  * @param {string[]} [initialBadChannels] - channels that start out bad (a scene's); only read on
  *   mount. Names the recording doesn't have are ignored.
+ * @param {Object<string, 'eeg'|'seeg'|'other'>} [initialTypes] - channels that start with another
+ *   type than defaultType (a scene's), also when defaultType changes later.
  */
-export function useChannelSettings(channelNames, defaultType = 'eeg', initialBadChannels = []) {
+export function useChannelSettings(
+  channelNames,
+  defaultType = 'eeg',
+  initialBadChannels = [],
+  initialTypes = {}
+) {
   const [channelSettings, setChannelSettings] = useState(() =>
     buildChannelSettings(
       channelNames,
       defaultType,
+      initialTypes,
       Object.fromEntries(initialBadChannels.map((name) => [name, { bad: true }]))
     )
   );
@@ -40,7 +48,9 @@ export function useChannelSettings(channelNames, defaultType = 'eeg', initialBad
   const [prevInputs, setPrevInputs] = useState({ channelNames, defaultType });
   if (channelNames !== prevInputs.channelNames || defaultType !== prevInputs.defaultType) {
     setPrevInputs({ channelNames, defaultType });
-    setChannelSettings((prev) => buildChannelSettings(channelNames, defaultType, prev));
+    setChannelSettings((prev) =>
+      buildChannelSettings(channelNames, defaultType, initialTypes, prev)
+    );
   }
 
   // Wholesale replace — commits a draft edited in EegMontageEditor (Apply/OK). All editing,
