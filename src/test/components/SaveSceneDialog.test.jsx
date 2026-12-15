@@ -27,6 +27,8 @@ describe('SaveSceneDialog', () => {
 
   it('shows the name of the file', async () => {
     const { input } = setup();
+    expect(screen.getByText('Saved files:')).toBeInTheDocument();
+    expect(screen.getAllByRole('listitem')).toHaveLength(1); // no montage
     expect(screen.getByText('sub-01_task-rest.videpe.json')).toBeInTheDocument();
     await userEvent.type(input, ' 2');
     expect(screen.getByText('sub-01_task-rest_2.videpe.json')).toBeInTheDocument();

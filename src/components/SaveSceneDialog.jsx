@@ -2,6 +2,10 @@ import { useEffect, useId, useState } from 'react';
 import { TrafficLightButtons } from '@/components/TrafficLightButtons';
 import { getMontageFileName, getSceneFileName } from '@/utils/buildVidepeScene';
 
+// A file name stands out from the text around it. break-all: a long name without spaces would
+// widen the window
+const FILE_NAME_CLASS = 'font-mono font-semibold text-heading break-all';
+
 /**
  * Asks for the name of the scene to save.
  *
@@ -60,15 +64,26 @@ export function SaveSceneDialog({ defaultName, hasMontageFile = false, onSave, o
               className="flex-1 min-w-0 border border-border rounded px-2 py-1 text-sm bg-background text-foreground"
             />
           </div>
-          {/* break-all: a long name without spaces would widen the window */}
-          <p className="break-all">
-            File: <span>{fileName ?? '-'}</span>
-          </p>
-          {hasMontageFile && (
-            <p className="break-all">
-              Montage: <span>{getMontageFileName(name) ?? '-'}</span>
-            </p>
-          )}
+          <div>
+            <p>Saved files:</p>
+            <ul className="ml-4 list-disc">
+              {/* Labels of the same width, so the file names line up */}
+              <li>
+                <div className="flex">
+                  <span className="w-16 shrink-0">Scene:</span>
+                  <span className={FILE_NAME_CLASS}>{fileName ?? '-'}</span>
+                </div>
+              </li>
+              {hasMontageFile && (
+                <li>
+                  <div className="flex">
+                    <span className="w-16 shrink-0">Montage:</span>
+                    <span className={FILE_NAME_CLASS}>{getMontageFileName(name) ?? '-'}</span>
+                  </div>
+                </li>
+              )}
+            </ul>
+          </div>
           <p>
             {hasMontageFile
               ? 'Put both downloaded files in your dataset, in the same folder, e.g. in derivatives/videpe, '
