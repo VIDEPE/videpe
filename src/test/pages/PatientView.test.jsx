@@ -2431,7 +2431,7 @@ describe('PatientView — Save Scene', () => {
     });
   });
 
-  it("saves the EEG panel's view", async () => {
+  const dropRecording = async () => {
     checkEegFiles.mockReturnValue({
       formatName: 'EDF',
       complete: true,
@@ -2443,12 +2443,54 @@ describe('PatientView — Save Scene', () => {
     await act(async () => {
       await FileDropZone.mock.lastCall[0].onFiles([{ file: makeFile('a.edf'), path: 'a.edf' }]);
     });
-    const view = { recording: { startTime: 5 }, topography: { enabled: true } };
-    EegViewer.mock.lastCall[0].getEegSceneRef.current = () => view;
+  };
+  const saveAndRead = async () => {
     await userEvent.click(saveButton());
     await userEvent.keyboard('{Enter}');
-    const scene = JSON.parse(downloadTextFile.mock.lastCall[0]);
-    expect(scene).toMatchObject({ files: { recording: 'a.edf' }, view });
+    return JSON.parse(downloadTextFile.mock.lastCall[0]);
+  };
+
+  it("saves the EEG panel's view", async () => {
+    await dropRecording();
+    const view = { recording: { startTime: 5 }, topography: { enabled: true } };
+    EegViewer.mock.lastCall[0].getEegSceneRef.current = () => view;
+    expect(await saveAndRead()).toMatchObject({ files: { recording: 'a.edf' }, view });
+  });
+
+  it('lists the inverse solution', async () => {
+    await dropRecording();
+    await act(async () => {
+      const item = {
+        file: makeFile('sub-01_inverse.mat'),
+        path: 'study/sub-01/sub-01_inverse.mat',
+      };
+      await FileDropZone.mock.lastCall[0].onFiles([item]);
+    });
+    expect((await saveAndRead()).files.inverseSolution).toMatch(/sub-01_inverse\.mat$/);
+  });
+
+  it('saves whether the electrodes and ESI are on, also before they can be shown', async () => {
+    await dropRecording();
+    act(() => EegViewer.mock.lastCall[0].onEsiEnabledChange(true));
+    const { view } = await saveAndRead();
+    expect(view.electrodes).toEqual({ enabled: false });
+    expect(view.esi).toEqual({ enabled: true });
+  });
+
+  it("saves the imaging panel's view with the electrodes' and ESI's settings", async () => {
+    await dropRecording();
+    await dropImage();
+    act(() => EegViewer.mock.lastCall[0].onElectrodeRenderChange(true));
+    NiiViewer.mock.lastCall[0].getImagingSceneRef.current = () => ({
+      images: [],
+      imaging: { sliceType: 'axial' },
+      electrodes: { nodeScale: 2 },
+    });
+    expect((await saveAndRead()).view).toMatchObject({
+      imaging: { sliceType: 'axial' },
+      electrodes: { enabled: true, nodeScale: 2 },
+      esi: { enabled: false },
+    });
   });
 
   it("isn't there when opened from another app, which has no files to open again", () => {

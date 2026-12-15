@@ -64,7 +64,7 @@ import { useLayerLoader } from '@/hooks/useLayerLoader';
 import { useElectrodeConnectome } from '@/hooks/useElectrodeConnectome';
 import { useColorBlindMode } from '@/hooks/useColorBlindMode';
 import { useEsiLayer } from '@/hooks/useEsiLayer';
-import { useSceneImagingView } from '@/hooks/useSceneImagingView';
+import { getSavedImagingView, useSceneImagingView } from '@/hooks/useSceneImagingView';
 
 // ─── handleSettingChange dispatch helpers ──────────────────────────────────────
 // Image volumes are the default case — addressed by their index in nv.volumes (nvIndex, see
@@ -561,16 +561,44 @@ export const NiiViewer = ({
   // set the ref itself once the render is shown (and clear it on unmount), not during render
   useImperativeHandle(appendImagingFilesRef, () => appendImagingFiles);
 
-  // What a scene saves of this panel: the images in card order, each { files, settings }. Read when
-  // the user saves, so nothing has to be reported on every change
-  useImperativeHandle(getImagingSceneRef, () => () => ({
-    images: layerState.entries
+  // What a scene saves of this panel: the images in card order, each { files, settings }, the
+  // settings of the electrodes and ESI layers (left out when they aren't there), and the canvas's
+  // view as `imaging`. Read when the user saves, so nothing has to be reported on every change
+  useImperativeHandle(getImagingSceneRef, () => () => {
+    const { entries } = layerState;
+    const images = entries
       .filter(({ layer }) => layer.files) // not the electrodes, the ESI or a demo's images
       .map(({ layer, settings }) => ({
         files: layer.files,
         settings: getSavedLayerSettings(layer, settings),
-      })),
-  }));
+      }));
+    // No layers: the canvas is empty, so there's no view to save
+    if (!nvRef.current || entries.length === 0) return { images };
+
+    const electrodes = selectEntry(layerState, ELECTRODE_LAYER_URL);
+    const esi = selectEntry(layerState, ESI_LAYER_URL);
+    // The ESI volume's place among the images, from 1. Only needed when it's before one of them
+    const volumes = entries.filter(({ layer }) => isImageVolumeLayer(layer));
+    const esiIndex = volumes.indexOf(esi); // -1 without ESI, or when it's a connectome
+    const isBeforeAnImage = esiIndex !== -1 && esiIndex < volumes.length - 1;
+    return {
+      images,
+      ...(electrodes && {
+        electrodes: getSavedLayerSettings(electrodes.layer, electrodes.settings),
+      }),
+      ...(esi && {
+        esi: {
+          ...getSavedLayerSettings(esi.layer, esi.settings),
+          ...(isBeforeAnImage && { position: esiIndex + 1 }),
+        },
+      }),
+      imaging: {
+        ...getSavedImagingView(nvRef.current),
+        performanceMode: isPerformanceMode,
+        canvasExpanded: isCanvasExpanded,
+      },
+    };
+  });
 
   // Reorders the cards after a drag, and moves the matching NVImage in nv if an image volume was moved.
   const handleReorder = useCallback(

@@ -272,7 +272,7 @@ export function cleanLayerSettings(settings) {
 }
 
 /**
- * The settings of a layer loaded from a file that go in a scene: those its card has controls for.
+ * The settings of a layer that go in a scene: those its card has controls for.
  *
  * @param   {Object}  layer     The layer
  * @param   {Object}  settings  All its settings (see getInitialLayerSettings)
@@ -287,6 +287,9 @@ export function getSavedLayerSettings(layer, settings) {
     keys.push('meshXRay');
   }
   if (layer.kind === 'connectome') keys.push('nodeScale', 'edgeScale');
+  if (layer.url === ELECTRODE_LAYER_URL) keys.push('electrodeDisplayMode', 'showColorbar');
+  // The ESI has a threshold as a connectome too (as a volume it's already in the list)
+  if (layer.url === ESI_LAYER_URL) keys.push('isEsiVolume', 'cal_min', 'cal_max');
   return Object.fromEntries(keys.map((key) => [key, settings[key]]));
 }
 

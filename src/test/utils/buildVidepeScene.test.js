@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { buildScene, getDefaultSceneName, getSceneFileName } from '@/utils/buildVidepeScene';
 import { indexBidsFiles } from '@/utils/indexBidsFiles';
 import {
+  getImagingView,
   getPanelLayout,
   getRecordingView,
   getSceneDefaults,
@@ -59,6 +60,31 @@ describe('buildScene', () => {
       topographyTab: 'matrix',
     });
     expect(getPanelLayout(scene, items)).toEqual(view.panelLayout);
+  });
+
+  it('gives back the same imaging view, electrodes and ESI when it is read', () => {
+    const view = {
+      electrodes: { enabled: true, electrodeDisplayMode: 'voltage' },
+      esi: { enabled: true, isEsiVolume: true, position: 2, cal_min: 0.3 },
+      imaging: {
+        sliceType: 'coronal',
+        radiologicalConvention: true,
+        camera: { azimuth: 200, elevation: -15, zoom: 1.4 },
+        crosshair: [12, -30, 8],
+        slicePanZoom: [1, 2, 3, 2.5],
+        clipPlane: [0.2, 180, 0],
+        performanceMode: true,
+        canvasExpanded: false,
+      },
+    };
+    const scene = parseScene(JSON.stringify(build({ recording }, view)));
+    const items = [{ file: recording, path: `study/${recording.testPath}` }];
+    expect(getImagingView(scene)).toEqual(view.imaging);
+    expect(getRecordingView(scene, items)).toMatchObject({
+      electrodes: view.electrodes,
+      esi: view.esi,
+      esiPosition: 2,
+    });
   });
 
   it('leaves out the maximized panel when both are shown', () => {

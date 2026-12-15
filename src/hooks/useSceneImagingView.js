@@ -11,6 +11,37 @@ const SLICE_TYPES = {
 };
 
 const CLIP_PLANE_OFF = [2, 0, 0]; // depth 2 is NiiVue's "disabled" value
+const CLIP_PLANE_MAX_DEPTH = 1.8; // NiiVue doesn't clip from this depth on
+
+// To 3 decimals: more isn't visible, and NiiVue's 32-bit numbers would fill the scene with digits
+const round = (value) => Math.round(value * 1000) / 1000;
+
+/**
+ * The canvas's view as a scene saves it, the opposite of applySceneView below. Read from NiiVue
+ * rather than from NiiViewer's buttons, as NiiVue's own hotkeys (V, C and P) change it too.
+ *
+ * @param {Niivue} nv - with at least one layer loaded.
+ * @returns {Object} view.imaging of a scene (see videpeScene.js), without `performanceMode` and
+ *   `canvasExpanded`. No `clipPlane` when it's off.
+ */
+export function getSavedImagingView(nv) {
+  const { scene, opts } = nv;
+  const [clipPlane] = scene.clipPlaneDepthAziElevs;
+  const crosshair = nv.frac2mm(scene.crosshairPos); // x, y, z and a fourth number that's always 1
+  return {
+    sliceType: Object.keys(SLICE_TYPES).find((name) => SLICE_TYPES[name] === opts.sliceType),
+    radiologicalConvention: opts.isRadiologicalConvention,
+    camera: {
+      azimuth: round(scene.renderAzimuth),
+      elevation: round(scene.renderElevation),
+      zoom: round(scene.volScaleMultiplier),
+    },
+    crosshair: [...crosshair].slice(0, 3).map(round),
+    slicePanZoom: [...scene.pan2Dxyzmm].map(round),
+    // The clip plane is on
+    ...(clipPlane[0] < CLIP_PLANE_MAX_DEPTH && { clipPlane: [...clipPlane].map(round) }),
+  };
+}
 
 /**
  * Shows the Neuroimaging canvas the way a scene has it. The scene's layers appear one after the

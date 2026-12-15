@@ -182,6 +182,7 @@ export function useElectricalSourceImaging({
 
   return {
     inverseSolution,
+    inverseSolutionFile,
     inverseSolutionFileName,
     esiChannelMatchCount: esiChannelMatch?.matchCount,
     esiChannelTotalCount: esiChannelMatch?.totalCount,

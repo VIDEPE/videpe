@@ -11,9 +11,10 @@ const PANEL_NAMES = { left: 'eeg', right: 'imaging' };
  * @param {{ recording?: File|null, electrodes?: File|null, inverseSolution?: File|null,
  *   images: { files: File[], settings: Object }[] }} params.files - the loaded files; the images
  *   in card order, each with the settings to save.
- * @param {{ recording?: Object, topography?: Object, panelLayout: Object }} params.view - the first
- *   two as they go in the scene (see EegViewer's getEegSceneRef), left out without a recording;
- *   the layout as SplitPane gives it (the opposite of getPanelLayout).
+ * @param {{ recording?: Object, topography?: Object, electrodes?: Object, esi?: Object,
+ *   imaging?: Object, panelLayout: Object }} params.view - the parts as they go in the scene (see
+ *   EegViewer's getEegSceneRef and NiiViewer's getImagingSceneRef), left out when there's nothing
+ *   loaded for them; the layout as SplitPane gives it (the opposite of getPanelLayout).
  * @param {(file: File) => string} params.getFilePath - a file's path in its dataset (see
  *   useFileIntake).
  * @returns {Object} the scene, ready for JSON.stringify.
@@ -49,6 +50,9 @@ export function buildScene({ name, files, view, getFilePath }) {
     view: {
       recording: view.recording,
       topography: view.topography,
+      electrodes: view.electrodes,
+      esi: view.esi,
+      imaging: view.imaging,
       ...(panelLayout.maximized && { maximizedPanel: PANEL_NAMES[panelLayout.maximized] }),
       eegPanelSize: Math.round(panelLayout.leftPercent * 100) / 100,
       panelsSwapped: panelLayout.swapped,

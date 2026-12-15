@@ -20,6 +20,7 @@ import {
   getInitialLayerSettings,
   getSavedLayerSettings,
   MAX_RANDOM_COLORMAP_LABELS,
+  ELECTRODE_LAYER_URL,
   ESI_LAYER_URL,
   computeAzimuthElevation,
   rotateViews,
@@ -386,8 +387,36 @@ describe('getSavedLayerSettings', () => {
     ]);
   });
 
+  it("adds the electrodes' metric and colorbar, and the ESI's mode and threshold", () => {
+    const electrodes = { url: ELECTRODE_LAYER_URL, kind: 'connectome' };
+    expect(Object.keys(settingsFor(electrodes))).toEqual([
+      'visible',
+      'meshXRay',
+      'nodeScale',
+      'edgeScale',
+      'electrodeDisplayMode',
+      'showColorbar',
+    ]);
+    const esiConnectome = settingsFor(
+      { url: ESI_LAYER_URL, kind: 'connectome' },
+      { isEsiVolume: false }
+    );
+    expect(esiConnectome).toMatchObject({ isEsiVolume: false, cal_min: 0.01, cal_max: 1 });
+    expect(esiConnectome).not.toHaveProperty('colormap');
+    const esiVolume = settingsFor({ url: ESI_LAYER_URL, kind: 'volume' }, { isEsiVolume: true });
+    expect(esiVolume).toMatchObject({ isEsiVolume: true, cal_min: 0.01 });
+    expect(esiVolume).toHaveProperty('colormap');
+  });
+
   it('are all settings a scene can load', () => {
-    const saved = settingsFor({ type: 'PET' }, { expanded: true });
-    expect(cleanLayerSettings(saved)).toEqual(saved);
+    const layers = [
+      { type: 'PET' },
+      { url: ELECTRODE_LAYER_URL, kind: 'connectome' },
+      { url: ESI_LAYER_URL, kind: 'connectome' },
+    ];
+    for (const layer of layers) {
+      const saved = settingsFor(layer, { expanded: true, isEsiVolume: false });
+      expect(cleanLayerSettings(saved)).toEqual(saved);
+    }
   });
 });

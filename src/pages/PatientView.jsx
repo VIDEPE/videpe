@@ -399,17 +399,38 @@ export const PatientView = () => {
   const [sceneToSave, setSceneToSave] = useState(null); // its { files, view }, while the dialog is open
   // A demo's recording and images don't come from files, so a scene couldn't find them again
   const canSaveScene = Boolean(recordingFile) || layers.some((layer) => layer.files);
-  const handleSaveScene = () =>
+  const handleSaveScene = () => {
+    const imagingScene = getImagingSceneRef.current?.(); // undefined while NiiViewer isn't shown
+    // The electrodes or ESI in the scene. On without a card yet (nothing clicked in the EEG): the
+    // settings of the scene that's open now, which the card will get
+    const getLayerView = (enabled, cardSettings, openSceneSettings) =>
+      enabled ? { enabled, ...(cardSettings ?? openSceneSettings) } : { enabled };
     setSceneToSave({
       files: {
         recording: recordingFile,
         electrodes: customElecPosFile,
         inverseSolution: inverseSolutionFile,
-        images: getImagingSceneRef.current?.().images ?? [], // no images while NiiViewer isn't shown
+        images: imagingScene?.images ?? [],
       },
-      // Nothing of the EEG panel without a recording
-      view: { ...getEegSceneRef.current?.(), panelLayout: getPanelLayoutRef.current() },
+      view: {
+        ...getEegSceneRef.current?.(), // nothing without a recording
+        // These two are made from the recording
+        ...(recordingFile && {
+          electrodes: getLayerView(
+            electrodeRenderEnabled,
+            imagingScene?.electrodes,
+            sceneLayerSettings.electrodes
+          ),
+          esi: getLayerView(esiEnabled, imagingScene?.esi, {
+            ...sceneLayerSettings.esi,
+            position: sceneLayerSettings.esiPosition ?? undefined, // undefined isn't written
+          }),
+        }),
+        imaging: imagingScene?.imaging,
+        panelLayout: getPanelLayoutRef.current(),
+      },
     });
+  };
   const handleSceneNamed = (name) => {
     const scene = buildScene({ name, ...sceneToSave, getFilePath });
     downloadTextFile(JSON.stringify(scene, null, 2), getSceneFileName(name), 'application/json');

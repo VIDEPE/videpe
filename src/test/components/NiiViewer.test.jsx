@@ -1,6 +1,6 @@
 import { StrictMode, useRef } from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, act, fireEvent, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, act, fireEvent, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
   getInitialLayerSettings,
@@ -198,22 +198,50 @@ vi.mock('@niivue/niivue', () => ({
         instance.volumes.splice(toIndex, 0, volume);
       }),
       updateGLVolume: vi.fn(),
-      setSliceType: vi.fn(),
+      // The view setters keep their values where real NiiVue does, as a scene is saved from there
+      setSliceType: vi.fn((sliceType) => {
+        instance.opts.sliceType = sliceType;
+      }),
       setMultiplanarLayout: vi.fn(),
       setCornerOrientationText: vi.fn(),
       setMeshShader: vi.fn(),
-      getRadiologicalConvention: vi.fn(() => false),
-      setRadiologicalConvention: vi.fn(),
-      setClipPlane: vi.fn(),
+      getRadiologicalConvention: vi.fn(() => instance.opts.isRadiologicalConvention),
+      setRadiologicalConvention: vi.fn((isRadiological) => {
+        instance.opts.isRadiologicalConvention = isRadiological;
+      }),
+      setClipPlane: vi.fn((clipPlane) => {
+        instance.scene.clipPlaneDepthAziElevs = [clipPlane];
+      }),
       setHighResolutionCapable: vi.fn(),
-      setRenderAzimuthElevation: vi.fn(),
-      setScale: vi.fn(),
-      setPan2Dxyzmm: vi.fn(),
+      setRenderAzimuthElevation: vi.fn((azimuth, elevation) => {
+        instance.scene.renderAzimuth = azimuth;
+        instance.scene.renderElevation = elevation;
+      }),
+      setScale: vi.fn((scale) => {
+        instance.scene.volScaleMultiplier = scale;
+      }),
+      setPan2Dxyzmm: vi.fn((panZoom) => {
+        instance.scene.pan2Dxyzmm = new Float32Array(panZoom);
+      }),
       // mm2frac/scene.crosshairPos back the ESI "snap the 3D crosshair to the peak source"
       // behavior (see useEsiLayer.js) — identity stand-in, tests assert on what's passed in.
       mm2frac: vi.fn((mm) => mm),
-      scene: { crosshairPos: null },
-      opts: { isColorbar: false, multiplanarShowRender: null, multiplanarEqualSize: true },
+      frac2mm: vi.fn((frac) => new Float32Array([...frac, 1])), // real one gives a vec4 too
+      scene: {
+        crosshairPos: null,
+        renderAzimuth: 110,
+        renderElevation: 10,
+        volScaleMultiplier: 1,
+        pan2Dxyzmm: new Float32Array([0, 0, 0, 1]),
+        clipPlaneDepthAziElevs: [[2, 0, 0]],
+      },
+      opts: {
+        isColorbar: false,
+        multiplanarShowRender: null,
+        multiplanarEqualSize: true,
+        sliceType: 3,
+        isRadiologicalConvention: false,
+      },
       sliceTypeMultiplanar: 1,
       volumes: [],
       meshes: [],
@@ -3514,6 +3542,7 @@ describe('NiiViewer — getImagingSceneRef (for saving a scene)', () => {
   it("gives the images' files and settings in card order, without layers that have no file", async () => {
     const { Niivue } = await import('@niivue/niivue');
     const nvRef = { current: new Niivue() };
+    nvRef.current.scene.crosshairPos = [0.5, 0.5, 0.5];
     const getImagingSceneRef = { current: null };
     const [t1, pet] = ['a_T1w.nii', 'a_pet.nii'].map((name) => new File(['x'], name));
     const layers = [
@@ -3532,5 +3561,94 @@ describe('NiiViewer — getImagingSceneRef (for saving a scene)', () => {
     const { images } = getImagingSceneRef.current();
     expect(images.map((image) => image.files)).toEqual([[t1], [pet]]);
     expect(images.map((image) => image.settings.opacity)).toEqual([1, 0.3]);
+  });
+
+  // Renders with the given props and returns what it hands over
+  const getSaved = async (props) => {
+    const { Niivue } = await import('@niivue/niivue');
+    const nvRef = { current: new Niivue() };
+    nvRef.current.scene.crosshairPos = [0.5, 0.5, 0.5];
+    const getImagingSceneRef = { current: null };
+    render(
+      <NiiViewer nvRef={nvRef} layers={[]} {...props} getImagingSceneRef={getImagingSceneRef} />
+    );
+    await waitFor(() => expect(screen.queryByTestId('loading-spinner')).not.toBeInTheDocument());
+    await act(async () => {});
+    return { nv: nvRef.current, getScene: getImagingSceneRef.current };
+  };
+  const makeFileLayer = (name) => ({
+    url: name,
+    name,
+    type: 'ANAT',
+    files: [new File(['x'], name)],
+  });
+  const SAVED_VIEW = {
+    sliceType: 'sagittal',
+    radiologicalConvention: true,
+    camera: { azimuth: 200.123, elevation: -15, zoom: 1.4 },
+    crosshair: [12.5, -30, 8],
+    slicePanZoom: [1, 2, 3.3, 2.5],
+    clipPlane: [0.2, 180, 0],
+    performanceMode: true,
+    canvasExpanded: true,
+  };
+
+  it('gives back the view a scene opened with', async () => {
+    const { getScene } = await getSaved({
+      layers: [makeFileLayer('t1.nii')],
+      imagingView: SAVED_VIEW,
+    });
+    expect(getScene().imaging).toEqual(SAVED_VIEW);
+  });
+
+  it("gives NiiVue's own view, which its hotkeys change too, without a clip plane when off", async () => {
+    const { nv, getScene } = await getSaved({ layers: [makeFileLayer('t1.nii')] });
+    expect(getScene().imaging).toEqual({
+      sliceType: 'multiplanar',
+      radiologicalConvention: false,
+      camera: { azimuth: 110, elevation: 10, zoom: 1 },
+      crosshair: [0.5, 0.5, 0.5],
+      slicePanZoom: [0, 0, 0, 1],
+      performanceMode: false,
+      canvasExpanded: false,
+    });
+    nv.setSliceType(0);
+    nv.setClipPlane([0, 270, 0]);
+    expect(getScene().imaging).toMatchObject({ sliceType: 'axial', clipPlane: [0, 270, 0] });
+  });
+
+  it('gives no view or layers when the panel is empty', async () => {
+    const { getScene } = await getSaved({});
+    expect(getScene()).toEqual({ images: [] });
+  });
+
+  it("gives the electrodes' and ESI's settings, with the ESI volume's place", async () => {
+    const { getScene } = await getSaved({
+      layers: ['a.nii', 'b.nii'].map(makeFileLayer),
+      electrodeLayer: makeIntracranialLayer(),
+      electrodeInitialSettings: { nodeScale: 2 },
+      esiLayer: makeEsiLayer(),
+      esiInitialSettings: { cal_min: 0.4 },
+      esiPosition: 2,
+    });
+    expect(getScene()).toMatchObject({
+      images: [{}, {}],
+      electrodes: { visible: true, nodeScale: 2, electrodeDisplayMode: 'none' },
+      esi: { isEsiVolume: true, cal_min: 0.4, position: 2 },
+    });
+  });
+
+  it("leaves the ESI's place out when it's after the images, or not a volume", async () => {
+    const layers = [makeFileLayer('a.nii')];
+    const last = await getSaved({ layers, esiLayer: makeEsiLayer() });
+    expect(last.getScene().esi).not.toHaveProperty('position');
+    cleanup();
+    const connectome = await getSaved({
+      layers,
+      esiLayer: makeEsiLayer(),
+      esiInitialSettings: { isEsiVolume: false },
+    });
+    expect(connectome.getScene().esi).toMatchObject({ isEsiVolume: false });
+    expect(connectome.getScene().esi).not.toHaveProperty('position');
   });
 });
