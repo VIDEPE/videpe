@@ -1,3 +1,4 @@
+import { DEFAULT_GLOBAL_FILTERS } from '@/utils/channelTypes';
 import Fili from 'fili';
 
 /**
@@ -265,6 +266,61 @@ export function resolveRowFilters(row, typeFilters) {
     notch: row.notch ?? typeFilters?.notch ?? null,
     notchHarmonics: typeFilters?.notchHarmonics ?? false,
   };
+}
+
+/**
+ * Turns the global filters of a scene file into complete ones for a recording. Scenes can be
+ * edited by hand, so the values are kept within the limits of the Global Filters window.
+ *
+ * @param {Record<string, {highPass?: number, lowPass?: number, notch?: number, notchHarmonics?: boolean}>} saved -
+ *   The saved filters per channel type; anything left out or not usable is off.
+ * @param {number} fs - Sampling frequency in Hz.
+ * @returns {Record<string, {highPass: number|null, lowPass: number|null, notch: number|null, notchHarmonics: boolean}>}
+ *   Filters for every channel type.
+ */
+export function toGlobalFilters(saved, fs) {
+  const nyquist = fs / 2;
+  const frequencyOrNull = (value) =>
+    Number.isFinite(value) && value >= 0 ? Math.min(value, nyquist) : null;
+  return Object.fromEntries(
+    Object.keys(DEFAULT_GLOBAL_FILTERS).map((type) => {
+      const highPass = frequencyOrNull(saved[type]?.highPass);
+      const lowPass = frequencyOrNull(saved[type]?.lowPass);
+      return [
+        type,
+        {
+          highPass,
+          lowPass: lowPass === null ? null : Math.max(lowPass, highPass ?? 0),
+          notch: frequencyOrNull(saved[type]?.notch) || null, // 0 is off too
+          notchHarmonics: saved[type]?.notchHarmonics === true,
+        },
+      ];
+    })
+  );
+}
+
+/**
+ * Clears the filters of a loaded montage's rows that equal their type's global filter, so those
+ * rows follow the global one. For a scene's montage, whose global filters are known: a montage
+ * file holds each row's effective filters (see extractGlobalFilters, which guesses them instead).
+ *
+ * @param {Array<{channel: string, highPass: number|null, lowPass: number|null, notch: number|null}>} rows -
+ *   The montage rows, in the recording's channel spelling.
+ * @param {Record<string, {type: string}>} channelSettings - Per-channel settings, with the
+ *   montage's own channel types already applied; a channel without settings counts as eeg.
+ * @param {Record<string, {highPass: number|null, lowPass: number|null, notch: number|null}>} globalFilters -
+ *   The global filters per channel type.
+ * @returns {Array} Copies of `rows`; other values are kept, as the row's own filters.
+ */
+export function clearGlobalRowFilters(rows, channelSettings, globalFilters) {
+  return rows.map((row) => {
+    const typeFilters = globalFilters[channelSettings[row.channel]?.type ?? 'eeg'];
+    const clearedRow = { ...row };
+    for (const field of ['highPass', 'lowPass', 'notch']) {
+      if (row[field] === typeFilters?.[field]) clearedRow[field] = null;
+    }
+    return clearedRow;
+  });
 }
 
 /**

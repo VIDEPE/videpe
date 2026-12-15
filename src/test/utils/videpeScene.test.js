@@ -303,6 +303,8 @@ describe('getRecordingView', () => {
           range: 50,
           visibleChannelCount: 8,
           stacked: true,
+          badChannels: ['Fp1', 'T3'],
+          globalFilters: { eeg: { highPass: 0.5 } },
         },
         topography: { enabled: true },
       })
@@ -314,6 +316,8 @@ describe('getRecordingView', () => {
       range: 50,
       visibleChannelCount: 8,
       stacked: true,
+      badChannels: ['Fp1', 'T3'],
+      globalFilters: { eeg: { highPass: 0.5 } },
       topographyEnabled: true,
     });
   });
@@ -327,6 +331,8 @@ describe('getRecordingView', () => {
       range: null,
       visibleChannelCount: null,
       stacked: false,
+      badChannels: [],
+      globalFilters: null,
       topographyEnabled: false,
     };
     expect(viewFor({})).toEqual(empty);
@@ -341,6 +347,8 @@ describe('getRecordingView', () => {
           range: 0,
           visibleChannelCount: 2.5,
           stacked: 'yes',
+          badChannels: 'Fp1',
+          globalFilters: [0.5, 70],
         },
         topography: { enabled: 'yes' },
       })

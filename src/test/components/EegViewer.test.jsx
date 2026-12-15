@@ -3009,11 +3009,16 @@ describe('EegViewer — file-backed montage templates', () => {
 
 // The time position and topography a scene opens its recording with (see getRecordingView)
 describe("EegViewer — a scene's recording view", () => {
-  const renderWithView = async (recordingView, provider = makeProvider()) => {
+  const renderWithView = async (
+    recordingView,
+    provider = makeProvider(),
+    droppedMontage = null
+  ) => {
     render(
       <EegViewer
         provider={provider}
         channelNames={provider.channelNames}
+        droppedMontage={droppedMontage}
         recordingView={{
           startTime: null,
           windowSize: null,
@@ -3073,6 +3078,54 @@ describe("EegViewer — a scene's recording view", () => {
     await renderWithView({ stacked: true });
     expect(screen.getByRole('button', { name: 'Unstack EEG Plots' })).toBeInTheDocument();
     expect(screen.getByTitle(/Stacked EEG\/Montage channels/i)).toBeInTheDocument();
+  });
+
+  it('opens with its bad channels left out', async () => {
+    await renderWithView({ badChannels: ['EEG2'] });
+    expect(screen.getByText('EEG1')).toBeInTheDocument();
+    expect(screen.queryByText('EEG2')).not.toBeInTheDocument();
+  });
+
+  describe('global filters', () => {
+    const globalFilters = { eeg: { highPass: 0.1, notch: 0.3, notchHarmonics: true } }; // fs is 1
+    // All rows share one low-pass, which would become the global one without a scene
+    const montage = {
+      fileName: 'scene.mtg',
+      rows: ['EEG1', 'EEG2'].map((channel) => ({
+        channel,
+        reference: null,
+        color: null,
+        highPass: 0.1,
+        lowPass: 0.4,
+        notch: 0.3,
+      })),
+      channelTypes: { EEG1: 'eeg', EEG2: 'eeg' },
+    };
+    const openGlobalFilters = () =>
+      userEvent.click(screen.getByRole('button', { name: 'Filters' }));
+
+    it('opens with its global filters', async () => {
+      await renderWithView({ globalFilters });
+      await openGlobalFilters();
+      expect(screen.getByTestId('global-highPass-eeg')).toHaveValue(0.1);
+      expect(screen.getByTestId('global-lowPass-eeg')).toHaveValue(null);
+      expect(screen.getByTestId('global-notch-eeg')).toHaveValue(0.3);
+      expect(screen.getByTestId('global-notchHarmonics-eeg')).toBeChecked();
+    });
+
+    it("keeps them when the scene's montage has filters too", async () => {
+      await renderWithView({ globalFilters }, makeProvider(), montage);
+      expect(screen.queryByText('EEG3')).not.toBeInTheDocument(); // the montage is applied
+      await openGlobalFilters();
+      expect(screen.getByTestId('global-highPass-eeg')).toHaveValue(0.1);
+      expect(screen.getByTestId('global-lowPass-eeg')).toHaveValue(null); // the rows' own
+    });
+
+    it("takes them from the scene's montage when the scene has none", async () => {
+      await renderWithView({}, makeProvider(), montage);
+      await openGlobalFilters();
+      expect(screen.getByTestId('global-lowPass-eeg')).toHaveValue(0.4);
+    });
   });
 
   it('shows a snapshot of a time far outside the window', async () => {

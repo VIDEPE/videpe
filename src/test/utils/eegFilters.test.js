@@ -10,6 +10,8 @@ import {
   getTukeyWindow,
   resolveRowFilters,
   extractGlobalFilters,
+  clearGlobalRowFilters,
+  toGlobalFilters,
   hasActiveFilters,
   getSettlingSampleCount,
   filterChannelsAtSample,
@@ -353,6 +355,59 @@ describe('resolveRowFilters', () => {
     const row = { highPass: null, lowPass: null, notch: 60 }; // the row's own notch also gets the type's harmonics
     const result = resolveRowFilters(row, { ...globalFilters.eeg, notchHarmonics: true });
     expect(result.notchHarmonics).toBe(true);
+  });
+});
+
+// ─── toGlobalFilters ────────────────────────────────────────────────────────────────────────
+describe('toGlobalFilters', () => {
+  const OFF = { highPass: null, lowPass: null, notch: null, notchHarmonics: false };
+
+  it('fills in what is left out as off, for every type', () => {
+    const saved = { eeg: { highPass: 0.5, lowPass: 70, notch: 50, notchHarmonics: true } };
+    expect(toGlobalFilters(saved, fs)).toEqual({ eeg: saved.eeg, seeg: OFF, other: OFF });
+    expect(toGlobalFilters({ seeg: { lowPass: 40 }, unknown: { lowPass: 1 } }, fs)).toEqual({
+      eeg: OFF,
+      seeg: { ...OFF, lowPass: 40 },
+      other: OFF,
+    });
+  });
+
+  it('turns off values that are not usable frequencies', () => {
+    const saved = {
+      eeg: { highPass: '0.5', lowPass: -1, notch: 0, notchHarmonics: 'yes' },
+      seeg: null,
+    };
+    expect(toGlobalFilters(saved, fs)).toEqual({ eeg: OFF, seeg: OFF, other: OFF });
+  });
+
+  it('keeps the values within the limits of the Global Filters window', () => {
+    // fs 256 → at most 128 Hz (Nyquist); the low-pass can't be below the high-pass
+    expect(toGlobalFilters({ eeg: { lowPass: 500, notch: 500 } }, fs).eeg).toEqual({
+      ...OFF,
+      lowPass: 128,
+      notch: 128,
+    });
+    expect(toGlobalFilters({ eeg: { highPass: 10, lowPass: 5 } }, fs).eeg).toEqual({
+      ...OFF,
+      highPass: 10,
+      lowPass: 10,
+    });
+  });
+});
+
+// ─── clearGlobalRowFilters ──────────────────────────────────────────────────────────────────
+describe('clearGlobalRowFilters', () => {
+  it("clears the values equal to the type's global filter and keeps the rows' own", () => {
+    const channelSettings = { Fp1: { type: 'eeg' }, A1: { type: 'seeg' } };
+    const rows = [
+      { channel: 'Fp1', highPass: 0.5, lowPass: 30, notch: 50 },
+      { channel: 'A1', highPass: 0.5, lowPass: null, notch: null },
+    ];
+    expect(clearGlobalRowFilters(rows, channelSettings, globalFilters)).toEqual([
+      { channel: 'Fp1', highPass: null, lowPass: 30, notch: null },
+      { channel: 'A1', highPass: 0.5, lowPass: null, notch: null }, // seeg has no global filter
+    ]);
+    expect(rows[0].highPass).toBe(0.5); // the input isn't changed
   });
 });
 

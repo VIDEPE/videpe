@@ -26,6 +26,17 @@ describe('useChannelSettings — seeding', () => {
   });
 });
 
+describe('useChannelSettings — initial bad channels', () => {
+  it('starts with the given channels bad, and ignores names the recording does not have', () => {
+    const channelNames = ['Fp1', 'Fp2'];
+    const { result } = renderHook(() => useChannelSettings(channelNames, 'eeg', ['Fp2', 'X9']));
+    expect(result.current.channelSettings).toEqual({
+      Fp1: { type: 'eeg', bad: false },
+      Fp2: { type: 'eeg', bad: true },
+    });
+  });
+});
+
 describe('useChannelSettings — defaultType changes', () => {
   // Regression guard: isIntracranial detection resolves asynchronously and often changes
   // defaultType a render or two after channelNames first arrives, once the earlier seed

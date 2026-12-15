@@ -21,10 +21,16 @@ const buildChannelSettings = (channelNames, defaultType, prev) => {
  * @param {string[]} channelNames
  * @param {'eeg'|'seeg'|'other'} defaultType - seed type for newly-seen channels, normally
  *   the whole-recording isIntracranial detection from useElectrodeMatching.
+ * @param {string[]} [initialBadChannels] - channels that start out bad (a scene's); only read on
+ *   mount. Names the recording doesn't have are ignored.
  */
-export function useChannelSettings(channelNames, defaultType = 'eeg') {
+export function useChannelSettings(channelNames, defaultType = 'eeg', initialBadChannels = []) {
   const [channelSettings, setChannelSettings] = useState(() =>
-    buildChannelSettings(channelNames, defaultType, {})
+    buildChannelSettings(
+      channelNames,
+      defaultType,
+      Object.fromEntries(initialBadChannels.map((name) => [name, { bad: true }]))
+    )
   );
 
   // Rebuilds channelSettings to match channelNames, and re-applies defaultType to every

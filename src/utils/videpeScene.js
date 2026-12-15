@@ -12,7 +12,10 @@ import { getCompanionDefaults, getSessionDefaults } from '@/utils/indexBidsFiles
 //     },
 //     "view": {
 //       "recording": { "startTime": 40, "windowSize": 10, "timeStep": 5, "snapshotTime": 42.5,
-//         "range": 50, "visibleChannelCount": 20, "stacked": false },
+//         "range": 50, "visibleChannelCount": 20, "stacked": false, "badChannels": ["T3"],
+//         "globalFilters": {
+//           "eeg": { "highPass": 0.5, "lowPass": 70, "notch": 50, "notchHarmonics": false }, ...
+//         } },
 //       "topography": { "enabled": true },
 //       "electrodes": { "enabled": true, "electrodeDisplayMode": "voltage" },
 //       "esi": { "enabled": true, "isEsiVolume": true, "cal_min": 0.3, "cal_max": 1 },
@@ -26,6 +29,10 @@ import { getCompanionDefaults, getSessionDefaults } from '@/utils/indexBidsFiles
 //   range is fitted to the data.
 // - `visibleChannelCount` is how many channels fit in the plot area at once. A smaller screen
 //   may show fewer. `stacked` overlays all channels in one plot.
+// - `badChannels` uses the recording's own channel names. `globalFilters` is in Hz per channel type
+//   (eeg, seeg, other); what's left out is off. Both are here because montage files can't hold
+//   them. The rest of a montage (rows, channel types, rows' own filters) stays in its file, to
+//   keep scenes small. A row's filter that differs from the global one is its own.
 // - `settings`, `electrodes` and `esi` use the layer cards' setting names (see layerState.js).
 //   The electrodes and ESI layers are under `view` because they're made from the EEG, not files.
 // Unknown keys are ignored, so a newer version still loads what this one understands.
@@ -248,6 +255,9 @@ export function getSceneImages(scene, items) {
     .filter(({ files }) => files.length > 0);
 }
 
+const isPlainObject = (value) =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
 /**
  * How a scene shows its recording: the settings around the EEG plot, and whether the topography
  * is open. Only checked for being usable values here; EegViewer keeps them within the recording.
@@ -256,8 +266,9 @@ export function getSceneImages(scene, items) {
  * @param {{ file: File, path: string }[]} items - the picked files.
  * @returns {{ startTime: number|null, windowSize: number|null, timeStep: number|null,
  *   snapshotTime: number|null, range: number|null, visibleChannelCount: number|null,
- *   stacked: boolean, topographyEnabled: boolean } | null} times in seconds and the range in µV,
- *   null for what the scene leaves out. Null as a whole when the scene's recording isn't picked:
+ *   stacked: boolean, badChannels: string[], globalFilters: Object|null,
+ *   topographyEnabled: boolean } | null} times in seconds and the range in µV, null for what the
+ *   scene leaves out. The global filters are as saved (see toGlobalFilters). Null as a whole when the scene's recording isn't picked:
  *   its times mean nothing for another one.
  */
 export function getRecordingView(scene, items) {
@@ -275,6 +286,10 @@ export function getRecordingView(scene, items) {
     range: positiveOrNull(recording?.range),
     visibleChannelCount: Number.isInteger(channelCount) ? positiveOrNull(channelCount) : null,
     stacked: recording?.stacked === true,
+    badChannels: Array.isArray(recording?.badChannels)
+      ? recording.badChannels.filter((name) => typeof name === 'string')
+      : [],
+    globalFilters: isPlainObject(recording?.globalFilters) ? recording.globalFilters : null,
     topographyEnabled: topography?.enabled === true,
   };
 }

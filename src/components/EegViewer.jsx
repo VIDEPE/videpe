@@ -40,7 +40,12 @@ import {
   clampTooltipCenter,
   EEG_LOADING_TOAST_ID,
 } from '@/utils/eegViewerUtils';
-import { hasActiveFilters, extractGlobalFilters } from '@/utils/eegFilters';
+import {
+  hasActiveFilters,
+  extractGlobalFilters,
+  clearGlobalRowFilters,
+  toGlobalFilters,
+} from '@/utils/eegFilters';
 import { useEegBuffer } from '@/loaders/eegBuffer';
 import { useContainerResize } from '@/hooks/useContainerResize';
 import { useEegPlotControls } from '@/hooks/useEegPlotControls';
@@ -375,7 +380,8 @@ export const EegViewer = ({
   // the rest of this component reads — detectedIsSeeg itself is never read again below.
   const { channelSettings, applyChannelSettings } = useChannelSettings(
     channelNames,
-    detectedIsSeeg ? 'seeg' : 'eeg'
+    detectedIsSeeg ? 'seeg' : 'eeg',
+    recordingView?.badChannels
   );
 
   // Channels per type — the per-type aggregates below are derived from it, and the Global
@@ -454,7 +460,11 @@ export const EegViewer = ({
 
   // Global frequency filters per channel type, edited via the Filter window. A montage row's own
   // filter value overrides these per field (see buildMontageDisplayRows / resolveRowFilters).
-  const [globalFilters, setGlobalFilters] = useState(DEFAULT_GLOBAL_FILTERS);
+  const [globalFilters, setGlobalFilters] = useState(() =>
+    recordingView?.globalFilters
+      ? toGlobalFilters(recordingView.globalFilters, provider.fs)
+      : DEFAULT_GLOBAL_FILTERS
+  );
 
   // While a bundled 10-20 template is selected, its channels' 10-20 names are shown in brackets
   // after the recording's names (the other montages have no channelToTenTwenty)
@@ -497,8 +507,9 @@ export const EegViewer = ({
 
   // Applies a parsed montage file: a bundled template picked in the dropdown, or a file dropped
   // in a dropzone or passed on launch. `montage` is { name, rows, channelTypes }, already in the
-  // recording's spelling.
-  const applyMontageFile = (montage) => {
+  // recording's spelling. With keepGlobalFilters (a scene with its own global filters), filters in
+  // the montage don't replace the global ones.
+  const applyMontageFile = (montage, { keepGlobalFilters = false } = {}) => {
     // Warn about any channel/reference the montage names that this recording doesn't
     // have — those rows still get applied to montageChannels state below (so the dropdown
     // keeps reflecting "this is the montage, as loaded"), but buildMontageDisplayRows
@@ -535,10 +546,12 @@ export const EegViewer = ({
     applyChannelSettings(nextChannelSettings);
 
     // Extract the Global Filters from the montage
-    const { clearedRows, extractedGlobalFilters } = extractGlobalFilters(
-      montage.rows,
-      nextChannelSettings
-    );
+    const { clearedRows, extractedGlobalFilters } = keepGlobalFilters
+      ? {
+          clearedRows: clearGlobalRowFilters(montage.rows, nextChannelSettings, globalFilters),
+          extractedGlobalFilters: {},
+        }
+      : extractGlobalFilters(montage.rows, nextChannelSettings);
 
     // Overwrite the current montage rows with the ones from the montage
     applyMontageChannels(
@@ -557,14 +570,17 @@ export const EegViewer = ({
   };
 
   // Applies the droppedMontage prop: a parsed file, or the template a scene names by id
-  const applyDroppedMontage = ({ fileName, templateId, ...montage }) => {
+  const applyDroppedMontage = ({ fileName, templateId, ...montage }, options) => {
     if (!templateId) {
-      applyMontageFile({ name: fileName, ...remapMontageToRecording(montage, channelNames) });
+      applyMontageFile(
+        { name: fileName, ...remapMontageToRecording(montage, channelNames) },
+        options
+      );
       return;
     }
     const template = montageTemplates.find(({ id }) => id === templateId);
     if (template)
-      applyMontageFile(template); // already in the recording's spelling
+      applyMontageFile(template, options); // already in the recording's spelling
     else
       toast(`Montage template "${templateId}" isn't available for this recording.`, {
         icon: '⚠️',
@@ -577,10 +593,13 @@ export const EegViewer = ({
   // before this viewer existed. The ref makes sure each drop is applied only once — React's
   // StrictMode re-runs effects in development, which would otherwise repeat the toasts.
   const appliedDroppedMontageRef = useRef(null);
+  const [openingMontage] = useState(droppedMontage); // a scene's montage is there from the start
   useEffect(() => {
     if (!droppedMontage || appliedDroppedMontageRef.current === droppedMontage) return;
     appliedDroppedMontageRef.current = droppedMontage;
-    applyDroppedMontage(droppedMontage);
+    applyDroppedMontage(droppedMontage, {
+      keepGlobalFilters: droppedMontage === openingMontage && Boolean(recordingView?.globalFilters),
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- apply once per new drop only, not on every channelNames/channelSettings change
   }, [droppedMontage]);
 
