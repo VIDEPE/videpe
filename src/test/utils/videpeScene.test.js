@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { indexBidsFiles } from '@/utils/indexBidsFiles';
-import { parseScene, getSceneDefaults } from '@/utils/videpeScene';
+import { findSceneSession, getSceneDefaults, parseScene, readScenes } from '@/utils/videpeScene';
 
 // A dropped { file, path } item, as the drop zones hand it on
 const item = (path) => ({ file: new File(['x'], path.split('/').pop()), path });
@@ -66,6 +66,82 @@ describe('parseScene', () => {
     expect(() => parseScene(JSON.stringify({ videpe: 'scene', version: 0 }))).toThrow(
       /not a valid VIDEPE scene/i
     );
+  });
+
+  it('treats values of the wrong type as left out', () => {
+    const parsed = parseScene(
+      scene(
+        { recording: 5, electrodes: {}, montage: { path: 7 }, imaging: [{ path: 1 }, null] },
+        { name: { en: 'test' }, view: null }
+      )
+    );
+    expect(parsed).toEqual({
+      name: '',
+      files: {
+        recording: null,
+        electrodes: null,
+        inverseSolution: null,
+        montage: null,
+        imaging: [],
+      },
+      view: {},
+    });
+  });
+});
+
+describe('readScenes', () => {
+  it("adds each scene's parsed contents to the index, null for a file that is not a scene", async () => {
+    const sceneItem = (path, text) => ({ file: new File([text], path.split('/').pop()), path });
+    const index = indexBidsFiles([
+      item('study/sub-01/eeg/sub-01_task-rest_eeg.edf'),
+      sceneItem('study/derivatives/videpe/a.videpe.json', scene({ recording: 'sub-01/eeg/a.edf' })),
+      sceneItem('study/derivatives/videpe/b.videpe.json', '{ not json'),
+    ]);
+    const read = await readScenes(index);
+    expect(read.scenes.map((s) => [s.label, s.content?.files.recording ?? null])).toEqual([
+      ['a', 'sub-01/eeg/a.edf'],
+      ['b', null],
+    ]);
+    expect(read.scenes[1].content).toBeNull();
+    expect(read.recordings).toBe(index.recordings); // the rest of the index stays as it was
+  });
+});
+
+describe('findSceneSession', () => {
+  const index = indexBidsFiles(
+    items(
+      'study/sub-01/ses-1/eeg/sub-01_ses-1_task-rest_eeg.edf',
+      'study/sub-01/ses-2/eeg/sub-01_ses-2_task-rest_eeg.edf',
+      'study/sub-02/eeg/sub-02_task-rest_eeg.edf',
+      'study/sub-02/anat/sub-02_T1w.nii'
+    )
+  );
+  const find = (subject, session, files) =>
+    findSceneSession(index, { subject, session, content: files && parseScene(scene(files)) })?.id ??
+    null;
+  const idOf = (subject, session) =>
+    index.sessions.find((s) => s.subject === subject && s.session === session).id;
+
+  it("takes the scene's own subject and session", () => {
+    expect(find('01', '2', { recording: null })).toBe(idOf('01', '2'));
+  });
+
+  it('takes the session of its files when the scene itself has none', () => {
+    expect(find('01', null, { recording: 'sub-01/ses-2/eeg/sub-01_ses-2_task-rest_eeg.edf' })).toBe(
+      idOf('01', '2')
+    );
+    expect(find(null, null, { recording: 'sub-02/eeg/sub-02_task-rest_eeg.edf' })).toBe(
+      idOf('02', null)
+    );
+    expect(find(null, null, { imaging: [{ path: 'sub-02/anat/sub-02_T1w.nii' }] })).toBe(
+      idOf('02', null)
+    );
+  });
+
+  it("falls back to its subject's first session, else none", () => {
+    expect(find('01', null, { recording: 'not/dropped.edf' })).toBe(idOf('01', '1'));
+    expect(find('01', null, null)).toBe(idOf('01', '1')); // a scene that can't be read
+    expect(find(null, null, null)).toBeNull();
   });
 });
 

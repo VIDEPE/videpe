@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import toast from 'react-hot-toast';
 import { indexBidsFiles, needsSelection } from '@/utils/indexBidsFiles';
+import { readScenes } from '@/utils/videpeScene';
 import { isEegRecordingFile } from '@/utils/launchFiles';
 import { sortDroppedFiles } from '@/utils/sortDroppedFiles';
 
@@ -95,7 +96,8 @@ export function useFileIntake({
   const handleFiles = async (items) => {
     const index = indexBidsFiles(items);
     if (needsSelection(index)) {
-      setSelectionIndex(index);
+      // The scene files are read first (they're tiny), so the screen can show their names
+      setSelectionIndex(await readScenes(index));
       return;
     }
     await loadItems(items);

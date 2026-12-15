@@ -146,6 +146,19 @@ describe('useFileIntake — BIDS selection screen', () => {
     expect(loadImagingFiles).not.toHaveBeenCalled();
   });
 
+  it('reads the scene files before the screen opens', async () => {
+    const { result } = setup();
+    const text = JSON.stringify({ videpe: 'scene', version: 1, name: 'Onset' });
+    const path = 'study/derivatives/videpe/sub-01_desc-onset.videpe.json';
+    await act(() =>
+      result.current.handleFiles([
+        ...TWO_RECORDINGS,
+        item('sub-01_desc-onset.videpe.json', text, path),
+      ])
+    );
+    expect(result.current.selectionIndex.scenes[0].content.name).toBe('Onset');
+  });
+
   it('loads a BIDS drop without a choice straight away', async () => {
     const { result, handleEegFiles } = setup();
     await act(() => result.current.handleFiles(TWO_RECORDINGS.slice(1)));

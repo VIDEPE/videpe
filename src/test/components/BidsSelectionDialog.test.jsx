@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { BidsSelectionDialog } from '@/components/BidsSelectionDialog';
 import { indexBidsFiles } from '@/utils/indexBidsFiles';
+import { readScenes } from '@/utils/videpeScene';
 
 const MB = 1024 * 1024;
 
@@ -34,10 +35,10 @@ const STUDY = [
   item('study/derivatives/videpe/sub-01/sub-01_bipolar.mtg'),
 ];
 
-function setup(items = STUDY) {
+function setup(items = STUDY, index = indexBidsFiles(items)) {
   const onLoad = vi.fn();
   const onCancel = vi.fn();
-  render(<BidsSelectionDialog index={indexBidsFiles(items)} onLoad={onLoad} onCancel={onCancel} />);
+  render(<BidsSelectionDialog index={index} onLoad={onLoad} onCancel={onCancel} />);
   return { onLoad, onCancel };
 }
 
@@ -98,31 +99,67 @@ describe('BidsSelectionDialog — subjects and sessions', () => {
 });
 
 describe('BidsSelectionDialog — scenes', () => {
-  // A scene for the whole dataset, two for sub-01 ses-1 and one for sub-02 (no sessions)
+  const sceneItem = (path, content) => {
+    const text = typeof content === 'string' ? content : JSON.stringify(content);
+    return { file: new File([text], path.split('/').pop()), path };
+  };
+  const scene = (name, files, view) => ({ videpe: 'scene', version: 1, name, files, view });
+
+  // A scene for the whole dataset (about sub-02), three for sub-01 ses-1 (one without a name, one
+  // with files that weren't dropped) and a broken one for sub-02
   const WITH_SCENES = [
     ...STUDY,
-    item('study/derivatives/videpe/overview.videpe.json'),
-    item('study/derivatives/videpe/sub-01/ses-1/sub-01_ses-1_task-rest_desc-onset.videpe.json'),
-    item('study/derivatives/videpe/sub-01/ses-1/sub-01_ses-1_desc-sleep.videpe.json'),
-    item('study/derivatives/videpe/sub-02/sub-02_desc-spikes.videpe.json'),
+    sceneItem(
+      'study/derivatives/videpe/overview.videpe.json',
+      scene('Dataset overview', { recording: 'sub-02/eeg/sub-02_task-rest_eeg.edf' })
+    ),
+    sceneItem(
+      'study/derivatives/videpe/sub-01/ses-1/sub-01_ses-1_task-rest_desc-onset.videpe.json',
+      scene(
+        'Seizure onset',
+        {
+          recording: 'sub-01/ses-1/ieeg/sub-01_ses-1_task-rest_ieeg.vhdr', // raw, not the default
+          electrodes: 'sub-01/ses-1/ieeg/sub-01_ses-1_electrodes.tsv',
+          imaging: [{ path: 'sub-01/ses-1/anat/sub-01_ses-1_T1w.nii.gz' }],
+        },
+        { recording: { startTime: 12 } }
+      )
+    ),
+    sceneItem(
+      'study/derivatives/videpe/sub-01/ses-1/sub-01_ses-1_desc-sleep.videpe.json',
+      scene('', { recording: null })
+    ),
+    sceneItem(
+      'study/derivatives/videpe/sub-01/ses-1/sub-01_ses-1_desc-partial.videpe.json',
+      scene('Partial', {
+        recording: 'sub-01/ses-1/ieeg/sub-01_ses-1_task-rest_ieeg.vhdr',
+        imaging: [{ path: 'sub-01/ses-1/anat/sub-01_ses-1_FLAIR.nii.gz' }],
+      })
+    ),
+    sceneItem('study/derivatives/videpe/sub-02/sub-02_desc-broken.videpe.json', '{ not json'),
   ];
+  const setupScenes = async () => setup(null, await readScenes(indexBidsFiles(WITH_SCENES)));
   const scenes = () => screen.getByRole('radiogroup', { name: /scenes/i });
+  const sceneRadio = (name) => within(scenes()).getByRole('radio', { name });
+  const chooseScene = (name) => fireEvent.click(sceneRadio(name));
 
-  it('lists the scenes above the subjects, under one heading per subject and session', () => {
-    setup(WITH_SCENES);
-    // A radio per scene, its full name as accessible name; the subject and session are a heading
+  it('lists the scenes by name above the subjects, under one heading per subject and session', async () => {
+    await setupScenes();
+    // The file name goes along in the accessible name, as two scenes can have the same name
     expect(
       within(scenes())
         .getAllByRole('radio')
         .map((r) => r.getAttribute('aria-label'))
     ).toEqual([
-      'overview',
+      'Dataset overview (overview)',
+      'Partial (sub-01_ses-1_desc-partial)',
       'sub-01_ses-1_desc-sleep',
-      'sub-01_ses-1_task-rest_desc-onset',
-      'sub-02_desc-spikes',
+      'Seizure onset (sub-01_ses-1_task-rest_desc-onset)',
+      'sub-02_desc-broken',
     ]);
-    // The visible label leaves out the subject and session, shown by the heading above it
-    expect(within(scenes()).getByText('task-rest_desc-onset')).toBeInTheDocument();
+    expect(within(scenes()).getByText('Seizure onset')).toBeInTheDocument();
+    // Without a name: the file name, less the subject and session that the heading shows
+    expect(within(scenes()).getByText('desc-sleep')).toBeInTheDocument();
     expect(within(scenes()).getByText('sub-01 · ses-1')).toBeInTheDocument();
     expect(within(scenes()).getByText('sub-02')).toBeInTheDocument();
   });
@@ -132,21 +169,66 @@ describe('BidsSelectionDialog — scenes', () => {
     expect(screen.queryByRole('radiogroup', { name: /scenes/i })).not.toBeInTheDocument();
   });
 
-  it("selects a scene instead of a subject, and shows its session's files", () => {
-    setup(WITH_SCENES);
+  it("selects a scene instead of a subject, with the scene's files selected", async () => {
+    await setupScenes();
     chooseSession('sub-02');
-    fireEvent.click(within(scenes()).getByRole('radio', { name: 'sub-01_ses-1_desc-sleep' }));
-    expect(within(scenes()).getByRole('radio', { name: 'sub-01_ses-1_desc-sleep' })).toBeChecked();
+    chooseScene(/Seizure onset/);
+    expect(sceneRadio(/Seizure onset/)).toBeChecked();
     expect(within(subjects()).queryAllByRole('radio', { checked: true })).toEqual([]);
-    expect(within(recordings()).getByRole('radio', { name: /desc-clean/ })).toBeChecked();
+    expect(within(recordings()).getByRole('radio', { name: /BrainVision/ })).toBeChecked();
+    expect(screen.getByRole('combobox', { name: /electrodes/i })).toHaveValue(
+      'sub-01/ses-1/ieeg/sub-01_ses-1_electrodes.tsv'
+    );
+    expect(screen.getByRole('combobox', { name: /montage/i })).toHaveValue('');
+    expect(imageBox('sub-01_ses-1_T1w')).toBeChecked();
+    expect(imageBox('T1.mgz')).not.toBeChecked(); // the session's default, still on offer
+    expect(screen.queryByTestId('bids-scene-missing')).not.toBeInTheDocument();
   });
 
-  it('un-checks the scene when a subject is chosen again', () => {
-    setup(WITH_SCENES);
-    fireEvent.click(within(scenes()).getByRole('radio', { name: 'sub-02_desc-spikes' }));
+  it("shows the subject of a dataset-wide scene's files", async () => {
+    await setupScenes(); // starts at sub-01 · ses-1
+    chooseScene(/Dataset overview/);
+    expect(screen.getByTestId('bids-files-heading')).toHaveTextContent('sub-02 · Dataset overview');
+    expect(within(recordings()).getByRole('radio', { name: /sub-02|task-rest/ })).toBeChecked();
+  });
+
+  it('lists the files of a scene that were not dropped, and loads the rest', async () => {
+    const { onLoad } = await setupScenes();
+    chooseScene(/Partial/);
+    expect(screen.getByTestId('bids-scene-missing')).toHaveTextContent(
+      'sub-01/ses-1/anat/sub-01_ses-1_FLAIR.nii.gz'
+    );
+    load();
+    expect(loadedNames(onLoad)).toEqual([
+      'sub-01_ses-1_task-rest_ieeg.eeg',
+      'sub-01_ses-1_task-rest_ieeg.vhdr',
+    ]);
+  });
+
+  it('shows an error instead of files for a scene that cannot be read', async () => {
+    await setupScenes();
+    chooseScene('sub-02_desc-broken');
+    expect(screen.getByRole('alert')).toHaveTextContent(/not a valid VIDEPE scene/i);
+    expect(screen.queryByTestId('bids-recording')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Load' })).toBeDisabled();
+  });
+
+  it('un-checks the scene when a subject is chosen again', async () => {
+    await setupScenes();
+    chooseScene(/Partial/);
     chooseSession('sub-01');
     expect(within(scenes()).queryAllByRole('radio', { checked: true })).toEqual([]);
     expect(within(subjects()).getByRole('radio', { name: 'sub-01 · ses-1' })).toBeChecked();
+    expect(screen.queryByTestId('bids-scene-missing')).not.toBeInTheDocument();
+  });
+
+  it('hands the scene on with the files, and null without a scene', async () => {
+    const { onLoad } = await setupScenes();
+    load();
+    chooseScene(/Seizure onset/);
+    load();
+    expect(onLoad.mock.calls[0][1]).toBeNull();
+    expect(onLoad.mock.calls[1][1].view).toEqual({ recording: { startTime: 12 } });
   });
 });
 

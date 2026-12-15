@@ -45,20 +45,56 @@ export function parseScene(text) {
     throw new Error('Not a valid VIDEPE scene file');
   }
 
+  // A value of the wrong type (scenes can be edited by hand) counts as left out
+  const textOrNull = (value) => (typeof value === 'string' ? value : null);
   const files = data.files ?? {};
+  const { montage } = files;
   return {
-    name: data.name ?? '',
+    name: textOrNull(data.name) ?? '',
     files: {
-      recording: files.recording ?? null,
-      electrodes: files.electrodes ?? null,
-      inverseSolution: files.inverseSolution ?? null,
-      montage: files.montage ?? null,
+      recording: textOrNull(files.recording),
+      electrodes: textOrNull(files.electrodes),
+      inverseSolution: textOrNull(files.inverseSolution),
+      montage: textOrNull(montage?.path) || textOrNull(montage?.template) ? montage : null,
       imaging: Array.isArray(files.imaging)
         ? files.imaging.filter((image) => typeof image?.path === 'string')
         : [],
     },
     view: data.view ?? {},
   };
+}
+
+/**
+ * Reads the scene files of a drop, so the selection screen can show their names and files.
+ *
+ * A scene in index.scenes describes the file, without its contents:
+ *   {
+ *     id: 'derivatives/videpe/sub-01/ses-1/sub-01_ses-1_desc-onset.videpe.json', // path in the dataset
+ *     label: 'sub-01_ses-1_desc-onset', // file name without .videpe.json
+ *     subject: '01', // from its folder, else its file name; null for a dataset-wide scene
+ *     session: '1', // likewise; null without a session
+ *     item: { file: File, path: string }, // the dropped file
+ *   }
+ * This adds what's in the file:
+ *   {
+ *     ...,
+ *     content: { name, files, view }, // see parseScene; null for a broken or unreadable file
+ *   }
+ *
+ * @param {ReturnType<import('@/utils/indexBidsFiles').indexBidsFiles>} index
+ * @returns {Promise<Object>} a copy of the index, with `content` added to each of its scenes.
+ */
+export async function readScenes(index) {
+  const scenes = await Promise.all(
+    index.scenes.map(async (scene) => {
+      try {
+        return { ...scene, content: parseScene(await scene.item.file.text()) };
+      } catch {
+        return { ...scene, content: null };
+      }
+    })
+  );
+  return { ...index, scenes };
 }
 
 // Whether a dropped file's root-relative path and a scene's path name the same file. On their
@@ -68,6 +104,35 @@ const isSamePath = (indexPath, scenePath) =>
   indexPath === scenePath ||
   indexPath.endsWith(`/${scenePath}`) ||
   scenePath.endsWith(`/${indexPath}`);
+
+/**
+ * The session whose files the selection screen shows for a scene: the scene's own (from its
+ * folder or name), else that of the first of its files that has one, else its subject's first.
+ *
+ * @param {ReturnType<import('@/utils/indexBidsFiles').indexBidsFiles>} index
+ * @param {Object} scene - one of the scenes readScenes returns.
+ * @returns {Object | null} one of index.sessions, or null for a dataset-wide scene whose files
+ *   weren't dropped.
+ */
+export function findSceneSession(index, scene) {
+  const findSession = ({ subject, session }) =>
+    index.sessions.find((s) => s.subject === subject && s.session === session);
+  const own = findSession(scene);
+  if (own) return own;
+
+  // The recording first, then the images. A scene of one subject can't move to another's session
+  const { recording, imaging } = scene.content?.files ?? { recording: null, imaging: [] };
+  const entries = [
+    recording && index.files.find((f) => isSamePath(f.path, recording)),
+    ...imaging.map(({ path }) => index.images.find((image) => isSamePath(image.id, path))),
+  ].filter((entry) => entry && (scene.subject === null || entry.subject === scene.subject));
+  const ofFiles = entries.map(findSession).find(Boolean);
+  if (ofFiles) return ofFiles;
+
+  // Else a subject's first session, e.g. for an image shared by all sessions
+  const subject = scene.subject ?? entries[0]?.subject;
+  return index.sessions.find((s) => s.subject === subject) ?? null;
+}
 
 /**
  * What the selection screen shows for a scene: the scene's files selected, the session's other

@@ -2,12 +2,13 @@ import { Activity, Bookmark, Brain, ChevronRight, Folder, FolderOpen, User } fro
 import { useEffect, useId, useState } from 'react';
 import { TrafficLightButtons } from '@/components/TrafficLightButtons';
 import { getCompanionDefaults, getSessionDefaults } from '@/utils/indexBidsFiles';
+import { findSceneSession, getSceneDefaults } from '@/utils/videpeScene';
 
 // The selection screen for a dropped BIDS dataset that offers a choice (see needsSelection).
 // Left: a saved scene, or which subject and session (one patient at a time). Right: the files (a
 // recording or none, its companions, the images), pre-selected by getSessionDefaults and
-// getCompanionDefaults (derivatives first) and changeable. Load hands the picked { file, path }
-// items back, to go through the usual routing.
+// getCompanionDefaults (derivatives first), or by getSceneDefaults for a scene, and changeable.
+// Load hands the picked { file, path } items back, to go through the usual routing.
 
 // The companions of a recording, in the order they're shown
 const COMPANIONS = [
@@ -42,9 +43,11 @@ const subjectSessionLabel = ({ subject, session }) =>
 // 'derivatives/freesurfer · anat', or the source alone for files without a datatype folder
 const sourceLabel = ({ source, modality }) => (modality ? `${source} · ${modality}` : source);
 
-// A scene's name without its subject and session, which the headings above it already show:
+// What a scene is called in the list: the name in the file, else its file name without the
+// subject and session, which the headings above it already show:
 // 'sub-01_ses-1_task-rest_desc-onset' → 'task-rest_desc-onset'
 function sceneShortLabel(scene) {
+  if (scene.content?.name) return scene.content.name;
   const rest = scene.label
     .split('_')
     .filter((part) => !/^(sub|ses)-/.test(part))
@@ -52,27 +55,54 @@ function sceneShortLabel(scene) {
   return rest || scene.label;
 }
 
-// The session a scene belongs to: its own, else its subject's first, else none (a scene for
-// the whole dataset)
-const findSceneSession = (index, scene) =>
-  index.sessions.find((s) => s.subject === scene.subject && s.session === scene.session) ??
-  index.sessions.find((s) => s.subject === scene.subject) ??
-  null;
+// Only the folder of the pre-selected recording starts open, so long folders (e.g. many spike
+// runs) stay out of the way
+const getOpenFolders = (recording) => new Set(recording ? [sourceLabel(recording)] : []);
 
-// The bottom half's defaults for a session: its recordings (the first selected), that
-// recording's companions, and its images. `scene` is the selected scene, if any.
-function getSessionSelection(index, session, scene = null) {
+// The right pane's defaults for a session: its recordings (the first selected), that
+// recording's companions, and its images
+function getSessionSelection(index, session) {
   const { recording, imaging } = getSessionDefaults(index, session);
+  return {
+    session,
+    scene: null,
+    recordings: recording.candidates,
+    recording: recording.selected,
+    companions: getCompanionDefaults(index, recording.selected),
+    imaging,
+    missing: [], // paths of the scene's files that weren't dropped
+    openFolders: getOpenFolders(recording.selected),
+  };
+}
+
+// The same for a scene: the scene's files selected. A scene that can't be read selects nothing
+function getSceneSelection(index, scene, session) {
+  if (!scene.content) {
+    return {
+      session,
+      scene,
+      recordings: [],
+      recording: null,
+      companions: getCompanionDefaults(index, null),
+      imaging: [],
+      missing: [],
+      openFolders: getOpenFolders(null),
+    };
+  }
+  const { recording, companions, imaging, missing } = getSceneDefaults(
+    index,
+    scene.content,
+    session
+  );
   return {
     session,
     scene,
     recordings: recording.candidates,
     recording: recording.selected,
-    companions: getCompanionDefaults(index, recording.selected),
+    companions,
     imaging,
-    // Only the folder of the pre-selected recording starts open, so long folders (e.g. many
-    // spike runs) stay out of the way
-    openFolders: new Set(recording.selected ? [sourceLabel(recording.selected)] : []),
+    missing,
+    openFolders: getOpenFolders(recording.selected),
   };
 }
 
@@ -139,19 +169,23 @@ function groupBy(items, getHeading) {
  *     in `items` (e.g. .vhdr + .eeg); only used through getSessionDefaults.
  *   - `images`: [{ id, subject, session, modality, source, label, items }], one per image
  *     file or per folder of DICOM files; only used through getSessionDefaults.
- *   - `scenes`: [{ id, label, subject, session, item }], the *.videpe.json files; the left pane,
- *     above the subjects.
+ *   - `scenes`: [{ id, label, subject, session, item, content }], the *.videpe.json files, read by
+ *     readScenes (`content` is null for a broken one); the left pane, above the subjects.
  *   - `files`: [{ path, item, subject, session, modality, source, entities, kind }], kind e.g.
  *     recording, electrodes, imaging; only used through getSessionDefaults and
  *     getCompanionDefaults.
- * @param {(items: { file: File, path: string }[]) => void} props.onLoad - the picked items.
+ * @param {(items: { file: File, path: string }[], scene: Object | null) => void} props.onLoad -
+ *   the picked items, and the selected scene's content (see parseScene), for its view and
+ *   imaging settings.
  * @param {() => void} props.onCancel - closes without loading anything.
  */
 export function BidsSelectionDialog({ index, onLoad, onCancel }) {
   const titleId = useId();
   // One state object, so a new session replaces the recording, companions and images at once
   const [selection, setSelection] = useState(() => getSessionSelection(index, index.sessions[0]));
-  const { session, scene, recordings, recording, companions, imaging, openFolders } = selection;
+  const { session, scene, recordings, recording, companions, imaging, missing, openFolders } =
+    selection;
+  const isBrokenScene = scene !== null && !scene.content;
 
   // Escape cancels, like the red X
   useEffect(() => {
@@ -166,11 +200,10 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
   const chooseSession = (next) => setSelection(getSessionSelection(index, next));
 
   // A scene takes the place of the subject and session (one radio choice across both lists).
-  // For now it shows its session's defaults; the scene's own files replace them once scenes are
-  // read. A scene for the whole dataset keeps the session that was shown.
+  // Without a session of its own or of its files, the session that was shown stays.
   const chooseScene = (next) =>
     setSelection((current) =>
-      getSessionSelection(index, findSceneSession(index, next) ?? current.session, next)
+      getSceneSelection(index, next, findSceneSession(index, next) ?? current.session)
     );
 
   // Another recording (or none) resets the companions to that recording's; images stay as set
@@ -210,14 +243,14 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
       ),
     }));
 
-  // A scene's radio row, without indent so the name gets the pane's full width; the full file
-  // name as accessible name, its path as tooltip
+  // A scene's radio row, without indent so the name gets the pane's full width. The file name is
+  // part of the accessible name (two scenes can share a name), and its path is the tooltip
   const renderSceneRow = (s) => (
     <label key={s.id} className={rowClass(scene === s)} title={s.id}>
       <input
         type="radio"
         name={`${titleId}-scene`}
-        aria-label={s.label}
+        aria-label={s.content?.name ? `${s.content.name} (${s.label})` : s.label}
         checked={scene === s}
         onChange={() => chooseScene(s)}
       />
@@ -360,168 +393,196 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
           {/* Right: that session's files, headed by the subject and session. A minimum width,
               so a narrow window scrolls sideways instead of squeezing names, format and size */}
           <div className="flex-1 min-w-0 overflow-auto bg-background text-sm">
-            <p className={`${HEADER_ROW_CLASS} min-w-[28rem]`}>
+            <p data-testid="bids-files-heading" className={`${HEADER_ROW_CLASS} min-w-[28rem]`}>
               {/* With a scene selected, its name after the subject and session */}
               {subjectSessionLabel(session)}
               {scene && ` · ${sceneShortLabel(scene)}`}
             </p>
-            <div className="min-w-[28rem] px-3 py-2">
-              {/* Recording: one at most, grouped by source and datatype folder, or None */}
-              <div data-testid="bids-recording" className="mt-2">
-                <SectionHeader icon={Activity}>EEG Recording</SectionHeader>
-                {recordings.length === 0 ? (
-                  <span className="pl-3 text-xs">— none found</span>
-                ) : (
-                  <div role="radiogroup" aria-label="Recording" className="max-h-56 overflow-auto">
-                    {/* None first, so it's easy to find above a long list of recordings */}
-                    <label className={rowClass(recording === null)}>
-                      <input
-                        type="radio"
-                        name={`${titleId}-recording`}
-                        checked={recording === null}
-                        onChange={() => chooseRecording(null)}
-                      />
-                      <span>None</span>
-                    </label>
-                    {/* One collapsible folder per source and datatype folder, with its count */}
-                    {groupBy(recordings, sourceLabel).map(([heading, group]) => {
-                      const isOpen = openFolders.has(heading);
-                      const FolderIcon = isOpen ? FolderOpen : Folder;
-                      return (
-                        <div key={heading} className="mt-1">
-                          <button
-                            type="button"
-                            aria-expanded={isOpen}
-                            aria-label={`${heading} (${group.length})`}
-                            title={heading}
-                            // The folder with the selected recording lights up, so it's still
-                            // clear where the selection is when that folder is closed
-                            className={`flex items-center gap-1 px-1 text-xs cursor-pointer hover:text-heading ${
-                              group.includes(recording) ? 'text-primary' : 'text-foreground/80'
-                            }`}
-                            onClick={() => toggleFolder(heading)}
-                          >
-                            <ChevronRight
-                              size={12}
-                              className={`shrink-0 transition-transform ${isOpen ? 'rotate-90' : ''}`}
-                            />
-                            <FolderIcon size={14} className="shrink-0" />
-                            <FolderLabel source={group[0].source} modality={group[0].modality} />
-                            <span className="text-foreground/50">({group.length})</span>
-                          </button>
-                          {/* Indented past the chevron and folder icon; the format and size are
-                              muted, so the recording names stand out */}
-                          {isOpen &&
-                            group.map((r) => (
-                              <label
-                                key={r.id}
-                                className={`ml-8 ${rowClass(recording === r)}`}
-                                title={r.id}
-                              >
-                                <input
-                                  type="radio"
-                                  name={`${titleId}-recording`}
-                                  checked={recording === r}
-                                  onChange={() => chooseRecording(r)}
-                                />
-                                <span className="flex-1 min-w-0 truncate">{r.label}</span>{' '}
-                                <span className="w-20 shrink-0 text-xs text-foreground/50">
-                                  {getFormatLabel(r)}
-                                </span>{' '}
-                                <span className="w-12 shrink-0 text-xs text-right text-foreground/50">
-                                  {formatFileSize(totalSize(r.items))}
-                                </span>
-                              </label>
-                            ))}
-                        </div>
-                      );
-                    })}
+            {isBrokenScene && (
+              <div role="alert" className="min-w-[28rem] px-3 py-2 text-xs text-error">
+                Not a valid VIDEPE scene file: {scene.id}
+              </div>
+            )}
+            {!isBrokenScene && (
+              <div className="min-w-[28rem] px-3 py-2">
+                {/* The scene's files that weren't dropped, before anything loads; the rest can
+                  still be loaded */}
+                {missing.length > 0 && (
+                  <div data-testid="bids-scene-missing" className="text-xs text-error">
+                    Not in this drop:
+                    <ul className="ml-4 list-disc">
+                      {missing.map((path) => (
+                        <li key={path} className="break-all">
+                          {path}
+                        </li>
+                      ))}
+                    </ul>
                   </div>
                 )}
 
-                {/* Companions of the chosen recording, indented under the recording list with a
+                {/* Recording: one at most, grouped by source and datatype folder, or None */}
+                <div data-testid="bids-recording" className="mt-2">
+                  <SectionHeader icon={Activity}>EEG Recording</SectionHeader>
+                  {recordings.length === 0 ? (
+                    <span className="pl-3 text-xs">— none found</span>
+                  ) : (
+                    <div
+                      role="radiogroup"
+                      aria-label="Recording"
+                      className="max-h-56 overflow-auto"
+                    >
+                      {/* None first, so it's easy to find above a long list of recordings */}
+                      <label className={rowClass(recording === null)}>
+                        <input
+                          type="radio"
+                          name={`${titleId}-recording`}
+                          checked={recording === null}
+                          onChange={() => chooseRecording(null)}
+                        />
+                        <span>None</span>
+                      </label>
+                      {/* One collapsible folder per source and datatype folder, with its count */}
+                      {groupBy(recordings, sourceLabel).map(([heading, group]) => {
+                        const isOpen = openFolders.has(heading);
+                        const FolderIcon = isOpen ? FolderOpen : Folder;
+                        return (
+                          <div key={heading} className="mt-1">
+                            <button
+                              type="button"
+                              aria-expanded={isOpen}
+                              aria-label={`${heading} (${group.length})`}
+                              title={heading}
+                              // The folder with the selected recording lights up, so it's still
+                              // clear where the selection is when that folder is closed
+                              className={`flex items-center gap-1 px-1 text-xs cursor-pointer hover:text-heading ${
+                                group.includes(recording) ? 'text-primary' : 'text-foreground/80'
+                              }`}
+                              onClick={() => toggleFolder(heading)}
+                            >
+                              <ChevronRight
+                                size={12}
+                                className={`shrink-0 transition-transform ${isOpen ? 'rotate-90' : ''}`}
+                              />
+                              <FolderIcon size={14} className="shrink-0" />
+                              <FolderLabel source={group[0].source} modality={group[0].modality} />
+                              <span className="text-foreground/50">({group.length})</span>
+                            </button>
+                            {/* Indented past the chevron and folder icon; the format and size are
+                              muted, so the recording names stand out */}
+                            {isOpen &&
+                              group.map((r) => (
+                                <label
+                                  key={r.id}
+                                  className={`ml-8 ${rowClass(recording === r)}`}
+                                  title={r.id}
+                                >
+                                  <input
+                                    type="radio"
+                                    name={`${titleId}-recording`}
+                                    checked={recording === r}
+                                    onChange={() => chooseRecording(r)}
+                                  />
+                                  <span className="flex-1 min-w-0 truncate">{r.label}</span>{' '}
+                                  <span className="w-20 shrink-0 text-xs text-foreground/50">
+                                    {getFormatLabel(r)}
+                                  </span>{' '}
+                                  <span className="w-12 shrink-0 text-xs text-right text-foreground/50">
+                                    {formatFileSize(totalSize(r.items))}
+                                  </span>
+                                </label>
+                              ))}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* Companions of the chosen recording, indented under the recording list with a
                 line on the left to show they belong to it. A dropdown with "None" (even for one
                 candidate, so it can be left out), its options grouped by source, or "none found" */}
-                {recording && (
-                  <div className="flex flex-col gap-1 mt-2 ml-3 pl-3 border-l border-border">
-                    {COMPANIONS.map(({ key, label }) => {
-                      const { candidates, selected } = companions[key];
-                      return (
-                        <div
-                          key={key}
-                          data-testid={`bids-companion-${key}`}
-                          className="flex items-center gap-2"
+                  {recording && (
+                    <div className="flex flex-col gap-1 mt-2 ml-3 pl-3 border-l border-border">
+                      {COMPANIONS.map(({ key, label }) => {
+                        const { candidates, selected } = companions[key];
+                        return (
+                          <div
+                            key={key}
+                            data-testid={`bids-companion-${key}`}
+                            className="flex items-center gap-2"
+                          >
+                            <span className="w-32 shrink-0 text-xs text-heading">{label}</span>
+                            {candidates.length === 0 && (
+                              <span className="text-xs">— none found</span>
+                            )}
+                            {candidates.length > 0 && (
+                              <select
+                                aria-label={label}
+                                className="flex-1 min-w-0 text-xs bg-surface border border-border rounded px-1"
+                                value={selected?.path ?? ''}
+                                title={selected?.path}
+                                onChange={(e) => chooseCompanion(key, e.target.value)}
+                              >
+                                {groupBy(candidates, (f) => f.source).map(([source, files]) => (
+                                  <optgroup key={source} label={source}>
+                                    {files.map((f) => (
+                                      <option key={f.path} value={f.path}>
+                                        {f.item.file.name}
+                                      </option>
+                                    ))}
+                                  </optgroup>
+                                ))}
+                                <option value="">None</option>
+                              </select>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Imaging: checkboxes grouped by source and datatype folder */}
+                {imaging.length > 0 && (
+                  <div className="mt-3">
+                    <SectionHeader icon={Brain}>Imaging</SectionHeader>
+                    {groupBy(imaging, ({ image }) => sourceLabel(image)).map(([heading, group]) => (
+                      <div key={heading} className="mt-1">
+                        {/* Same folder heading as the recordings, without the chevron (not
+                          collapsible), so the image rows line up with the recording rows */}
+                        <p
+                          className="flex items-center gap-1 pl-5 pr-1 text-xs text-foreground/80"
+                          title={heading}
                         >
-                          <span className="w-32 shrink-0 text-xs text-heading">{label}</span>
-                          {candidates.length === 0 && <span className="text-xs">— none found</span>}
-                          {candidates.length > 0 && (
-                            <select
-                              aria-label={label}
-                              className="flex-1 min-w-0 text-xs bg-surface border border-border rounded px-1"
-                              value={selected?.path ?? ''}
-                              title={selected?.path}
-                              onChange={(e) => chooseCompanion(key, e.target.value)}
-                            >
-                              {groupBy(candidates, (f) => f.source).map(([source, files]) => (
-                                <optgroup key={source} label={source}>
-                                  {files.map((f) => (
-                                    <option key={f.path} value={f.path}>
-                                      {f.item.file.name}
-                                    </option>
-                                  ))}
-                                </optgroup>
-                              ))}
-                              <option value="">None</option>
-                            </select>
-                          )}
-                        </div>
-                      );
-                    })}
+                          <FolderOpen size={14} className="shrink-0" />
+                          <FolderLabel
+                            source={group[0].image.source}
+                            modality={group[0].image.modality}
+                          />
+                        </p>
+                        {/* One row per image; a DICOM series is one row for all its files */}
+                        {group.map(({ image, checked }) => (
+                          <label
+                            key={image.id}
+                            className={`ml-8 ${rowClass(checked)}`}
+                            title={image.id}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleImage(image)}
+                            />
+                            <span className="flex-1 min-w-0 truncate">{image.label}</span>{' '}
+                            <span className="w-12 shrink-0 text-xs text-right text-foreground/50">
+                              {formatFileSize(totalSize(image.items))}
+                            </span>
+                          </label>
+                        ))}
+                      </div>
+                    ))}
                   </div>
                 )}
               </div>
-
-              {/* Imaging: checkboxes grouped by source and datatype folder */}
-              {imaging.length > 0 && (
-                <div className="mt-3">
-                  <SectionHeader icon={Brain}>Imaging</SectionHeader>
-                  {groupBy(imaging, ({ image }) => sourceLabel(image)).map(([heading, group]) => (
-                    <div key={heading} className="mt-1">
-                      {/* Same folder heading as the recordings, without the chevron (not
-                          collapsible), so the image rows line up with the recording rows */}
-                      <p
-                        className="flex items-center gap-1 pl-5 pr-1 text-xs text-foreground/80"
-                        title={heading}
-                      >
-                        <FolderOpen size={14} className="shrink-0" />
-                        <FolderLabel
-                          source={group[0].image.source}
-                          modality={group[0].image.modality}
-                        />
-                      </p>
-                      {/* One row per image; a DICOM series is one row for all its files */}
-                      {group.map(({ image, checked }) => (
-                        <label
-                          key={image.id}
-                          className={`ml-8 ${rowClass(checked)}`}
-                          title={image.id}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() => toggleImage(image)}
-                          />
-                          <span className="flex-1 min-w-0 truncate">{image.label}</span>{' '}
-                          <span className="w-12 shrink-0 text-xs text-right text-foreground/50">
-                            {formatFileSize(totalSize(image.items))}
-                          </span>
-                        </label>
-                      ))}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+            )}
           </div>
         </div>
 
@@ -537,7 +598,7 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
             type="button"
             className="button"
             disabled={pickedItems.length === 0}
-            onClick={() => onLoad(pickedItems)}
+            onClick={() => onLoad(pickedItems, scene?.content ?? null)}
           >
             Load
           </button>
