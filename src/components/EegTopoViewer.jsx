@@ -30,6 +30,15 @@ import { cn } from '@/utils/utils';
 import { TYPE_LIST, TYPE_ORDER } from '@/utils/channelTypes';
 import { formatFilterSummary } from '@/utils/eegFilters';
 
+// ─── Window sizing constants ────────────────────────────────────────────────
+
+// Default position and default/minimum window size in px
+const WINDOW_LAYOUT = {
+  defaultPosition: { x: 220, y: 100 },
+  defaultSize: { width: 500, height: 400 },
+  minSize: { width: 220, height: 220 },
+};
+
 // ─── Electrode marker layer builder ────────────────────────────────────────
 
 // Marker sizes in mm radius (sizeValue × nodeScale) — unmapped electrodes are small dots
@@ -80,15 +89,6 @@ function addElectrodeMarkers(nv, markers, calMax, colorBlindMode) {
     nv.setMeshShader(matchedMesh.id, 'Harmonic'); // Harmonic is a balance vs too shiny phong and matte
   }
 }
-
-// ─── Window sizing constants ────────────────────────────────────────────────
-
-// Default position and default/minimum window size in px
-const WINDOW_LAYOUT = {
-  defaultPosition: { x: 80, y: 80 },
-  defaultSize: { width: 500, height: 400 },
-  minSize: { width: 220, height: 220 },
-};
 
 export function EegTopoViewer({
   nvRef,

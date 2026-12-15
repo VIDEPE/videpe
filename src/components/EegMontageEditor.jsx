@@ -31,7 +31,7 @@ import { extractGlobalFilters, resolveRowFilters } from '../utils/eegFilters';
 // ─── Window sizing constants ────────────────────────────────────────────────
 // Default position and default/minimum window size in px
 const WINDOW_LAYOUT = {
-  defaultPosition: { x: 40, y: 50 },
+  defaultPosition: { x: 300, y: 100 },
   defaultSize: { width: 1000, height: 600 },
   minSize: { width: 600, height: 450 },
 };
