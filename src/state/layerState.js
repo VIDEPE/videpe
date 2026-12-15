@@ -65,7 +65,7 @@ import {
 export const LOAD_FILE_LAYERS = 'LOAD_FILE_LAYERS'; // { layers } — replace all file layers, keep electrode/ESI
 export const APPEND_FILE_LAYERS = 'APPEND_FILE_LAYERS'; // { layers } — add file layers after the existing ones
 export const REMOVE_LAYERS = 'REMOVE_LAYERS'; // { urls }
-export const SYNC_GENERATED_LAYER = 'SYNC_GENERATED_LAYER'; // { url, layer } — make a generated layer's entry match `layer`: add / replace / (layer null) remove
+export const SYNC_GENERATED_LAYER = 'SYNC_GENERATED_LAYER'; // { url, layer, initialSettings } — make a generated layer's entry match `layer`: add (with a scene's initialSettings, if any) / replace / (layer null) remove
 export const REORDER = 'REORDER'; // { urls } — new display order
 export const UPDATE_SETTINGS = 'UPDATE_SETTINGS'; // { url, patch }
 
@@ -154,6 +154,11 @@ function shareSceneMeshXRay(entries, layers) {
     .filter((layer) => !isImageVolumeLayer(layer))
     .map((layer) => layer.initialSettings?.meshXRay)
     .find((value) => value !== undefined);
+  return withMeshXRay(entries, meshXRay);
+}
+
+// The entries with this meshXRay on every mesh and connectome; unchanged when it's undefined
+function withMeshXRay(entries, meshXRay) {
   if (meshXRay === undefined) return entries;
   return entries.map((entry) =>
     isImageVolumeLayer(entry.layer)
@@ -224,7 +229,7 @@ export function layerReducer(state, action) {
     }
 
     case SYNC_GENERATED_LAYER: {
-      const { url, layer } = action;
+      const { url, layer, initialSettings = {} } = action;
       const index = state.entries.findIndex((entry) => entry.url === url);
       if (!layer) {
         // Nothing to show — remove the entry, or leave state as-is if there wasn't one.
@@ -235,9 +240,17 @@ export function layerReducer(state, action) {
         );
       }
       if (index === -1) {
-        // First appearance — append with fresh defaults.
-        const added = makeEntries([layer], state.entries.length, state, state.entries);
-        return withEntries(state, [...state.entries, ...added]);
+        // First appearance — append with fresh defaults, or a scene's settings where given. Its
+        // ESI mode counts as the last chosen one, so the defaults and a later delete follow it.
+        const { isEsiVolume = state.lastEsiVolumeMode } = initialSettings;
+        const base = { ...state, lastEsiVolumeMode: isEsiVolume };
+        const [entry] = makeEntries([layer], state.entries.length, base, state.entries);
+        const added = { ...entry, settings: { ...entry.settings, ...initialSettings } };
+        // An ESI layer in connectome mode arrives as a volume first (the mode is only known once
+        // this entry exists), but already counts as a mesh here
+        const isMesh = !isImageVolumeLayer(layer) || (url === ESI_LAYER_URL && !isEsiVolume);
+        const sceneMeshXRay = isMesh ? initialSettings.meshXRay : undefined;
+        return withEntries(base, withMeshXRay([...state.entries, added], sceneMeshXRay));
       }
       // Same object — data unchanged, nothing to do.
       if (state.entries[index].layer === layer) return state;

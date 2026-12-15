@@ -2,11 +2,12 @@ import { useRef, useEffect, useCallback } from 'react';
 import {
   getCalBounds,
   fractionToCalValue,
+  isAnyColorbarActive,
   isImageVolumeLayer,
   ESI_LAYER_URL,
   rotateViews,
 } from '@/utils/NiiViewer.utils';
-import { selectEntry, SYNC_GENERATED_LAYER } from '@/state/layerState';
+import { selectEntry, selectLayerSettings, SYNC_GENERATED_LAYER } from '@/state/layerState';
 import { EEG_NODE_POS_KEY } from '@/utils/eegColormaps';
 
 /**
@@ -21,6 +22,8 @@ import { EEG_NODE_POS_KEY } from '@/utils/eegColormaps';
  *   current ESI click (`sourcePowerConnectomes` and `sourcePowerVolume`), or null when there's
  *   nothing to show (e.g. no inverse solution loaded, a needed channel typed SEEG, empty
  *   flatSourceFilters).
+ * @param {Object} [params.initialSettings] - the settings a scene gives this layer, for when its
+ *   card is made; anything left out gets its default.
  * @param {boolean} params.isEsiVolumeMode - true to render `esiLayer.sourcePowerVolume` (an
  *   NVImage), false to render `esiLayer.sourcePowerConnectomes` (a connectome mesh).
  * @param {React.RefObject} params.nvRef - the shared, long-lived NiiVue instance ref; both
@@ -46,6 +49,7 @@ import { EEG_NODE_POS_KEY } from '@/utils/eegColormaps';
  */
 export function useEsiLayer({
   esiLayer,
+  initialSettings,
   isEsiVolumeMode,
   nvRef,
   layerState,
@@ -92,8 +96,13 @@ export function useEsiLayer({
     // Add/replace/remove the ESI card to match effectiveEsiLayer. A new card gets fresh defaults
     // from the reducer (in the last chosen mode); an existing card keeps its settings. Re-runs on
     // every layerState change — a no-op (same state) when nothing differs.
-    dispatchLayers({ type: SYNC_GENERATED_LAYER, url: ESI_LAYER_URL, layer: effectiveEsiLayer });
-  }, [esiLayer, isEsiVolumeMode, layerState, dispatchLayers]);
+    dispatchLayers({
+      type: SYNC_GENERATED_LAYER,
+      url: ESI_LAYER_URL,
+      layer: effectiveEsiLayer,
+      initialSettings,
+    });
+  }, [esiLayer, initialSettings, isEsiVolumeMode, layerState, dispatchLayers]);
 
   // Builds/rebuilds/removes the ESI source-power mesh (connectome mode) or NVImage volume
   // (volume mode) whenever esiLayer's data or the Connectome/Volume toggle changes. Same
@@ -238,6 +247,8 @@ export function useEsiLayer({
           nv.setColormap(nvVolume.id, settings.colormap);
           if (settings.invert) nvVolume.colormapInvert = true;
           nvVolume.colorbarVisible = settings.showColorbar;
+          // The scene-wide switch for colorbars, as this layer can start with its own on (a scene)
+          nv.opts.isColorbar = isAnyColorbarActive(selectLayerSettings(layerState));
 
           // Fixed cal_min/cal_max (rather than NiiVue's auto-scan) keeps the color scale
           // consistent with connectome mode, and avoids a "% of voxels are zero" warning

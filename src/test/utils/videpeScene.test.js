@@ -307,6 +307,8 @@ describe('getRecordingView', () => {
           globalFilters: { eeg: { highPass: 0.5 } },
         },
         topography: { enabled: true },
+        electrodes: { enabled: true, nodeScale: 2 },
+        esi: { enabled: true, isEsiVolume: false },
       })
     ).toEqual({
       startTime: 40,
@@ -319,6 +321,8 @@ describe('getRecordingView', () => {
       badChannels: ['Fp1', 'T3'],
       globalFilters: { eeg: { highPass: 0.5 } },
       topographyEnabled: true,
+      electrodes: { enabled: true, nodeScale: 2 },
+      esi: { enabled: true, isEsiVolume: false },
     });
   });
 
@@ -334,6 +338,8 @@ describe('getRecordingView', () => {
       badChannels: [],
       globalFilters: null,
       topographyEnabled: false,
+      electrodes: { enabled: false },
+      esi: { enabled: false },
     };
     expect(viewFor({})).toEqual(empty);
     expect(viewFor({ recording: null, topography: null })).toEqual(empty);
@@ -351,6 +357,8 @@ describe('getRecordingView', () => {
           globalFilters: [0.5, 70],
         },
         topography: { enabled: 'yes' },
+        electrodes: { enabled: 1 },
+        esi: 'volume',
       })
     ).toEqual(empty);
   });

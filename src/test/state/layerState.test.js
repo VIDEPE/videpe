@@ -233,6 +233,76 @@ describe('SYNC_GENERATED_LAYER', () => {
     });
   });
 
+  it("layer + not present: starts with a scene's settings where given", () => {
+    const state = layerReducer(initLayerState([mri, pial]), {
+      type: SYNC_GENERATED_LAYER,
+      url: ELECTRODE_LAYER_URL,
+      layer: electrodes,
+      initialSettings: { electrodeDisplayMode: 'voltage', nodeScale: 2, meshXRay: 0.2 },
+    });
+    const entry = selectEntry(state, ELECTRODE_LAYER_URL);
+    expect(entry.settings).toMatchObject({ electrodeDisplayMode: 'voltage', nodeScale: 2 });
+    expect(entry.settings.visible).toBe(true); // a default
+    expect(selectEntry(state, 'blob:pial').settings.meshXRay).toBe(0.2); // shared
+    expectInvariants(state);
+  });
+
+  it("starts the ESI layer in a scene's mode, which is kept when the layer is deleted", () => {
+    const sync = {
+      type: SYNC_GENERATED_LAYER,
+      url: ESI_LAYER_URL,
+      layer: esiVolume,
+      initialSettings: { isEsiVolume: false },
+    };
+    const state = layerReducer(initLayerState([mri]), sync);
+    expect(selectEntry(state, ESI_LAYER_URL).settings).toMatchObject({
+      isEsiVolume: false,
+      opacity: 0.6, // the connectome's default
+    });
+    const deleted = layerReducer(state, { type: REMOVE_LAYERS, urls: [ESI_LAYER_URL] });
+    expect(deleted.lastEsiVolumeMode).toBe(false);
+  });
+
+  // NiiViewer only knows the scene's mode once the entry exists, so the volume arrives first
+  it("shares the meshXRay of a scene's ESI connectome, not of its ESI volume", () => {
+    const pialXRay = (isEsiVolume) => {
+      const state = run(
+        initLayerState([pial]),
+        {
+          type: SYNC_GENERATED_LAYER,
+          url: ESI_LAYER_URL,
+          layer: esiVolume,
+          initialSettings: { isEsiVolume, meshXRay: 0.2 },
+        },
+        {
+          type: SYNC_GENERATED_LAYER,
+          url: ESI_LAYER_URL,
+          layer: isEsiVolume ? esiVolume : esiConnectome,
+        }
+      );
+      expectInvariants(state);
+      return selectEntry(state, 'blob:pial').settings.meshXRay;
+    };
+    expect(pialXRay(false)).toBe(0.2);
+    expect(pialXRay(true)).toBe(DEFAULT_MESH_XRAY);
+  });
+
+  it('layer + present: leaves its settings alone, also with initial ones', () => {
+    const sync = {
+      type: SYNC_GENERATED_LAYER,
+      url: ELECTRODE_LAYER_URL,
+      layer: electrodes,
+      initialSettings: { nodeScale: 2 },
+    };
+    const state = run(
+      initLayerState(),
+      sync,
+      { type: UPDATE_SETTINGS, url: ELECTRODE_LAYER_URL, patch: { nodeScale: 9 } },
+      { ...sync, layer: { ...electrodes } }
+    );
+    expect(selectEntry(state, ELECTRODE_LAYER_URL).settings.nodeScale).toBe(9);
+  });
+
   it('layer + present, same object: returns the same state', () => {
     const state = layerReducer(initLayerState(), {
       type: SYNC_GENERATED_LAYER,

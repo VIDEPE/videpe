@@ -201,6 +201,8 @@ describe('cleanLayerSettings', () => {
       meshXRay: 0,
       nodeScale: 2,
       edgeScale: 0.1,
+      isEsiVolume: false, // ESI card only
+      electrodeDisplayMode: 'hfo_rate', // electrodes card only
     };
     expect(cleanLayerSettings(settings)).toEqual(settings);
   });
@@ -214,6 +216,8 @@ describe('cleanLayerSettings', () => {
         cal_min: -1,
         nodeScale: 0,
         visible: 'yes',
+        isEsiVolume: 1,
+        electrodeDisplayMode: null,
         colormap: 'hot', // a NiiVue colormap the dropdown doesn't offer
       })
     ).toEqual({});

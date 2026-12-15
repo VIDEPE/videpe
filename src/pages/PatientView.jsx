@@ -24,7 +24,12 @@ import {
 } from '@/loaders/eegFormatRegistry';
 import { buildElectrodeLayer } from '@/utils/eegTopographyUtils';
 import { IMAGING_DROPZONE_DESCRIPTION } from '@/utils/imagingFormats';
-import { filesToLayers, NII_LOADING_TOAST_ID, rotateViews } from '@/utils/NiiViewer.utils';
+import {
+  cleanLayerSettings,
+  filesToLayers,
+  NII_LOADING_TOAST_ID,
+  rotateViews,
+} from '@/utils/NiiViewer.utils';
 import { emptySpaceDoubleClickProps } from '@/utils/emptySpaceDoubleClick';
 import { cn } from '@/utils/utils';
 // Hooks
@@ -323,6 +328,39 @@ export const PatientView = () => {
     isImagingLoaded: niiViewerHasContent,
   });
 
+  // A scene's electrodes and ESI layers: turned on with its recording, and its settings for them
+  // (used when their cards are made, see layerState.js). Done during render (comparing against the
+  // previous view), so the recording never shows without them first.
+  const [sceneLayerSettings, setSceneLayerSettings] = useState({ electrodes: {}, esi: {} });
+  const [prevRecordingView, setPrevRecordingView] = useState(recordingView);
+  if (recordingView !== prevRecordingView) {
+    setPrevRecordingView(recordingView);
+    setElectrodeRenderEnabled(recordingView?.electrodes.enabled ?? false);
+    setEsiEnabled(recordingView?.esi.enabled ?? false);
+    setSceneLayerSettings({
+      electrodes: cleanLayerSettings(recordingView?.electrodes),
+      esi: cleanLayerSettings(recordingView?.esi),
+    });
+  }
+
+  // Without a Node Metric these electrodes don't have
+  const electrodeInitialSettings = useMemo(() => {
+    const { electrodeDisplayMode, ...settings } = sceneLayerSettings.electrodes;
+    const modes = ['none', 'voltage', ...(electrodeLayer?.availableMetrics ?? [])];
+    return modes.includes(electrodeDisplayMode) ? sceneLayerSettings.electrodes : settings;
+  }, [sceneLayerSettings.electrodes, electrodeLayer?.availableMetrics]);
+
+  // The user's toggles. Turning a layer off drops the scene's settings for it, so it starts with
+  // the defaults when it's turned on again
+  const handleElectrodeRenderChange = (enabled) => {
+    setElectrodeRenderEnabled(enabled);
+    if (!enabled) setSceneLayerSettings((prev) => ({ ...prev, electrodes: {} }));
+  };
+  const handleEsiEnabledChange = (enabled) => {
+    setEsiEnabled(enabled);
+    if (!enabled) setSceneLayerSettings((prev) => ({ ...prev, esi: {} }));
+  };
+
   // Top-bar "Reset" button — clears both panels back to their empty drop zone state, as
   // if the page had just loaded. Superset of handleEegReset + handleNiiReset below, plus
   // the EEG-side state that only this full reset needs to touch (layers/niiHasOwnContent
@@ -599,9 +637,9 @@ export const PatientView = () => {
               onChannelTypesChange={setChannelTypes}
               onTopoHasContentChange={setTopoHasContent}
               electrodeRenderEnabled={electrodeRenderEnabled}
-              onElectrodeRenderChange={setElectrodeRenderEnabled}
+              onElectrodeRenderChange={handleElectrodeRenderChange}
               esiEnabled={esiEnabled}
-              onEsiEnabledChange={setEsiEnabled}
+              onEsiEnabledChange={handleEsiEnabledChange}
               onChannelPositionClick={handleChannelPositionClick}
               onFiles={handleFiles}
             />
@@ -638,11 +676,13 @@ export const PatientView = () => {
               layers={layers}
               electrodeLayer={electrodeLayer}
               esiLayer={esiLayer}
+              electrodeInitialSettings={electrodeInitialSettings}
+              esiInitialSettings={sceneLayerSettings.esi}
               onHasContentChange={setNiiHasOwnContent}
               onHas3DExtentChange={setNiiHas3DExtent}
               onViewReady={() => niiReadyResolveRef.current?.()}
               onNiiNvReady={() => setNiiNvReady(true)}
-              onElectrodeLayerDismissed={() => setElectrodeRenderEnabled(false)}
+              onElectrodeLayerDismissed={() => handleElectrodeRenderChange(false)}
               onLoadError={handleLoadError}
               clickedEegChannelPos={clickedEegChannelPos}
               nvTopoRef={nvRef_eegtopo}

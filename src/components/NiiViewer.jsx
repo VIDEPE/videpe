@@ -204,6 +204,8 @@ export const NiiViewer = ({
   layers = [], // image volumes/meshes/connectomes loaded from files — e.g. .nii/.mgz/.gii/.ply/.obj/.jcon drops
   electrodeLayer = null, // kept separate from `layers` so a voltage-driven refresh never resets other layers' settings
   esiLayer = null, // same pattern — ESI source power connectome/volume layer
+  electrodeInitialSettings, // the settings a scene gives the electrodes layer, for when its card is made
+  esiInitialSettings, // same, for the ESI layer
   onViewReady,
   onNiiNvReady,
   onHasContentChange, // reports orderedLayers.length > 0 — lets the parent see layers
@@ -332,6 +334,7 @@ export const NiiViewer = ({
   // Merges the electrode connectome into the card list and builds/rebuilds its mesh.
   const { electrodeMeshRef, clearElectrodeMesh, dismissElectrodeLayer } = useElectrodeConnectome({
     electrodeLayer,
+    initialSettings: electrodeInitialSettings,
     nvRef,
     layerState,
     dispatchLayers,
@@ -340,6 +343,7 @@ export const NiiViewer = ({
   // Merges the ESI source-power layer into the card list and builds/rebuilds its mesh or volume.
   const { esiMeshRef, clearEsiMesh, clearEsiVolume, dismissEsiLayer } = useEsiLayer({
     esiLayer,
+    initialSettings: esiInitialSettings,
     isEsiVolumeMode,
     nvRef,
     layerState,
@@ -708,6 +712,7 @@ export const NiiViewer = ({
           onSettingChange={handleSettingChange}
           onReorder={handleReorder}
           onDeleteLayer={handleDeleteLayer}
+          autoSelectVoltage={electrodeInitialSettings?.electrodeDisplayMode === undefined}
         />
         {/* No accepted_formats: NiiVue reads dozens of formats beyond the listed ones, and an
             accept list would hide those in the file picker (see src/utils/imagingFormats.js). */}

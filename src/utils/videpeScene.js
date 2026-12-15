@@ -36,7 +36,7 @@ import { getCompanionDefaults, getSessionDefaults } from '@/utils/indexBidsFiles
 // - `settings`, `electrodes` and `esi` use the layer cards' setting names (see layerState.js).
 //   The electrodes and ESI layers are under `view` because they're made from the EEG, not files.
 // Unknown keys are ignored, so a newer version still loads what this one understands.
-// Of `view`, only `recording` and `topography` are applied so far.
+// Of `view`, `imaging` isn't applied yet.
 
 /**
  * Reads a scene file's text.
@@ -267,8 +267,9 @@ const isPlainObject = (value) =>
  * @returns {{ startTime: number|null, windowSize: number|null, timeStep: number|null,
  *   snapshotTime: number|null, range: number|null, visibleChannelCount: number|null,
  *   stacked: boolean, badChannels: string[], globalFilters: Object|null,
- *   topographyEnabled: boolean } | null} times in seconds and the range in µV, null for what the
- *   scene leaves out. The global filters are as saved (see toGlobalFilters). Null as a whole when the scene's recording isn't picked:
+ *   topographyEnabled: boolean, electrodes: Object, esi: Object } | null} times in seconds and the range in µV, null for what the
+ *   scene leaves out. The global filters are as saved (see toGlobalFilters), and so are the layer settings in
+ *   `electrodes` and `esi` (see cleanLayerSettings), next to their `enabled`. Null as a whole when the scene's recording isn't picked:
  *   its times mean nothing for another one.
  */
 export function getRecordingView(scene, items) {
@@ -276,7 +277,11 @@ export function getRecordingView(scene, items) {
   if (!recordingPath || !items.some((item) => isSamePath(item.path, recordingPath))) return null;
   const secondsOrNull = (value) => (Number.isFinite(value) && value >= 0 ? value : null);
   const positiveOrNull = (value) => (Number.isFinite(value) && value > 0 ? value : null);
-  const { recording, topography } = scene.view;
+  const layerView = (value) => ({
+    ...(isPlainObject(value) ? value : {}),
+    enabled: value?.enabled === true,
+  });
+  const { recording, topography, electrodes, esi } = scene.view;
   const channelCount = recording?.visibleChannelCount;
   return {
     startTime: secondsOrNull(recording?.startTime),
@@ -291,5 +296,7 @@ export function getRecordingView(scene, items) {
       : [],
     globalFilters: isPlainObject(recording?.globalFilters) ? recording.globalFilters : null,
     topographyEnabled: topography?.enabled === true,
+    electrodes: layerView(electrodes),
+    esi: layerView(esi),
   };
 }

@@ -90,6 +90,7 @@ function makeTopoNv() {
 // state's derived views, for assertions.
 function useHarness({
   esiLayer,
+  initialSettings,
   isEsiVolumeMode,
   nvRef,
   nvTopoRef,
@@ -102,6 +103,7 @@ function useHarness({
   }));
   const hookResult = useEsiLayer({
     esiLayer,
+    initialSettings,
     isEsiVolumeMode,
     nvRef,
     nvTopoRef,
@@ -131,6 +133,17 @@ describe('useEsiLayer', () => {
     });
     expect(result.current.orderedLayers).toEqual([]);
     expect(nv.addMesh).not.toHaveBeenCalled();
+  });
+
+  it("builds the volume with a scene's settings, with its colorbar switched on", async () => {
+    const initialSettings = { opacity: 0.4, colormap: 'inferno', showColorbar: true, cal_min: 0.5 };
+    renderHook((props) => useHarness(props), {
+      initialProps: { esiLayer: makeEsiLayer(), isEsiVolumeMode: true, nvRef, initialSettings },
+    });
+    await waitFor(() => expect(nv.setColormap).toHaveBeenCalledWith('vol-0', 'inferno'));
+    expect(nv.setOpacity).toHaveBeenCalledWith(0, 0.4);
+    expect(nv.volumes[0]).toMatchObject({ colorbarVisible: true, cal_min: 0.5 });
+    expect(nv.opts.isColorbar).toBe(true);
   });
 
   describe('connectome mode', () => {

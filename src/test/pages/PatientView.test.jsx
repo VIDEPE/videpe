@@ -866,6 +866,60 @@ describe('PatientView — BIDS selection screen', () => {
     expect(EegViewer.mock.calls[0][0].recordingView).toBeNull();
   });
 
+  it("turns on a scene's electrodes and ESI with their settings, until the user turns them off", async () => {
+    checkEegFiles.mockReturnValue({
+      formatName: 'EDF',
+      complete: true,
+      missing: [],
+      warning: null,
+    });
+    detectAndLoadEEG.mockResolvedValue({ channelNames: ['A'], fs: 1, tMax: 100 });
+    renderPatientView();
+    const scene = {
+      videpe: 'scene',
+      version: 1,
+      name: 'Layers',
+      files: { recording: 'sub-01/eeg/sub-01_eeg.edf' },
+      view: {
+        electrodes: { enabled: true, nodeScale: 2, electrodeDisplayMode: 'no_such_metric' },
+        esi: { enabled: true, isEsiVolume: false, opacity: 7 },
+      },
+    };
+    const dropItem = (path, content = 'x') => ({
+      file: new File([content], path.split('/').pop()),
+      path,
+    });
+    await act(async () => {
+      await getRawImagingOnFiles()([
+        dropItem('study/sub-01/eeg/sub-01_eeg.edf'),
+        dropItem('study/derivatives/videpe/a.videpe.json', JSON.stringify(scene)),
+      ]);
+    });
+    fireEvent.click(screen.getByRole('radio', { name: /Layers/ }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Load' }));
+    });
+    expect(screen.getByTestId('eeg-electrode-render-enabled')).toHaveTextContent('true');
+    expect(screen.getByTestId('eeg-esi-enabled')).toHaveTextContent('true');
+
+    await userEvent.click(screen.getByTestId('trigger-intracranial-change'));
+    const layerProps = NiiViewer.mock.lastCall[0];
+    // without values the cards can't show: a metric the electrodes don't have, opacity above 1
+    expect(layerProps.electrodeInitialSettings).toEqual({ nodeScale: 2 });
+    expect(layerProps.esiInitialSettings).toEqual({ isEsiVolume: false });
+
+    // Turned off and on again by the user, the electrodes start with their defaults as always
+    await userEvent.click(screen.getByTestId('disable-electrode-render'));
+    await userEvent.click(screen.getByTestId('enable-electrode-render'));
+    expect(NiiViewer.mock.lastCall[0].electrodeInitialSettings).toEqual({});
+
+    fireEvent.click(getResetButton());
+    await act(async () => {
+      await getRawImagingOnFiles()([dropItem('study/sub-01/eeg/sub-01_eeg.edf')]);
+    });
+    expect(screen.getByTestId('eeg-esi-enabled')).toHaveTextContent('false');
+  });
+
   it('closes the selection screen without loading on Cancel', async () => {
     renderPatientView();
 

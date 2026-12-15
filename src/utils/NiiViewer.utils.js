@@ -233,8 +233,8 @@ const isBoolean = (value) => typeof value === 'boolean';
 const isBetween = (min, max) => (value) =>
   typeof value === 'number' && value >= min && value <= max;
 
-// The settings a scene can give a file layer, and the values each can have: those its card's
-// controls can show
+// The settings a scene can give a layer, and the values each can have: those its card's controls
+// can show
 const SETTING_CHECKS = {
   visible: isBoolean,
   opacity: isBetween(0, 1),
@@ -246,10 +246,12 @@ const SETTING_CHECKS = {
   meshXRay: isBetween(0, 1),
   nodeScale: isBetween(NODE_SCALE_MIN, NODE_SCALE_MAX),
   edgeScale: isBetween(EDGE_SCALE_MIN, EDGE_SCALE_MAX),
+  isEsiVolume: isBoolean, // ESI only
+  electrodeDisplayMode: (value) => typeof value === 'string', // electrodes only: 'none', 'voltage' or a metric of the electrodes (checked by PatientView, which knows them)
 };
 
 /**
- * The usable part of an image's settings in a scene file, which can be edited by hand: unknown
+ * The usable part of a layer's settings in a scene file, which can be edited by hand: unknown
  * settings and values out of range are left out, so the layer gets its default for those.
  *
  * @param   {Object}  [settings]  e.g. { colormap: 'inferno', opacity: 0.5 }

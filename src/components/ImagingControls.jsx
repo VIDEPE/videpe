@@ -83,6 +83,7 @@ function SortableSettingsCard({
   isExpanded,
   onToggleExpand,
   onSettingChange,
+  autoSelectVoltage,
   onDeleteLayer,
 }) {
   // Only image volumes are reorderable — meshes and connectomes render as 3D objects with no
@@ -116,7 +117,7 @@ function SortableSettingsCard({
 
   // Auto switch to Node metric: 'Voltage' the first time a snapshot is available
   // later manual choices of node metric survive any snapshot taken after that
-  const hasAutoSelectedVoltageMetric = useRef(false);
+  const hasAutoSelectedVoltageMetric = useRef(!autoSelectVoltage);
   useEffect(() => {
     if (!hasAutoSelectedVoltageMetric.current && layer.hasVoltageSnapshot) {
       hasAutoSelectedVoltageMetric.current = true;
@@ -722,7 +723,14 @@ function SortableSettingsCard({
 
 // entries: NiiViewer's layer state entries ({ url, layer, settings }, see layerState.js), in
 // card order. onSettingChange(url, key, value) / onDeleteLayer(url) address a layer by url.
-export const ImagingControls = ({ entries, onSettingChange, onReorder, onDeleteLayer }) => {
+// autoSelectVoltage: false when a scene chose the electrodes' Node Metric, so that's kept.
+export const ImagingControls = ({
+  entries,
+  onSettingChange,
+  onReorder,
+  onDeleteLayer,
+  autoSelectVoltage = true,
+}) => {
   // Track the expanded card by URL so the expanded state survives reordering
   const [expandedUrl, setExpandedUrl] = useState(null); // only one card can be expanded at a time, so this is either a URL or null
 
@@ -743,6 +751,7 @@ export const ImagingControls = ({ entries, onSettingChange, onReorder, onDeleteL
             isExpanded={expandedUrl === layer.url}
             onToggleExpand={() => setExpandedUrl(expandedUrl === layer.url ? null : layer.url)}
             onSettingChange={onSettingChange}
+            autoSelectVoltage={autoSelectVoltage}
             onDeleteLayer={onDeleteLayer}
           />
         ))}

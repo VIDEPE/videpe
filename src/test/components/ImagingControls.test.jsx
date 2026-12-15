@@ -954,6 +954,22 @@ describe('ImagingControls', () => {
         expect(onSettingChange).toHaveBeenCalledTimes(1);
       });
 
+      it("leaves a scene's display mode alone", () => {
+        const onSettingChange = vi.fn();
+        render(
+          <ImagingControls
+            entries={toEntries(
+              [makeElectrodeLayer({ hasVoltageSnapshot: true })],
+              [makeSettings({ electrodeDisplayMode: 'none' })]
+            )}
+            onSettingChange={onSettingChange}
+            onDeleteLayer={vi.fn()}
+            autoSelectVoltage={false}
+          />
+        );
+        expect(onSettingChange).not.toHaveBeenCalled();
+      });
+
       it('does not re-fire on a later snapshot once the user has picked a different mode', () => {
         const onSettingChange = vi.fn();
         const { rerender } = renderControls(
