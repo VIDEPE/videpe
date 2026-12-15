@@ -227,6 +227,36 @@ describe('getSceneDefaults', () => {
     expect(defaults.recording.selected).not.toBeNull();
   });
 
+  // Saved scenes name their montage only by its file name, as they don't know where it's put
+  it("takes the file in the scene's own folder when more have its name", () => {
+    const folders = ['derivatives/videpe', 'derivatives/videpe/sub-02'];
+    const twoMontages = indexBidsFiles(
+      items(
+        'study/dataset_description.json',
+        'study/sub-02/eeg/sub-02_task-rest_eeg.edf',
+        ...folders.flatMap((folder) => [
+          `study/${folder}/Onset.mtg`,
+          `study/${folder}/Onset.videpe.json`,
+        ])
+      )
+    );
+    const content = parseScene(
+      scene({
+        recording: 'sub-02/eeg/sub-02_task-rest_eeg.edf',
+        montage: { path: 'Onset.mtg' },
+      })
+    );
+    for (const folder of folders) {
+      const { companions } = getSceneDefaults(
+        twoMontages,
+        content,
+        twoMontages.sessions[0],
+        `${folder}/Onset.videpe.json`
+      );
+      expect(companions.montage.selected.path).toBe(`${folder}/Onset.mtg`);
+    }
+  });
+
   it('lists the paths the drop does not hold as missing, and loads the rest', () => {
     const defaults = defaultsFor({
       recording: 'sub-01/ses-1/eeg/sub-01_ses-1_task-sleep_eeg.vhdr',

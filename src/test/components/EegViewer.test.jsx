@@ -2932,6 +2932,37 @@ describe('EegViewer — file-backed montage templates', () => {
     expect(screen.getByTestId('montage-template-select')).toHaveValue('test-template');
   });
 
+  it('applies Common Average Reference for a scene that names it', async () => {
+    const provider = makeProvider();
+    render(
+      <EegViewer
+        provider={provider}
+        channelNames={provider.channelNames}
+        droppedMontage={{ templateId: 'average' }}
+      />
+    );
+    await act(async () => {});
+    expect(screen.getByTestId('montage-template-select')).toHaveValue('average');
+  });
+
+  it('gives a scene the name of the template in use', async () => {
+    const provider = makeProvider();
+    const getEegSceneRef = { current: null };
+    render(
+      <EegViewer
+        provider={provider}
+        channelNames={provider.channelNames}
+        getEegSceneRef={getEegSceneRef}
+      />
+    );
+    await act(async () => {});
+    expect(getEegSceneRef.current().montage).toBeNull();
+    for (const template of ['test-template', 'average']) {
+      await userEvent.selectOptions(screen.getByTestId('montage-template-select'), template);
+      expect(getEegSceneRef.current().montage).toEqual({ template });
+    }
+  });
+
   const optionValues = () =>
     Array.from(screen.getByTestId('montage-template-select').options).map((o) => o.value);
 
@@ -3147,6 +3178,23 @@ describe("EegViewer — a scene's recording view", () => {
       const { recording, topography } = await getSaved(view);
       expect(recording).toEqual(view);
       expect(topography).toEqual({ enabled: false });
+    });
+
+    it('gives the montage and channel types it was opened with', async () => {
+      const getEegSceneRef = { current: null };
+      const rows = [
+        { channel: 'EEG1', reference: 'EEG2', color: 'red', highPass: 0.1, lowPass: 0.4 },
+        { channel: 'EEG2', reference: null, color: null, highPass: 0.2, lowPass: 0.4 },
+      ].map((row) => ({ ...row, notch: null }));
+      const montage = { fileName: 'a.mtg', rows, channelTypes: { EEG1: 'eeg', EEG2: 'other' } };
+      const view = { channelTypes: { EEG3: 'seeg' }, globalFilters: { eeg: { lowPass: 0.4 } } };
+      await renderWithView(view, makeProvider(), montage, { getEegSceneRef });
+      const saved = getEegSceneRef.current();
+      expect(parseAnyWaveMontage(saved.montage.text)).toEqual({
+        rows,
+        channelTypes: montage.channelTypes,
+      });
+      expect(saved.recording.channelTypes).toEqual({ EEG3: 'seeg' });
     });
 
     it("adds the topography window's own part while it is open", async () => {

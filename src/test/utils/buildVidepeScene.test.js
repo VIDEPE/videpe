@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { buildScene, getDefaultSceneName, getSceneFileName } from '@/utils/buildVidepeScene';
+import {
+  buildScene,
+  getDefaultSceneName,
+  getMontageFileName,
+  getSceneFileName,
+} from '@/utils/buildVidepeScene';
 import { indexBidsFiles } from '@/utils/indexBidsFiles';
 import {
   getImagingView,
@@ -93,6 +98,12 @@ describe('buildScene', () => {
     expect(build({}, { panelLayout: right }).view.maximizedPanel).toBe('imaging');
   });
 
+  it("names the montage's template, or the file saved next to the scene", () => {
+    const template = { template: 'LongBipolar_10-20' };
+    expect(build({ montage: template }).files.montage).toEqual(template);
+    expect(build({ montage: { text: '<Montage/>' } }).files.montage).toEqual({ path: 'Onset.mtg' });
+  });
+
   it('lists a DICOM series once, by its folder', () => {
     const images = [
       { files: slices, settings: { opacity: 1 } },
@@ -134,6 +145,13 @@ describe('getDefaultSceneName', () => {
     expect(getDefaultSceneName({ recording, images })).toBe('sub-01_task-rest');
     expect(getDefaultSceneName({ recording: file('night 1.edf'), images })).toBe('night 1');
     expect(getDefaultSceneName({ recording: null, images })).toBe('sub-01_T1w');
+  });
+});
+
+describe('getMontageFileName', () => {
+  it("is the scene's file name with the montage extension", () => {
+    expect(getMontageFileName('sub-01 onset')).toBe('sub-01_onset.mtg');
+    expect(getMontageFileName('??')).toBeNull();
   });
 });
 

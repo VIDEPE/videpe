@@ -153,7 +153,7 @@ const isInverseFiltersFile = (file) => /_inversefilters\.mat$/i.test(file.path);
  *
  * @param {{ file: File, path: string }[]} items - as the drop zones hand them on.
  * @returns {{ root: string, isBids: boolean, files: Object[], recordings: Object[],
- *   images: Object[], scenes: Object[], sessions: Object[] }}
+ *   images: Object[], scenes: Object[], sceneMontages: Object[], sessions: Object[] }}
  *   - `root`: the dataset folder's path in the drop ('' when the drop is the root's contents).
  *   - `isBids`: whether the drop has a sub-* folder (BIDS-named loose files aren't enough). If not,
  *     all files are in one group: subject, session and modality are null, and `source` is the
@@ -169,6 +169,8 @@ const isInverseFiltersFile = (file) => /_inversefilters\.mat$/i.test(file.path);
  *   - `scenes`: each { id, label, subject, session, item }: the *.videpe.json scene files (not in
  *     `files`), labelled by their name without extension; subject and session null for a scene
  *     outside sub-* folders. Those come first, then by subject, session and path.
+ *   - `sceneMontages`: each { path, item, source }: the montage files Save Scene made, with
+ *     the name of a scene in the same folder. Not in `files`, so only scenes use them.
  *   - `sessions`: each { id, subject, session }, one per session of each subject (session null
  *     for a subject without sessions), sorted by number.
  */
@@ -188,8 +190,15 @@ export function indexBidsFiles(items) {
 
   const files = [];
   const scenes = [];
+  const sceneMontages = [];
+  const toRootPath = (path) => (path.startsWith(prefix) ? path.slice(prefix.length) : path);
+  const scenePaths = new Set(
+    items
+      .map((item) => toRootPath(item.path).toLowerCase())
+      .filter((path) => path.endsWith(SCENE_EXTENSION))
+  );
   for (const item of items) {
-    const path = item.path.startsWith(prefix) ? item.path.slice(prefix.length) : item.path;
+    const path = toRootPath(item.path);
     const folders = path.split('/').slice(0, -1);
     const name = item.file.name;
     const entities = parseEntities(name);
@@ -206,6 +215,14 @@ export function indexBidsFiles(items) {
       continue;
     }
 
+    // A montage next to the scene it was saved with. Also without a subject, like the scene
+    const source = isBids ? getSource(folders) : folders.join('/') || 'Loose files';
+    const scenePath = path.toLowerCase().replace(/\.[^.]+$/, SCENE_EXTENSION);
+    if (isMontageFile(name) && scenePaths.has(scenePath)) {
+      sceneMontages.push({ path, item, source });
+      continue;
+    }
+
     // Not BIDS: electrode positions can be in a .tsv with any name
     const isOtherTsv = !isBids && name.toLowerCase().endsWith('.tsv');
     const kind = getKind(name) ?? (isOtherTsv ? 'electrodes' : null);
@@ -216,7 +233,7 @@ export function indexBidsFiles(items) {
       subject,
       session,
       modality: (isBids && folders.findLast((f) => DATATYPES.includes(f))) || null,
-      source: isBids ? getSource(folders) : folders.join('/') || 'Loose files',
+      source,
       entities,
       kind,
     });
@@ -303,7 +320,7 @@ export function indexBidsFiles(items) {
       compareText(a.id, b.id)
   );
 
-  return { root, isBids, files, recordings, images, scenes, sessions };
+  return { root, isBids, files, recordings, images, scenes, sceneMontages, sessions };
 }
 
 // Whether a file (or recording) belongs with a session or recording: same subject, and the same

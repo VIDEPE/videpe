@@ -9,8 +9,8 @@ const PANEL_NAMES = { left: 'eeg', right: 'imaging' };
  * @param {Object} params
  * @param {string} params.name - the scene's name, as the user typed it.
  * @param {{ recording?: File|null, electrodes?: File|null, inverseSolution?: File|null,
- *   images: { files: File[], settings: Object }[] }} params.files - the loaded files; the images
- *   in card order, each with the settings to save.
+ *   montage?: {template: string} | {text: string} | null, images: { files: File[], settings: Object }[] }} params.files - the loaded files; the images
+ *   in card order, each with the settings to save, and the montage as getSavedMontage gives it.
  * @param {{ recording?: Object, topography?: Object, electrodes?: Object, esi?: Object,
  *   imaging?: Object, panelLayout: Object }} params.view - the parts as they go in the scene (see
  *   EegViewer's getEegSceneRef and NiiViewer's getImagingSceneRef), left out when there's nothing
@@ -36,6 +36,11 @@ export function buildScene({ name, files, view, getFilePath }) {
     }
   }
 
+  // A montage that isn't a template is saved as a file next to the scene (see getMontageFileName)
+  let montage = null;
+  if (files.montage?.template) montage = { template: files.montage.template };
+  else if (files.montage) montage = { path: getMontageFileName(name) };
+
   return {
     videpe: 'scene',
     version: 1,
@@ -44,7 +49,7 @@ export function buildScene({ name, files, view, getFilePath }) {
       recording: pathOrNull(files.recording),
       electrodes: pathOrNull(files.electrodes),
       inverseSolution: pathOrNull(files.inverseSolution),
-      montage: null,
+      montage,
       imaging: [...imaging].map(([path, settings]) => ({ path, settings })),
     },
     view: {
@@ -72,15 +77,28 @@ export function getDefaultSceneName({ recording, images }) {
   return images[0]?.files[0].name.split('.')[0] ?? '';
 }
 
-/**
- * @param {string} name - the scene's name.
- * @returns {string|null} the file name for it: without characters Windows doesn't allow, and with
- *   '_' for spaces. Null when nothing is left.
- */
-export function getSceneFileName(name) {
+// The scene's name as a file name: without characters Windows doesn't allow, and with '_' for spaces
+function toBaseName(name) {
   const baseName = name.toLowerCase().endsWith(SCENE_EXTENSION)
     ? name.slice(0, -SCENE_EXTENSION.length)
     : name;
-  const cleaned = baseName.replace(/[\\/:*?"<>|\s]+/g, '_').replace(/^_+|[_.]+$/g, '');
-  return cleaned ? `${cleaned}${SCENE_EXTENSION}` : null;
+  return baseName.replace(/[\\/:*?"<>|\s]+/g, '_').replace(/^_+|[_.]+$/g, '');
+}
+
+/**
+ * @param {string} name - the scene's name.
+ * @returns {string|null} the scene's file name. Null when the name has no usable characters.
+ */
+export function getSceneFileName(name) {
+  const baseName = toBaseName(name);
+  return baseName ? `${baseName}${SCENE_EXTENSION}` : null;
+}
+
+/**
+ * @param {string} name - the scene's name.
+ * @returns {string|null} the name of the montage file saved with it. Null like getSceneFileName's.
+ */
+export function getMontageFileName(name) {
+  const baseName = toBaseName(name);
+  return baseName ? `${baseName}.mtg` : null;
 }

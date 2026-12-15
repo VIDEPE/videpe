@@ -55,6 +55,7 @@ import {
   toGlobalFilters,
   getSavedGlobalFilters,
 } from '@/utils/eegFilters';
+import { getSavedMontage } from '@/utils/savedMontage';
 import { useEegBuffer } from '@/loaders/eegBuffer';
 import { useContainerResize } from '@/hooks/useContainerResize';
 import { useEegPlotControls } from '@/hooks/useEegPlotControls';
@@ -390,9 +391,10 @@ export const EegViewer = ({
   // channels are seeded from the whole-recording auto-detection above; from then on the
   // per-channel value (and the majorityIsSeeg aggregate derived from it, below) is what
   // the rest of this component reads — detectedIsSeeg itself is never read again below.
+  const defaultChannelType = detectedIsSeeg ? 'seeg' : 'eeg';
   const { channelSettings, applyChannelSettings } = useChannelSettings(
     channelNames,
-    detectedIsSeeg ? 'seeg' : 'eeg',
+    defaultChannelType,
     recordingView?.badChannels,
     recordingView?.channelTypes
   );
@@ -529,25 +531,37 @@ export const EegViewer = ({
   // What a scene saves of this panel (see videpeScene.js for the names). Read when the user saves,
   // so nothing has to be reported on every change
   const getTopographySceneRef = useRef(null); // the topography window's part, while it's open
-  useImperativeHandle(getEegSceneRef, () => () => ({
-    recording: {
-      startTime,
-      windowSize,
-      timeStep: shiftTimeStepSize,
-      snapshotTime: topoTimepoint ?? undefined, // undefined values are left out of the file
-      range: yScale,
-      visibleChannelCount,
-      // Stacked channels don't scroll. Rounded to less than a pixel
-      firstVisibleChannel:
-        eegIsStacked || plotHeight === 0
-          ? undefined
-          : Math.round((containerRef.current.scrollTop / plotHeight + 1) * 100) / 100,
-      stacked: eegIsStacked,
-      badChannels: channelNames.filter((name) => channelSettings[name]?.bad),
-      globalFilters: getSavedGlobalFilters(globalFilters),
-    },
-    topography: { enabled: topoEnabled, ...getTopographySceneRef.current?.() },
-  }));
+  useImperativeHandle(getEegSceneRef, () => () => {
+    const { montage, channelTypes: savedChannelTypes } = getSavedMontage({
+      rows: montageChannels,
+      channelNames,
+      channelSettings,
+      globalFilters,
+      defaultType: defaultChannelType,
+      templates: montageTemplates,
+    });
+    return {
+      montage,
+      recording: {
+        startTime,
+        windowSize,
+        timeStep: shiftTimeStepSize,
+        snapshotTime: topoTimepoint ?? undefined, // undefined values are left out of the file
+        range: yScale,
+        visibleChannelCount,
+        // Stacked channels don't scroll. Rounded to less than a pixel
+        firstVisibleChannel:
+          eegIsStacked || plotHeight === 0
+            ? undefined
+            : Math.round((containerRef.current.scrollTop / plotHeight + 1) * 100) / 100,
+        stacked: eegIsStacked,
+        badChannels: channelNames.filter((name) => channelSettings[name]?.bad),
+        channelTypes: savedChannelTypes,
+        globalFilters: getSavedGlobalFilters(globalFilters),
+      },
+      topography: { enabled: topoEnabled, ...getTopographySceneRef.current?.() },
+    };
+  });
 
   // Applies a parsed montage file: a bundled template picked in the dropdown, or a file dropped
   // in a dropzone or passed on launch. `montage` is { name, rows, channelTypes }, already in the
@@ -622,6 +636,11 @@ export const EegViewer = ({
         { name: fileName, ...remapMontageToRecording(montage, channelNames) },
         options
       );
+      return;
+    }
+    // Common Average Reference has no file: its rows are made from the recording's channels
+    if (templateId === 'average') {
+      applyMontageTemplate(templateId);
       return;
     }
     const template = montageTemplates.find(({ id }) => id === templateId);

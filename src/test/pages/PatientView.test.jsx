@@ -2457,16 +2457,61 @@ describe('PatientView — Save Scene', () => {
     expect(await saveAndRead()).toMatchObject({ files: { recording: 'a.edf' }, view });
   });
 
-  it('lists the inverse solution', async () => {
-    await dropRecording();
-    await act(async () => {
-      const item = {
-        file: makeFile('sub-01_inverse.mat'),
-        path: 'study/sub-01/sub-01_inverse.mat',
-      };
-      await FileDropZone.mock.lastCall[0].onFiles([item]);
+  it('lists every kind of file, by its path in the dropped folder', async () => {
+    checkEegFiles.mockReturnValue({
+      formatName: 'BrainVision',
+      complete: true,
+      missing: [],
+      warning: null,
     });
-    expect((await saveAndRead()).files.inverseSolution).toMatch(/sub-01_inverse\.mat$/);
+    detectAndLoadEEG.mockResolvedValue({ channelNames: ['A'], fs: 1, tMax: 100 });
+    renderPatientView();
+    const electrodes = new File(['name\tx\ty\tz\nA\t1\t2\t3\n'], 'cap.tsv');
+    const files = {
+      'eeg/rec.eeg': makeFile('rec.eeg'),
+      'eeg/rec.vhdr': makeFile('rec.vhdr'),
+      'eeg/cap.tsv': electrodes,
+      'esi/filters.mat': makeFile('filters.mat'),
+      'anat/t1.nii': makeFile('t1.nii'),
+      'anat/cortex.gii': makeFile('cortex.gii'),
+    };
+    await act(async () => {
+      await FileDropZone.mock.lastCall[0].onFiles(
+        Object.entries(files).map(([path, file]) => ({ file, path }))
+      );
+    });
+    // what the real NiiViewer hands over: the files of the layers it was given
+    const { layers, getImagingSceneRef } = NiiViewer.mock.lastCall[0];
+    getImagingSceneRef.current = () => ({
+      images: layers.map((layer) => ({ files: layer.files, settings: {} })),
+    });
+    expect((await saveAndRead()).files).toEqual({
+      recording: 'eeg/rec.vhdr',
+      electrodes: 'eeg/cap.tsv',
+      inverseSolution: 'esi/filters.mat',
+      montage: null,
+      imaging: [
+        { path: 'anat/t1.nii', settings: {} },
+        { path: 'anat/cortex.gii', settings: {} },
+      ],
+    });
+  });
+
+  it('saves the montage as a file with the name of the scene', async () => {
+    await dropRecording();
+    const montage = { text: '<Montage/>' };
+    EegViewer.mock.lastCall[0].getEegSceneRef.current = () => ({ recording: {}, montage });
+    downloadTextFile.mockClear();
+    await userEvent.click(saveButton());
+    await userEvent.keyboard('Onset{Enter}');
+    expect(downloadTextFile.mock.calls.map(([, fileName]) => fileName)).toEqual([
+      'Onset.videpe.json',
+      'Onset.mtg',
+    ]);
+    expect(downloadTextFile.mock.lastCall[0]).toBe('<Montage/>');
+    const scene = JSON.parse(downloadTextFile.mock.calls[0][0]);
+    expect(scene.files.montage).toEqual({ path: 'Onset.mtg' });
+    expect(scene.view).not.toHaveProperty('montage');
   });
 
   it('saves whether the electrodes and ESI are on, also before they can be shown', async () => {

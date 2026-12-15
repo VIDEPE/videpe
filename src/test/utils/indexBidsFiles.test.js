@@ -390,6 +390,31 @@ describe('indexBidsFiles — scenes', () => {
   });
 });
 
+describe('indexBidsFiles — montages saved with a scene', () => {
+  const saved = (folder) => [
+    `study/${folder}/Onset.videpe.json`,
+    `study/${folder}/Onset.mtg`,
+    `study/${folder}/sub-01_other.mtg`,
+  ];
+  const recording = 'study/sub-01/eeg/sub-01_task-rest_eeg.edf';
+
+  it('are listed apart, also without a subject, so the files are only offered with the scene', () => {
+    for (const folder of ['derivatives/videpe/sub-01', 'derivatives/videpe']) {
+      const index = indexBidsFiles(items(recording, ...saved(folder)));
+      expect(paths(index.sceneMontages)).toEqual([`${folder}/Onset.mtg`]);
+      expect(index.sessions).toHaveLength(1);
+      const { montage } = getCompanionDefaults(index, index.recordings[0]);
+      expect(paths(montage.candidates)).toEqual([`${folder}/sub-01_other.mtg`]);
+    }
+  });
+
+  it("don't count as files to open a scene with", () => {
+    const index = indexBidsFiles(items('Onset.videpe.json', 'Onset.mtg'));
+    expect(index.files).toEqual([]);
+    expect(needsSelection(index)).toBe(false);
+  });
+});
+
 describe('getSessionDefaults — recordings', () => {
   it('offers the recordings of the subject and session, derivatives first, the first one selected', () => {
     const index = indexBidsFiles(

@@ -46,8 +46,12 @@ const subjectSessionLabel = ({ subject, session }) =>
   session ? `${subjectLabel(subject)} · ses-${session}` : subjectLabel(subject);
 
 // A companion's name in its dropdown: its file name, or a montage template's name
+const TEMPLATE_NAMES = {
+  average: 'CAR (Common Average Reference)',
+  ...Object.fromEntries(MONTAGE_TEMPLATES.map(({ id, name }) => [id, name])),
+};
 const companionName = ({ item, template }) =>
-  item?.file.name ?? MONTAGE_TEMPLATES.find(({ id }) => id === template)?.name ?? template;
+  item?.file.name ?? TEMPLATE_NAMES[template] ?? template;
 
 // 'derivatives/freesurfer · anat', or the source alone for files without a datatype folder
 const sourceLabel = ({ source, modality }) => (modality ? `${source} · ${modality}` : source);
@@ -101,7 +105,8 @@ function getSceneSelection(index, scene, session) {
   const { recording, companions, imaging, missing } = getSceneDefaults(
     index,
     scene.content,
-    session
+    session,
+    scene.id
   );
   return {
     session,
@@ -435,7 +440,7 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
                   still be loaded */}
                 {missing.length > 0 && (
                   <div data-testid="bids-scene-missing" className="text-xs text-error">
-                    Not in this drop:
+                    Missing files:
                     <ul className="ml-4 list-disc">
                       {missing.map((path) => (
                         <li key={path} className="break-all">

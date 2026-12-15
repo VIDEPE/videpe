@@ -26,7 +26,7 @@ import {
   ArrowUpWideNarrow,
   ArrowDownWideNarrow,
 } from 'lucide-react';
-import { extractGlobalFilters, resolveRowFilters } from '../utils/eegFilters';
+import { extractGlobalFilters } from '../utils/eegFilters';
 
 // ─── Window sizing constants ────────────────────────────────────────────────
 // Default position and default/minimum window size in px
@@ -414,13 +414,7 @@ export function EegMontageEditor({
   // Exports the current draft as AnyWave XML, regardless of whether it was built by hand
   // or loaded from either supported file format — Save always emits this one format.
   const handleSaveMontage = useCallback(() => {
-    // Export the effective filters: a row without its own value gets its type's global one
-    const resolvedRows = draftMontageChannels.map((row) => {
-      const type = draftChannelSettings[row.channel]?.type ?? 'eeg';
-      return { ...row, ...resolveRowFilters(row, shownGlobalFilters?.[type]) };
-    });
-
-    const xml = toAnyWaveMontage(resolvedRows, draftChannelSettings);
+    const xml = toAnyWaveMontage(draftMontageChannels, draftChannelSettings, shownGlobalFilters);
     downloadTextFile(xml, 'montage.mtg', 'text/xml');
   }, [draftMontageChannels, draftChannelSettings, shownGlobalFilters]);
 

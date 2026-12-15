@@ -65,6 +65,9 @@ import { getCompanionDefaults, getSessionDefaults } from '@/utils/indexBidsFiles
 // - `maximizedPanel` is eeg or imaging. Left out, both panels are shown. `eegPanelSize` is the EEG
 //   panel's share of the two in %, from 25 to 75 (left out: 50), also when `panelsSwapped` puts it
 //   on the right.
+// - A montage `template` is the id of a bundled one (see MONTAGE_TEMPLATES) or 'average' for Common
+//   Average Reference. Save Scene writes any other montage to a .mtg file with the scene's name, and
+//   puts only its file name in `path`: the scene takes the file that's in its own folder.
 // Unknown keys are ignored, so a newer version still loads what this one understands.
 
 /**
@@ -152,6 +155,8 @@ const isSamePath = (indexPath, scenePath) =>
   indexPath.endsWith(`/${scenePath}`) ||
   scenePath.endsWith(`/${indexPath}`);
 
+const folderOf = (path) => path.split('/').slice(0, -1).join('/');
+
 /**
  * The session whose files the selection screen shows for a scene: the scene's own (from its
  * folder or name), else that of the first of its files that has one, else its subject's first.
@@ -189,6 +194,8 @@ export function findSceneSession(index, scene) {
  * @param {ReturnType<typeof parseScene>} scene
  * @param {Object} session - one of index.sessions, whose other files are offered next to the
  *   scene's.
+ * @param {string} [scenePath] - the scene file's own path in the dataset (its id). When several
+ *   files fit a path in the scene, the one in the scene's folder is taken.
  * @returns {{ recording, companions, imaging, missing }}
  *   - `recording`, `companions`, `imaging`: as getSessionDefaults and getCompanionDefaults
  *     return them, with the scene's choices selected. A scene file outside the session's
@@ -196,14 +203,19 @@ export function findSceneSession(index, scene) {
  *     { path, source, template }, with its id as `template` and no `item`, as it has no file.
  *   - `missing`: the scene's paths the drop doesn't hold, in the scene's order.
  */
-export function getSceneDefaults(index, scene, session) {
+export function getSceneDefaults(index, scene, session, scenePath = '') {
   const { files } = scene;
   const missing = [];
   // Looks a scene path up in a list of indexed entries, and notes it as missing if it isn't there
-  const find = (scenePath, entries, getPath) => {
-    if (!scenePath) return null;
-    const found = entries.find((entry) => isSamePath(getPath(entry), scenePath)) ?? null;
-    if (!found) missing.push(scenePath);
+  const find = (filePath, entries, getPath) => {
+    if (!filePath) return null;
+    const matches = entries.filter((entry) => isSamePath(getPath(entry), filePath));
+    const found =
+      matches.find((entry) => getPath(entry) === filePath) ??
+      matches.find((entry) => folderOf(getPath(entry)) === folderOf(scenePath)) ??
+      matches[0] ??
+      null;
+    if (!found) missing.push(filePath);
     return found;
   };
   const withCandidate = (candidates, entry) =>
@@ -219,8 +231,8 @@ export function getSceneDefaults(index, scene, session) {
   // Companions belong to a recording: without one none is selected, though a missing path is
   // still noted
   const companionDefaults = getCompanionDefaults(index, recording);
-  const companion = (key, scenePath) => {
-    const file = find(scenePath, index.files, (f) => f.path);
+  const companion = (key, filePath) => {
+    const file = find(filePath, [...index.files, ...index.sceneMontages], (f) => f.path);
     const selected = recording ? file : null;
     return { candidates: withCandidate(companionDefaults[key].candidates, selected), selected };
   };
@@ -272,7 +284,6 @@ export function getSceneDefaults(index, scene, session) {
  */
 export function getSceneImages(scene, items) {
   if (!scene) return [];
-  const folderOf = (path) => path.split('/').slice(0, -1).join('/');
   return scene.files.imaging
     .map(({ path, settings }) => ({
       // A DICOM series is listed by its folder

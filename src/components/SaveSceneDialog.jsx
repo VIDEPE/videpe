@@ -1,16 +1,17 @@
 import { useEffect, useId, useState } from 'react';
 import { TrafficLightButtons } from '@/components/TrafficLightButtons';
-import { getSceneFileName } from '@/utils/buildVidepeScene';
+import { getMontageFileName, getSceneFileName } from '@/utils/buildVidepeScene';
 
 /**
  * Asks for the name of the scene to save.
  *
  * @param {Object} props
  * @param {string} props.defaultName - the name it starts with, selected so typing replaces it.
+ * @param {boolean} [props.hasMontageFile] - a montage file is saved along with the scene.
  * @param {(name: string) => void} props.onSave - with the typed name, never an unusable one.
  * @param {() => void} props.onCancel - Cancel, the red X or Escape.
  */
-export function SaveSceneDialog({ defaultName, onSave, onCancel }) {
+export function SaveSceneDialog({ defaultName, hasMontageFile = false, onSave, onCancel }) {
   const titleId = useId();
   const nameId = useId();
   const [name, setName] = useState(defaultName);
@@ -63,9 +64,16 @@ export function SaveSceneDialog({ defaultName, onSave, onCancel }) {
           <p className="break-all">
             File: <span>{fileName ?? '-'}</span>
           </p>
+          {hasMontageFile && (
+            <p className="break-all">
+              Montage: <span>{getMontageFileName(name) ?? '-'}</span>
+            </p>
+          )}
           <p>
-            Put the downloaded file in your dataset, e.g. in derivatives/videpe, and drop the
-            dataset folder to open the scene.
+            {hasMontageFile
+              ? 'Put both downloaded files in your dataset, in the same folder, e.g. in derivatives/videpe, '
+              : 'Put the downloaded file in your dataset, e.g. in derivatives/videpe, '}
+            and drop the dataset folder to open the scene.
           </p>
         </div>
 

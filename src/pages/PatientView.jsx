@@ -23,7 +23,12 @@ import {
   MONTAGE_EXTENSIONS,
   SUPPORTED_EEG_FORMATS,
 } from '@/loaders/eegFormatRegistry';
-import { buildScene, getDefaultSceneName, getSceneFileName } from '@/utils/buildVidepeScene';
+import {
+  buildScene,
+  getDefaultSceneName,
+  getMontageFileName,
+  getSceneFileName,
+} from '@/utils/buildVidepeScene';
 import { buildElectrodeLayer } from '@/utils/eegTopographyUtils';
 import { downloadTextFile } from '@/utils/fileDownload';
 import { IMAGING_DROPZONE_DESCRIPTION } from '@/utils/imagingFormats';
@@ -400,6 +405,7 @@ export const PatientView = () => {
   // A demo's recording and images don't come from files, so a scene couldn't find them again
   const canSaveScene = Boolean(recordingFile) || layers.some((layer) => layer.files);
   const handleSaveScene = () => {
+    const { montage, ...eegView } = getEegSceneRef.current?.() ?? {}; // nothing without a recording
     const imagingScene = getImagingSceneRef.current?.(); // undefined while NiiViewer isn't shown
     // The electrodes or ESI in the scene. On without a card yet (nothing clicked in the EEG): the
     // settings of the scene that's open now, which the card will get
@@ -410,10 +416,11 @@ export const PatientView = () => {
         recording: recordingFile,
         electrodes: customElecPosFile,
         inverseSolution: inverseSolutionFile,
+        montage,
         images: imagingScene?.images ?? [],
       },
       view: {
-        ...getEegSceneRef.current?.(), // nothing without a recording
+        ...eegView,
         // These two are made from the recording
         ...(recordingFile && {
           electrodes: getLayerView(
@@ -434,6 +441,8 @@ export const PatientView = () => {
   const handleSceneNamed = (name) => {
     const scene = buildScene({ name, ...sceneToSave, getFilePath });
     downloadTextFile(JSON.stringify(scene, null, 2), getSceneFileName(name), 'application/json');
+    const montageText = sceneToSave.files.montage?.text; // undefined for a template
+    if (montageText) downloadTextFile(montageText, getMontageFileName(name));
     setSceneToSave(null);
   };
 
@@ -825,6 +834,7 @@ export const PatientView = () => {
       {sceneToSave && (
         <SaveSceneDialog
           defaultName={getDefaultSceneName(sceneToSave.files)}
+          hasMontageFile={Boolean(sceneToSave.files.montage?.text)}
           onSave={handleSceneNamed}
           onCancel={() => setSceneToSave(null)}
         />
