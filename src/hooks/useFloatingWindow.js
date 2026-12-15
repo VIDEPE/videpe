@@ -35,6 +35,9 @@ function fitToScreen({ defaultPosition, defaultSize, minSize, openingLayout }) {
   };
 }
 
+// px to % of the screen. Two decimals are less than a pixel on any screen
+const toPercent = (px, total) => Math.round((px / total) * 10000) / 100;
+
 /**
  * Position, size and maximize state of a floating window, with dragging by its title bar and
  * resizing by its edges and corners (see WindowResizeHandles). Opens fitted to the screen.
@@ -49,6 +52,7 @@ function fitToScreen({ defaultPosition, defaultSize, minSize, openingLayout }) {
  * @returns {Object}
  *   - `isMaximized` (boolean) and `toggleMaximize` (Function) — for the title bar's maximize button.
  *   - `windowProps` ({className, style}) — spread onto the window's outer element.
+ *   - `getLayout` (Function) — the window's current place, as an `openingLayout` for saving a scene.
  *   - `handleDragStart` (Function) — attach to the title bar's `onMouseDown` and `onTouchStart`
  *     (and give it touch-none, so dragging it doesn't scroll the page).
  *   - `handleResizeStart` (Function) — `(event, direction)`, for WindowResizeHandles' `onResizeStart`.
@@ -134,5 +138,20 @@ export function useFloatingWindow({ defaultPosition, defaultSize, minSize, openi
         },
       };
 
-  return { isMaximized, toggleMaximize, windowProps, handleDragStart, handleResizeStart };
+  const getLayout = () => ({
+    x: toPercent(position.x, window.innerWidth),
+    y: toPercent(position.y, window.innerHeight),
+    width: toPercent(size.width, window.innerWidth),
+    height: toPercent(size.height, window.innerHeight),
+    maximized: isMaximized,
+  });
+
+  return {
+    isMaximized,
+    toggleMaximize,
+    windowProps,
+    getLayout,
+    handleDragStart,
+    handleResizeStart,
+  };
 }

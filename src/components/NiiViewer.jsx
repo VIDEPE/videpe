@@ -26,6 +26,7 @@ const SLICE_TYPE_OPTIONS = [
 ];
 import {
   filesToLayers,
+  getSavedLayerSettings,
   isImageVolumeLayer,
   getCalBounds,
   fractionToCalValue,
@@ -222,6 +223,7 @@ export const NiiViewer = ({
   clickedEegChannelPos, // {pos: {x,y,z}, clickId} The location of the clicked Eeg Channel the niiviewer cursor should move to
   nvTopoRef,
   appendImagingFilesRef, // hands appendImagingFiles to PatientView, so drops on other zones can append images too
+  getImagingSceneRef, // hands PatientView a function that gives what a scene saves of this panel
   onFiles, // the shared intake (useFileIntake): routes this zone's drops to the EEG or imaging panel
 }) => {
   // ─── State ─────────────────────────────────────────────────────────────────
@@ -558,6 +560,17 @@ export const NiiViewer = ({
   // useImperativeHandle avoids the 'cannot access refs during render' warning by letting React
   // set the ref itself once the render is shown (and clear it on unmount), not during render
   useImperativeHandle(appendImagingFilesRef, () => appendImagingFiles);
+
+  // What a scene saves of this panel: the images in card order, each { files, settings }. Read when
+  // the user saves, so nothing has to be reported on every change
+  useImperativeHandle(getImagingSceneRef, () => () => ({
+    images: layerState.entries
+      .filter(({ layer }) => layer.files) // not the electrodes, the ESI or a demo's images
+      .map(({ layer, settings }) => ({
+        files: layer.files,
+        settings: getSavedLayerSettings(layer, settings),
+      })),
+  }));
 
   // Reorders the cards after a drag, and moves the matching NVImage in nv if an image volume was moved.
   const handleReorder = useCallback(

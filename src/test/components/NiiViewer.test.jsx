@@ -943,6 +943,13 @@ describe('filesToLayers', () => {
     expect(layers.map((l) => l.initialSettings)).toEqual([{ opacity: 0.5 }, undefined]);
   });
 
+  it('keeps the files each layer came from, for saving a scene', async () => {
+    dicomLoader.mockResolvedValue([{ name: 'converted.nii', data: new ArrayBuffer(8) }]);
+    const [t1, a, b] = ['a_T1w.nii', 'A1.dcm', 'A2.dcm'].map(makeFile);
+    const layers = await filesToLayers([t1, a, b]);
+    expect(layers.map((l) => l.files)).toEqual([[t1], [a, b]]);
+  });
+
   it('does not call dicomLoader when no .dcm files are dropped', async () => {
     await filesToLayers([makeFile('brain_T1w.nii.gz')]);
     expect(dicomLoader).not.toHaveBeenCalled();
@@ -3500,5 +3507,30 @@ describe('NiiViewer', () => {
       expect(nv.updateGLVolume).not.toHaveBeenCalled();
       expect(nv.setRenderAzimuthElevation).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('NiiViewer — getImagingSceneRef (for saving a scene)', () => {
+  it("gives the images' files and settings in card order, without layers that have no file", async () => {
+    const { Niivue } = await import('@niivue/niivue');
+    const nvRef = { current: new Niivue() };
+    const getImagingSceneRef = { current: null };
+    const [t1, pet] = ['a_T1w.nii', 'a_pet.nii'].map((name) => new File(['x'], name));
+    const layers = [
+      { url: 'blob:t1', name: t1.name, type: 'ANAT', files: [t1] },
+      { url: 'demo.nii', name: 'demo.nii', type: 'ANAT' },
+      {
+        url: 'blob:pet',
+        name: pet.name,
+        type: 'PET',
+        files: [pet],
+        initialSettings: { opacity: 0.3 },
+      },
+    ];
+    render(<NiiViewer nvRef={nvRef} layers={layers} getImagingSceneRef={getImagingSceneRef} />);
+    await act(async () => {});
+    const { images } = getImagingSceneRef.current();
+    expect(images.map((image) => image.files)).toEqual([[t1], [pet]]);
+    expect(images.map((image) => image.settings.opacity)).toEqual([1, 0.3]);
   });
 });

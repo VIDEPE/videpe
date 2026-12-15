@@ -312,3 +312,13 @@ describe('useFileIntake — summary toast', () => {
     expect(summaryToast()).toContain('Skipped: 1');
   });
 });
+
+describe('useFileIntake — file paths (for saving a scene)', () => {
+  it("gives a dropped file's path in its dataset, or its name when it isn't from a drop", async () => {
+    const { result, handleFiles } = setup();
+    const image = item('sub-01_T1w.nii', 'x', 'study/sub-01/anat/sub-01_T1w.nii');
+    await act(() => handleFiles([image]));
+    expect(result.current.getFilePath(image.file)).toBe('sub-01/anat/sub-01_T1w.nii');
+    expect(result.current.getFilePath(new File(['x'], 'cap.elc'))).toBe('cap.elc');
+  });
+});

@@ -1,5 +1,5 @@
 import { Niivue, DRAG_MODE } from '@niivue/niivue';
-import { ArrowLeft, ChevronDown, ChevronUp, Info } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ChevronUp, Info, Save } from 'lucide-react';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import toast from 'react-hot-toast';
 import { Link } from 'react-router-dom';
@@ -10,6 +10,7 @@ import { EegViewer } from '@/components/EegViewer';
 import { FileDropZone } from '@/components/FileDropZone';
 import { FullWidthLayout } from '@/components/FullWidthLayout';
 import { NiiViewer } from '@/components/NiiViewer';
+import { SaveSceneDialog } from '@/components/SaveSceneDialog';
 import { SplitPane } from '@/components/SplitPane';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { ResearchUseBadge } from '@/components/VidepeLogo';
@@ -22,7 +23,9 @@ import {
   MONTAGE_EXTENSIONS,
   SUPPORTED_EEG_FORMATS,
 } from '@/loaders/eegFormatRegistry';
+import { buildScene, getDefaultSceneName, getSceneFileName } from '@/utils/buildVidepeScene';
 import { buildElectrodeLayer } from '@/utils/eegTopographyUtils';
+import { downloadTextFile } from '@/utils/fileDownload';
 import { IMAGING_DROPZONE_DESCRIPTION } from '@/utils/imagingFormats';
 import {
   cleanLayerSettings,
@@ -136,6 +139,7 @@ export const PatientView = () => {
   const [clickedEegChannelPos, setClickedEegChannelPos] = useState({ pos: null, clickId: null });
 
   const {
+    inverseSolutionFile,
     inverseSolutionFileName,
     esiChannelMatchCount,
     esiChannelTotalCount,
@@ -154,7 +158,9 @@ export const PatientView = () => {
   const {
     pendingEegFiles,
     eegHint,
+    recordingFile,
     customElectrodes,
+    customElecPosFile,
     customElecPosFileName,
     droppedMontage,
     handleElecPosFile,
@@ -320,6 +326,7 @@ export const PatientView = () => {
     imagingView,
     clearImagingView,
     panelLayout,
+    getFilePath,
     handleSelectionLoad,
     handleSelectionCancel,
   } = useFileIntake({
@@ -383,6 +390,30 @@ export const PatientView = () => {
   const handleEsiEnabledChange = (enabled) => {
     setEsiEnabled(enabled);
     if (!enabled) setSceneLayerSettings((prev) => ({ ...prev, esi: {}, esiPosition: null }));
+  };
+
+  // Saving a scene: Save Scene gathers what's loaded and opens the dialog that asks for its name
+  const getImagingSceneRef = useRef(null); // NiiViewer puts a function here that gives its part
+  const getEegSceneRef = useRef(null); // likewise for EegViewer
+  const getPanelLayoutRef = useRef(null); // and SplitPane
+  const [sceneToSave, setSceneToSave] = useState(null); // its { files, view }, while the dialog is open
+  // A demo's recording and images don't come from files, so a scene couldn't find them again
+  const canSaveScene = Boolean(recordingFile) || layers.some((layer) => layer.files);
+  const handleSaveScene = () =>
+    setSceneToSave({
+      files: {
+        recording: recordingFile,
+        electrodes: customElecPosFile,
+        inverseSolution: inverseSolutionFile,
+        images: getImagingSceneRef.current?.().images ?? [], // no images while NiiViewer isn't shown
+      },
+      // Nothing of the EEG panel without a recording
+      view: { ...getEegSceneRef.current?.(), panelLayout: getPanelLayoutRef.current() },
+    });
+  const handleSceneNamed = (name) => {
+    const scene = buildScene({ name, ...sceneToSave, getFilePath });
+    downloadTextFile(JSON.stringify(scene, null, 2), getSceneFileName(name), 'application/json');
+    setSceneToSave(null);
   };
 
   // Top-bar "Reset" button — clears both panels back to their empty drop zone state, as
@@ -590,10 +621,30 @@ export const PatientView = () => {
                 <ResearchUseBadge className="pb-0.5" />
               </div>
 
-              {/* Right column: colorblind and theme toggles */}
-              <div className="flex flex-row items-start justify-end px-1 pt-2">
-                <ColorBlindToggle className="" />
-                <ThemeToggle className="" />
+              {/* Right column: colorblind and theme toggles, with Save Scene below them.
+                  self-stretch: full banner height, so the button lines up with the collapse button */}
+              <div className="self-stretch flex flex-col items-end justify-between px-1 pt-2">
+                <div className="flex flex-row">
+                  <ColorBlindToggle className="" />
+                  <ThemeToggle className="" />
+                </div>
+                {/* Not when launched by another app: its files aren't on the user's computer */}
+                {!isLaunched && (
+                  <button
+                    type="button"
+                    // mr-9: room for the collapse button, which is placed over the banner's corner
+                    className="button button-neutral flex items-center gap-2 whitespace-nowrap mr-9 mb-1"
+                    onClick={handleSaveScene}
+                    disabled={!canSaveScene || isLoading}
+                    title={
+                      canSaveScene
+                        ? 'Save which files are loaded and how they are shown, to open them again later'
+                        : 'Load your own files first to save them as a scene'
+                    }
+                  >
+                    <Save size={16} /> Save Scene
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -625,6 +676,7 @@ export const PatientView = () => {
 
       <SplitPane
         layout={panelLayout}
+        getLayoutRef={getPanelLayoutRef}
         leftLabel={
           <span className={PANEL_TITLE_CLASS}>
             EEG
@@ -668,6 +720,7 @@ export const PatientView = () => {
               esiEnabled={esiEnabled}
               onEsiEnabledChange={handleEsiEnabledChange}
               onChannelPositionClick={handleChannelPositionClick}
+              getEegSceneRef={getEegSceneRef}
               onFiles={handleFiles}
             />
           ) : (
@@ -720,6 +773,7 @@ export const PatientView = () => {
               clickedEegChannelPos={clickedEegChannelPos}
               nvTopoRef={nvRef_eegtopo}
               appendImagingFilesRef={appendImagingFilesRef}
+              getImagingSceneRef={getImagingSceneRef}
               onFiles={handleFiles}
             />
           ) : (
@@ -743,6 +797,15 @@ export const PatientView = () => {
           index={selectionIndex}
           onLoad={handleSelectionLoad}
           onCancel={handleSelectionCancel}
+        />
+      )}
+
+      {/* Asks for a name for the scene to save */}
+      {sceneToSave && (
+        <SaveSceneDialog
+          defaultName={getDefaultSceneName(sceneToSave.files)}
+          onSave={handleSceneNamed}
+          onCancel={() => setSceneToSave(null)}
         />
       )}
     </FullWidthLayout>

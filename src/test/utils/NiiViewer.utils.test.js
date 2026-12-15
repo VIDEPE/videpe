@@ -17,6 +17,8 @@ import {
   makeRandomColormap,
   applyColormap,
   cleanLayerSettings,
+  getInitialLayerSettings,
+  getSavedLayerSettings,
   MAX_RANDOM_COLORMAP_LABELS,
   ESI_LAYER_URL,
   computeAzimuthElevation,
@@ -355,5 +357,37 @@ describe('rotateViews', () => {
 
     expect(() => rotateViews([null, nvA, undefined], POSITION)).not.toThrow();
     expect(nvA.setRenderAzimuthElevation).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('getSavedLayerSettings', () => {
+  const settingsFor = (layer, changes = {}) => {
+    const [settings] = getInitialLayerSettings([{ url: 'a', ...layer }]);
+    return getSavedLayerSettings(layer, { ...settings, ...changes });
+  };
+
+  it("gives only the settings the layer's card has", () => {
+    expect(settingsFor({ type: 'PET' }, { expanded: true })).toEqual({
+      visible: true,
+      expanded: true,
+      opacity: 1,
+      colormap: expect.any(String),
+      invert: false,
+      showColorbar: false,
+      cal_min: 0,
+      cal_max: 1,
+    });
+    expect(Object.keys(settingsFor({ kind: 'mesh' }))).toEqual(['visible', 'meshXRay']);
+    expect(Object.keys(settingsFor({ kind: 'connectome' }))).toEqual([
+      'visible',
+      'meshXRay',
+      'nodeScale',
+      'edgeScale',
+    ]);
+  });
+
+  it('are all settings a scene can load', () => {
+    const saved = settingsFor({ type: 'PET' }, { expanded: true });
+    expect(cleanLayerSettings(saved)).toEqual(saved);
   });
 });

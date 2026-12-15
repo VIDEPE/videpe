@@ -19,6 +19,7 @@ import { electricalSourceImaging } from '@/utils/electricalSourceImagingUtils';
 import { FileDropZone } from '@/components/FileDropZone';
 import { computeAzimuthElevation, NII_LOADING_TOAST_ID } from '@/utils/NiiViewer.utils';
 import { NiiViewer } from '@/components/NiiViewer';
+import { downloadTextFile } from '@/utils/fileDownload';
 import { EegViewer } from '@/components/EegViewer';
 import { ShanoirSessionContext } from '@/shanoir/ShanoirSessionContext';
 import { HostAppSessionContext } from '@/hostApp/HostAppSessionContext';
@@ -34,6 +35,8 @@ vi.mock('react-hot-toast', () => {
   toastFn.dismiss = vi.fn();
   return { default: toastFn };
 });
+
+vi.mock('@/utils/fileDownload', () => ({ downloadTextFile: vi.fn() }));
 
 vi.mock('@/loaders/eegFormatRegistry', async (importOriginal) => {
   const actual = await importOriginal();
@@ -2379,5 +2382,85 @@ describe('PatientView — top bar when opened from a host app', () => {
     renderFromHostApp('My Host App');
     expect(screen.getByText('Opened from My Host App')).toBeInTheDocument();
     expect(screen.queryByRole('img', { name: /logo/i })).not.toBeInTheDocument();
+  });
+});
+
+describe('PatientView — Save Scene', () => {
+  const saveButton = () => screen.queryByRole('button', { name: 'Save Scene' });
+  const dropImage = async () => {
+    const file = makeFile('sub-01_T1w.nii');
+    await act(async () => {
+      await FileDropZone.mock.lastCall[0].onFiles([
+        { file, path: 'study/sub-01/anat/sub-01_T1w.nii' },
+      ]);
+    });
+    return file;
+  };
+
+  it('is disabled until files are loaded, and hidden while the banner is collapsed', async () => {
+    renderPatientView();
+    expect(saveButton()).toBeDisabled();
+    await dropImage();
+    expect(saveButton()).toBeEnabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Collapse banner' }));
+    expect(saveButton()).toBeNull();
+  });
+
+  it('asks for a name and downloads the scene', async () => {
+    downloadTextFile.mockClear();
+    renderPatientView();
+    const file = await dropImage();
+    // what the real NiiViewer hands over
+    NiiViewer.mock.lastCall[0].getImagingSceneRef.current = () => ({
+      images: [{ files: [file], settings: { opacity: 0.5 } }],
+    });
+    await userEvent.click(saveButton());
+    expect(screen.getByLabelText('Name')).toHaveValue('sub-01_T1w');
+    await userEvent.keyboard('Onset{Enter}');
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    const [content, fileName, mimeType] = downloadTextFile.mock.lastCall;
+    expect([fileName, mimeType]).toEqual(['Onset.videpe.json', 'application/json']);
+    expect(JSON.parse(content)).toMatchObject({
+      name: 'Onset',
+      files: {
+        recording: null,
+        imaging: [{ path: 'sub-01/anat/sub-01_T1w.nii', settings: { opacity: 0.5 } }],
+      },
+      view: { eegPanelSize: 50, panelsSwapped: false },
+    });
+  });
+
+  it("saves the EEG panel's view", async () => {
+    checkEegFiles.mockReturnValue({
+      formatName: 'EDF',
+      complete: true,
+      missing: [],
+      warning: null,
+    });
+    detectAndLoadEEG.mockResolvedValue({ channelNames: ['A'], fs: 1, tMax: 100 });
+    renderPatientView();
+    await act(async () => {
+      await FileDropZone.mock.lastCall[0].onFiles([{ file: makeFile('a.edf'), path: 'a.edf' }]);
+    });
+    const view = { recording: { startTime: 5 }, topography: { enabled: true } };
+    EegViewer.mock.lastCall[0].getEegSceneRef.current = () => view;
+    await userEvent.click(saveButton());
+    await userEvent.keyboard('{Enter}');
+    const scene = JSON.parse(downloadTextFile.mock.lastCall[0]);
+    expect(scene).toMatchObject({ files: { recording: 'a.edf' }, view });
+  });
+
+  it("isn't there when opened from another app, which has no files to open again", () => {
+    render(
+      <HostAppSessionContext.Provider
+        value={{ client: { getSession: () => new Promise(() => {}) }, appName: 'NeuXelec' }}
+      >
+        <MemoryRouter>
+          <PatientView />
+        </MemoryRouter>
+      </HostAppSessionContext.Provider>
+    );
+    expect(saveButton()).toBeNull();
   });
 });

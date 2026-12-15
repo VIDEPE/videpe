@@ -3115,10 +3115,53 @@ describe("EegViewer — a scene's recording view", () => {
       topographyEnabled: true,
       topographyWindow,
       topographyTab: 'matrix',
+      topographyCamera: { azimuth: 30, elevation: 60, zoom: 1.3 },
     });
     expect(EegTopoViewer.mock.lastCall[0]).toMatchObject({
       openingLayout: topographyWindow,
       openingTab: 'matrix',
+      openingZoom: 1.3,
+    });
+  });
+
+  describe('getEegSceneRef (for saving a scene)', () => {
+    const getSaved = async (view) => {
+      const getEegSceneRef = { current: null };
+      await renderWithView(view, makeProvider(), null, { getEegSceneRef });
+      return getEegSceneRef.current();
+    };
+
+    it('gives the view it was opened with', async () => {
+      const view = {
+        startTime: 5,
+        windowSize: 10,
+        timeStep: 3,
+        snapshotTime: 10,
+        range: 4.321,
+        visibleChannelCount: 1,
+        firstVisibleChannel: 2.5,
+        stacked: false,
+        badChannels: ['EEG3'],
+        globalFilters: { eeg: { highPass: 0.1, notch: 0.3, notchHarmonics: true } },
+      };
+      const { recording, topography } = await getSaved(view);
+      expect(recording).toEqual(view);
+      expect(topography).toEqual({ enabled: false });
+    });
+
+    it("adds the topography window's own part while it is open", async () => {
+      const getEegSceneRef = { current: null };
+      const view = { snapshotTime: 10, topographyEnabled: true };
+      await renderWithView(view, makeProvider(), null, { getEegSceneRef });
+      // what the real EegTopoViewer hands over
+      EegTopoViewer.mock.lastCall[0].getTopographySceneRef.current = () => ({ tab: 'matrix' });
+      expect(getEegSceneRef.current().topography).toEqual({ enabled: true, tab: 'matrix' });
+    });
+
+    it('leaves out the scroll position of stacked channels, which have none', async () => {
+      const { recording } = await getSaved({ stacked: true });
+      expect(recording.stacked).toBe(true);
+      expect(recording.firstVisibleChannel).toBeUndefined();
     });
   });
 

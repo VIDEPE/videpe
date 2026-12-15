@@ -37,6 +37,8 @@
 //                  the ESI layer in connectome mode ({ nodes, edges: [], boundMin, boundMax }),
 //                  or a .jcon/.json file (no nodes/edges here — they're read from its url)
 //                The ESI layer in volume mode is an image volume carrying its raw NIfTI `bytes`.
+//              A dropped file's layer also has `files`: the File(s) it came from (a DICOM series
+//              has many), for saving a scene.
 //              A file layer loaded through a scene also has `initialSettings`: the settings saved
 //              in that scene, which replace the defaults below when its entry is made.
 //   settings — how to show it: what the user changes on the card. Created by

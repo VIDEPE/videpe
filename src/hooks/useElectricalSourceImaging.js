@@ -38,6 +38,7 @@ import {
  * @returns {Object} The current ESI state, plus the functions needed to drive it:
  *   - `inverseSolution` (object|null) — the parsed FieldTrip inverse-solution data, or
  *     `null` if none has been loaded.
+ *   - `inverseSolutionFile` (File|null) — the loaded inverse-solution file.
  *   - `inverseSolutionFileName` (string|null) — the filename (without extension) of the
  *     loaded inverse-solution file, or `null` if none.
  *   - `esiChannelMatchCount`/`esiChannelTotalCount` (number|undefined) — how many of the
@@ -68,7 +69,8 @@ export function useElectricalSourceImaging({
   esiEnabled,
 }) {
   const [inverseSolution, setInverseSolution] = useState(null);
-  const [inverseSolutionFileName, setInverseSolutionFileName] = useState(null);
+  const [inverseSolutionFile, setInverseSolutionFile] = useState(null);
+  const inverseSolutionFileName = inverseSolutionFile?.name.replace(/\.[^.]+$/, '') ?? null;
 
   // matchCount/totalCount are name-only; isGoodMatch also requires no SEEG-typed needed
   // channel, so the LED/ESI toggle never show "fully matched" for a case that would still
@@ -110,7 +112,7 @@ export function useElectricalSourceImaging({
       try {
         const parsedInverseSolution = await parseInverseSolutionFieldtrip(file);
         setInverseSolution(parsedInverseSolution);
-        setInverseSolutionFileName(file.name.replace(/\.[^.]+$/, ''));
+        setInverseSolutionFile(file);
         // Confirm the load — same reasoning as electrode positions: the compact dropzone
         // gives no visible feedback of its own that the file was accepted.
         toast.success(`Loaded inverse solution from ${file.name}`);
@@ -175,7 +177,7 @@ export function useElectricalSourceImaging({
    */
   const resetInverseSolution = useCallback(() => {
     setInverseSolution(null);
-    setInverseSolutionFileName(null);
+    setInverseSolutionFile(null);
   }, []);
 
   return {

@@ -300,6 +300,27 @@ export function toGlobalFilters(saved, fs) {
 }
 
 /**
+ * The global filters as a scene saves them: the opposite of toGlobalFilters.
+ *
+ * @param {Record<string, {highPass: number|null, lowPass: number|null, notch: number|null, notchHarmonics: boolean}>} globalFilters -
+ *   The filters per channel type.
+ * @returns {Record<string, Object>} Only what's on, so {} without any filter.
+ */
+export function getSavedGlobalFilters(globalFilters) {
+  return Object.fromEntries(
+    Object.entries(globalFilters)
+      .map(([type, filters]) => [
+        type,
+        // Off is null, or false for the harmonics. Not falsy: 0 Hz is a filter setting too
+        Object.fromEntries(
+          Object.entries(filters).filter(([, value]) => value !== null && value !== false)
+        ),
+      ])
+      .filter(([, filters]) => Object.keys(filters).length > 0)
+  );
+}
+
+/**
  * Clears the filters of a loaded montage's rows that equal their type's global filter, so those
  * rows follow the global one. For a scene's montage, whose global filters are known: a montage
  * file holds each row's effective filters (see extractGlobalFilters, which guesses them instead).

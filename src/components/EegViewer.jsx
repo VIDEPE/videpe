@@ -1,4 +1,12 @@
-﻿import { useRef, useState, useEffect, useLayoutEffect, useMemo, useCallback } from 'react';
+﻿import {
+  useRef,
+  useState,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useCallback,
+  useImperativeHandle,
+} from 'react';
 import { createPortal } from 'react-dom';
 import UplotReact from 'uplot-react';
 import { cn } from '../utils/utils';
@@ -45,6 +53,7 @@ import {
   extractGlobalFilters,
   clearGlobalRowFilters,
   toGlobalFilters,
+  getSavedGlobalFilters,
 } from '@/utils/eegFilters';
 import { useEegBuffer } from '@/loaders/eegBuffer';
 import { useContainerResize } from '@/hooks/useContainerResize';
@@ -214,6 +223,7 @@ export const EegViewer = ({
   esiEnabled, // boolean — owned by PatientView => whether the Electrical Source Imaging layer is shown
   onEsiEnabledChange, // handle for esiEnabled changes
   onChannelPositionClick, // handle for clicking the channel label to move the NiiVue cursor to that electrode's location
+  getEegSceneRef, // hands PatientView a function that gives what a scene saves of this panel
   onFiles, // the shared intake (useFileIntake): routes this zone's drops to the EEG or imaging panel
 }) => {
   // ─── Theme + recording ──────────────────────────────────────────────────────
@@ -245,6 +255,7 @@ export const EegViewer = ({
     setStartTime,
     setWindowSize,
     setWindowSizeStr,
+    shiftTimeStepSize,
     shiftTimeStepSizeStr,
     yScale,
     yScaleStr,
@@ -514,6 +525,29 @@ export const EegViewer = ({
     rowHeight: eegIsStacked ? 0 : plotHeight,
     rowCount: displayRows.length,
   });
+
+  // What a scene saves of this panel (see videpeScene.js for the names). Read when the user saves,
+  // so nothing has to be reported on every change
+  const getTopographySceneRef = useRef(null); // the topography window's part, while it's open
+  useImperativeHandle(getEegSceneRef, () => () => ({
+    recording: {
+      startTime,
+      windowSize,
+      timeStep: shiftTimeStepSize,
+      snapshotTime: topoTimepoint ?? undefined, // undefined values are left out of the file
+      range: yScale,
+      visibleChannelCount,
+      // Stacked channels don't scroll. Rounded to less than a pixel
+      firstVisibleChannel:
+        eegIsStacked || plotHeight === 0
+          ? undefined
+          : Math.round((containerRef.current.scrollTop / plotHeight + 1) * 100) / 100,
+      stacked: eegIsStacked,
+      badChannels: channelNames.filter((name) => channelSettings[name]?.bad),
+      globalFilters: getSavedGlobalFilters(globalFilters),
+    },
+    topography: { enabled: topoEnabled, ...getTopographySceneRef.current?.() },
+  }));
 
   // Applies a parsed montage file: a bundled template picked in the dropdown, or a file dropped
   // in a dropzone or passed on launch. `montage` is { name, rows, channelTypes }, already in the
@@ -1796,6 +1830,8 @@ export const EegViewer = ({
           hasMontageRowFilters={hasMontageRowFilters}
           openingLayout={recordingView?.topographyWindow}
           openingTab={recordingView?.topographyTab}
+          openingZoom={recordingView?.topographyCamera?.zoom}
+          getTopographySceneRef={getTopographySceneRef}
         />
       )}
       {/* Floating EEG Global Filters Editor */}

@@ -12,6 +12,7 @@ import {
   extractGlobalFilters,
   clearGlobalRowFilters,
   toGlobalFilters,
+  getSavedGlobalFilters,
   hasActiveFilters,
   getSettlingSampleCount,
   filterChannelsAtSample,
@@ -716,5 +717,23 @@ describe('formatFilterSummary', () => {
   it('returns "unfiltered" when every filter is off or typeFilters is undefined', () => {
     expect(formatFilterSummary(OFF)).toBe('unfiltered');
     expect(formatFilterSummary(undefined)).toBe('unfiltered');
+  });
+});
+
+describe('getSavedGlobalFilters', () => {
+  const OFF = { highPass: null, lowPass: null, notch: null, notchHarmonics: false };
+
+  it('gives only what is on, which toGlobalFilters completes again', () => {
+    const filters = {
+      eeg: { ...OFF, highPass: 0.5, notch: 50, notchHarmonics: true },
+      seeg: { ...OFF, highPass: 0 }, // 0 Hz is a filter setting too
+      other: OFF,
+    };
+    const saved = getSavedGlobalFilters(filters);
+    expect(saved).toEqual({
+      eeg: { highPass: 0.5, notch: 50, notchHarmonics: true },
+      seeg: { highPass: 0 },
+    });
+    expect(toGlobalFilters(saved, 500)).toEqual(filters);
   });
 });

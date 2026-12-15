@@ -102,6 +102,25 @@ describe('SplitPane — layout (a scene)', () => {
     expect(getLeftPanel().style.order).toBe('1');
   });
 
+  it('gives its layout, to save in a scene', () => {
+    const getLayoutRef = { current: null };
+    const paneWithRef = (layout) => (
+      <SplitPane
+        leftLabel="EEG"
+        rightLabel="Imaging"
+        left={null}
+        right={null}
+        layout={layout}
+        getLayoutRef={getLayoutRef}
+      />
+    );
+    const { rerender } = render(paneWithRef(null));
+    expect(getLayoutRef.current()).toEqual({ maximized: null, leftPercent: 50, swapped: false });
+    const layout = { maximized: 'right', leftPercent: 70, swapped: true };
+    rerender(paneWithRef(layout));
+    expect(getLayoutRef.current()).toEqual(layout);
+  });
+
   it("keeps the panels' minimum width", () => {
     const { rerender } = render(pane({ maximized: null, leftPercent: 95, swapped: false }));
     expect(getLeftPanel().style.width).toBe('75%');

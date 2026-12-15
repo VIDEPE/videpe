@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, renderHook, screen, fireEvent } from '@testing-library/react';
 import { useFloatingWindow } from '@/hooks/useFloatingWindow';
 import { WindowResizeHandles } from '@/components/WindowResizeHandles';
 
@@ -275,5 +275,13 @@ describe('WindowResizeHandles', () => {
     fireEvent.touchStart(handle, { touches: [{ clientX: 0, clientY: 0 }] });
     expect(onResizeStart).toHaveBeenCalledWith(expect.anything(), 'ne');
     expect(handle.className).toContain('touch-none');
+  });
+});
+
+describe('useFloatingWindow — getLayout (for saving a scene)', () => {
+  it('gives the place and size in % of the screen, so the window opens the same again', () => {
+    const openingLayout = { x: 25, y: 12.5, width: 50, height: 50, maximized: true };
+    const { result } = renderHook(() => useFloatingWindow({ ...DEFAULTS, openingLayout }));
+    expect(result.current.getLayout()).toEqual(openingLayout);
   });
 });

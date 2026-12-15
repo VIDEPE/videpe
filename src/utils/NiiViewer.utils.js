@@ -271,6 +271,25 @@ export function cleanLayerSettings(settings) {
   return cleaned;
 }
 
+/**
+ * The settings of a layer loaded from a file that go in a scene: those its card has controls for.
+ *
+ * @param   {Object}  layer     The layer
+ * @param   {Object}  settings  All its settings (see getInitialLayerSettings)
+ * @return  {Object}            The ones to save, readable by cleanLayerSettings
+ */
+export function getSavedLayerSettings(layer, settings) {
+  const keys = ['visible'];
+  if (settings.expanded) keys.push('expanded'); // only one card is open, so left out of the others
+  if (isImageVolumeLayer(layer)) {
+    keys.push('opacity', 'colormap', 'invert', 'showColorbar', 'cal_min', 'cal_max');
+  } else {
+    keys.push('meshXRay');
+  }
+  if (layer.kind === 'connectome') keys.push('nodeScale', 'edgeScale');
+  return Object.fromEntries(keys.map((key) => [key, settings[key]]));
+}
+
 // ─── Colormaps, thresholds + colorbars ──────────────────────────────────────
 
 /**
@@ -623,14 +642,15 @@ async function dicomFilesToLayers(dicomFiles) {
   return converted.map(({ name, data }) => {
     const url = URL.createObjectURL(new Blob([data]));
     const { type, subtype } = detectVolumeType(name);
-    return { url, name, type, subtype };
+    return { url, name, type, subtype, files: dicomFiles };
   });
 }
 
 /**
  * Convert a FileList (from input or drag-and-drop) to an array of layer objects with
  * { url, name, type, subtype } for image volumes, plus { kind: 'mesh' } for surface meshes and
- * { kind: 'connectome' } for connectome files.
+ * { kind: 'connectome' } for connectome files. Each also has the `files` it came from, for saving a
+ * scene.
  * DICOM files are converted to NIfTI as a group (see isDicomFile/dicomFilesToLayers).
  *
  * @param   {FileList|File[]}  files  The dropped or selected files
@@ -673,6 +693,7 @@ export async function filesToLayers(files, sceneImages = []) {
           type: 'Connectome',
           subtype: nameWithoutExtension(f.name),
           kind: 'connectome',
+          files: [f],
         };
       }
       // Surface meshes (GIFTI/PLY/OBJ/STL/…) are rendered as 3D meshes, not sliceable volumes,
@@ -686,10 +707,11 @@ export async function filesToLayers(files, sceneImages = []) {
           type: 'Mesh',
           subtype: nameWithoutExtension(f.name),
           kind: 'mesh',
+          files: [f],
         };
       }
       const { type, subtype } = detectVolumeType(f.name);
-      return { url, name: f.name, type, subtype };
+      return { url, name: f.name, type, subtype, files: [f] };
     });
 
   const dicomLayers = dicomFiles.length > 0 ? await dicomFilesToLayers(dicomFiles) : [];

@@ -44,7 +44,7 @@ const DATATYPES = [
 const PHOTO_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.heif', '.heic', '.tif', '.tiff', '.webp'];
 
 // A VIDEPE scene file: which files to load and how to show them (lowercase)
-const SCENE_EXTENSION = '.videpe.json';
+export const SCENE_EXTENSION = '.videpe.json';
 
 // Above these, a BIDS drop opens the selection screen rather than loading all images at once
 const MAX_DIRECT_IMAGES = 4;
@@ -116,7 +116,7 @@ const isDerivative = (file) => file.source.startsWith('derivatives');
 
 // DICOM by name: .dcm, or no extension at all (scanner exports like IM000001). The loader
 // checks an extensionless file's contents before converting it.
-const isDicomName = (name) => /\.dcm$/i.test(name) || !name.includes('.');
+export const isDicomName = (name) => /\.dcm$/i.test(name) || !name.includes('.');
 
 // The value of the nearest folder named <key>-<value> (e.g. sub-01 → '01'), or null
 function findFolderEntity(folders, key) {

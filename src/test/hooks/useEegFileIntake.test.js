@@ -261,3 +261,27 @@ describe('useEegFileIntake › montage files', () => {
     expect(hook.result.current.droppedMontage).toBeNull();
   });
 });
+
+describe('useEegFileIntake › loaded files (for saving a scene)', () => {
+  it("keeps the recording's header file and the electrode file, until a reset", async () => {
+    detectAndLoadEEG.mockResolvedValue(PARSED_EEG);
+    const { hook, drop } = setup();
+    const header = file('rec.vhdr');
+    const electrodes = file('cap_electrodes.tsv', 'name\tx\ty\tz\nFp1\t1\t2\t3\n');
+    await drop(file('rec.eeg'), header, electrodes);
+    expect(hook.result.current.recordingFile).toBe(header);
+    expect(hook.result.current.customElecPosFile).toBe(electrodes);
+    expect(hook.result.current.customElecPosFileName).toBe('cap_electrodes');
+
+    act(() => hook.result.current.resetIntake());
+    expect(hook.result.current.recordingFile).toBeNull();
+    expect(hook.result.current.customElecPosFile).toBeNull();
+  });
+
+  it('has no recording file when it failed to load', async () => {
+    detectAndLoadEEG.mockRejectedValue(new Error('broken'));
+    const { hook, drop } = setup();
+    await drop(file('rec.edf'));
+    expect(hook.result.current.recordingFile).toBeNull();
+  });
+});

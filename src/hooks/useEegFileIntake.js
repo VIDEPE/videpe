@@ -51,6 +51,9 @@ import { findDuplicateChannelNames } from '../utils/eegTopographyUtils';
  *     about the pending files, or `null` if there's nothing to report.
  *   - `customElectrodes` (Array<{label, x, y, z}>) — the currently active custom
  *     electrode positions, or an empty array if none have been loaded.
+ *   - `recordingFile` (File|null) — the loaded recording's file (its header, e.g. the .vhdr, when
+ *     it has several), or `null` when there's none or it wasn't loaded from files here (a demo).
+ *   - `customElecPosFile` (File|null) — the file that produced `customElectrodes`.
  *   - `customElecPosFileName` (string|null) — the filename (without extension) of the
  *     electrode-position file that produced `customElectrodes`, or `null` if none.
  *   - `droppedMontage` ({fileName, rows, channelTypes}|null) — the last montage file
@@ -73,7 +76,8 @@ export function useEegFileIntake({ setEeg, setIsLoading, onInverseSolutionFile }
   const [pendingEegFiles, setPendingEegFiles] = useState([]);
   const [eegHint, setEegHint] = useState(null);
   const [customElectrodes, setCustomElectrodes] = useState([]); // [{label,x,y,z}]
-  const [customElecPosFileName, setCustomElecPosFileName] = useState(null);
+  const [customElecPosFile, setCustomElecPosFile] = useState(null);
+  const [recordingFile, setRecordingFile] = useState(null);
   const [droppedMontage, setDroppedMontage] = useState(null); // {fileName, rows, channelTypes} or {templateId}
 
   /**
@@ -92,8 +96,7 @@ export function useEegFileIntake({ setEeg, setIsLoading, onInverseSolutionFile }
       const { electrodes } = await parseElectrodePositionFile(file);
       if (!electrodes.length) return; // ignore empty or unparseable files
       setCustomElectrodes(electrodes);
-      // strip the file extension (everything from the last dot onward)
-      setCustomElecPosFileName(file.name.replace(/\.[^.]+$/, '')); // start with a dot \. and 1 or more chars that are not do [^.] till the string end $
+      setCustomElecPosFile(file);
       // Confirm the load — this dropzone shows no state of its own in compact mode, so
       // without this the file appears to vanish and the user can't tell it was accepted.
       toast.success(`Loaded ${electrodes.length} electrode positions from ${file.name}`);
@@ -271,6 +274,10 @@ export function useEegFileIntake({ setEeg, setIsLoading, onInverseSolutionFile }
             );
           }
           setEeg(parsed);
+          // The header comes first in its format's extensions (.vhdr before .eeg)
+          const extensionRank = (file) =>
+            EEG_FORMAT_EXTENSIONS.findIndex((ext) => file.name.toLowerCase().endsWith(ext));
+          setRecordingFile(deduped.toSorted((a, b) => extensionRank(a) - extensionRank(b))[0]);
           isEegSet = true; // flip flag as EEG has been set
         } catch (err) {
           // replaces the loading toast (same id), so it doesn't keep spinning
@@ -301,7 +308,8 @@ export function useEegFileIntake({ setEeg, setIsLoading, onInverseSolutionFile }
   );
 
   /**
-   * Clears the pending-file queue, the hint, the custom electrode positions and the montage —
+   * Clears the pending-file queue, the hint, the custom electrode positions, the montage and the
+   * recording's file —
    * returning this hook's state to what it was before any files were dropped. Does not
    * touch the loaded `eeg` recording itself: that state is owned by the caller
    * (PatientView), since it's shared with useEsiMontage, so the caller is responsible
@@ -313,15 +321,19 @@ export function useEegFileIntake({ setEeg, setIsLoading, onInverseSolutionFile }
     setPendingEegFiles([]);
     setEegHint(null);
     setCustomElectrodes([]);
-    setCustomElecPosFileName(null);
+    setCustomElecPosFile(null);
+    setRecordingFile(null);
     setDroppedMontage(null);
   }, []);
 
   return {
     pendingEegFiles,
     eegHint,
+    recordingFile,
     customElectrodes,
-    customElecPosFileName,
+    customElecPosFile,
+    // strip the file extension (everything from the last dot onward)
+    customElecPosFileName: customElecPosFile?.name.replace(/\.[^.]+$/, '') ?? null, // start with a dot \. and 1 or more chars that are not do [^.] till the string end $
     droppedMontage,
     handleElecPosFile,
     handleMontageFile,

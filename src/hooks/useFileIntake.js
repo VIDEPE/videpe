@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { indexBidsFiles, needsSelection } from '@/utils/indexBidsFiles';
 import {
@@ -42,6 +42,8 @@ import { sortDroppedFiles } from '@/utils/sortDroppedFiles';
  *   - `clearImagingView()`: for when that panel is reset.
  *   - `panelLayout`: how the last opened scene divides the screen (see getPanelLayout), or null
  *     before any scene; for SplitPane.
+ *   - `getFilePath(file)`: a dropped file's path, relative to the dataset's root, for saving a
+ *     scene. Just its name for a file that wasn't dropped or picked in a drop zone.
  *   - `handleSelectionLoad(items, scene, montageTemplate)` / `handleSelectionCancel()`: the
  *     screen's Load (see BidsSelectionDialog's onLoad) and Cancel.
  */
@@ -58,6 +60,10 @@ export function useFileIntake({
   const [recordingView, setRecordingView] = useState(null);
   const [imagingView, setImagingView] = useState(null);
   const [panelLayout, setPanelLayout] = useState(null);
+
+  // Where each dropped file was in its dataset: a File only knows its own name
+  const filePathsRef = useRef(new WeakMap());
+  const getFilePath = useCallback((file) => filePathsRef.current.get(file) ?? file.name, []);
 
   // Loads the EEG files. A recording's view is set before it loads, as EegViewer starts with it,
   // and dropped again if it fails, so a later recording doesn't get it
@@ -133,6 +139,11 @@ export function useFileIntake({
   // many images) opens the selection screen; everything else loads straight away
   const handleFiles = async (items) => {
     const index = indexBidsFiles(items);
+    const prefix = index.root ? `${index.root}/` : '';
+    for (const { file, path } of items) {
+      const isInRoot = path.startsWith(prefix);
+      filePathsRef.current.set(file, isInRoot ? path.slice(prefix.length) : path);
+    }
     if (needsSelection(index)) {
       // The scene files are read first (they're tiny), so the screen can show their names
       setSelectionIndex(await readScenes(index));
@@ -162,6 +173,7 @@ export function useFileIntake({
     imagingView,
     clearImagingView,
     panelLayout,
+    getFilePath,
     handleSelectionLoad,
     handleSelectionCancel,
   };

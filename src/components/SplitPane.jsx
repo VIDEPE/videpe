@@ -1,4 +1,4 @@
-import { useRef, useState, useEffect, useCallback } from 'react';
+import { useRef, useState, useEffect, useCallback, useImperativeHandle } from 'react';
 import { TrafficLightButtons } from './TrafficLightButtons';
 import { usePointerDrag } from '@/hooks/usePointerDrag';
 import { useDoubleClickToDefault } from '@/hooks/useSingleAndDoubleClick';
@@ -20,6 +20,7 @@ export const SplitPane = ({
   onSwapChange,
   defaultSplitPercent = 50,
   layout = null, // a scene's layout, { maximized, leftPercent, swapped } (see getPanelLayout): applied when a new object comes in, after which the user can change it
+  getLayoutRef, // hands PatientView a function that gives the current layout, for saving a scene
 }) => {
   const [splitPercent, setSplitPercent] = useState(defaultSplitPercent); // proportion of the first panel (0–100)
   const [maximized, setMaximized] = useState(null); // null | 'left' | 'right'
@@ -43,6 +44,12 @@ export const SplitPane = ({
   const [isColumn, setIsColumn] = useState(
     () => typeof window !== 'undefined' && window.innerWidth < COLUMN_BREAKPOINT
   ); // true on narrow viewports — panels stack vertically instead of side by side
+
+  useImperativeHandle(getLayoutRef, () => () => ({
+    maximized,
+    leftPercent: swapped ? 100 - splitPercent : splitPercent,
+    swapped,
+  }));
 
   const containerRef = useRef(null); // for measuring dimensions and mouse/touch position during drag
   const leftPanelRef = useRef(null); // for directly updating panel sizes during drag without triggering React re-renders
