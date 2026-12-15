@@ -405,8 +405,9 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
               {scene && ` · ${sceneShortLabel(scene)}`}
             </p>
             {isBrokenScene && (
-              <div role="alert" className="min-w-[28rem] px-3 py-2 text-xs text-error">
-                Not a valid VIDEPE scene file: {scene.id}
+              <div role="alert" className="min-w-[28rem] px-3 py-2 text-xs text-error break-words">
+                {scene.error}
+                <div className="mt-1 break-all text-foreground/60">{scene.id}</div>
               </div>
             )}
             {!isBrokenScene && (

@@ -75,6 +75,18 @@ describe('parseScene', () => {
     );
   });
 
+  it('says where the JSON error is', () => {
+    // A missing comma after line 2
+    expect(() => parseScene('{\n  "videpe": "scene"\n  "version": 1\n}')).toThrow(
+      /line 3 column 3/
+    );
+  });
+
+  it('says what is missing in a JSON file that is not a scene', () => {
+    expect(() => parseScene(JSON.stringify({ Name: 'BIDS sidecar' }))).toThrow(/"videpe": "scene"/);
+    expect(() => parseScene(JSON.stringify({ videpe: 'scene' }))).toThrow(/"version"/);
+  });
+
   it('treats values of the wrong type as left out', () => {
     const parsed = parseScene(
       scene(
@@ -110,6 +122,8 @@ describe('readScenes', () => {
       ['b', null],
     ]);
     expect(read.scenes[1].content).toBeNull();
+    expect(read.scenes[1].error).toMatch(/line 1 column 3/);
+    expect(read.scenes[0].error).toBeNull();
     expect(read.recordings).toBe(index.recordings); // the rest of the index stays as it was
   });
 });
@@ -278,34 +292,56 @@ describe('getRecordingView', () => {
   const viewFor = (view, recording = 'sub-01/eeg/sub-01_task-rest_eeg.vhdr') =>
     getRecordingView(parseScene(scene({ recording }, { view })), picked);
 
-  it("reads the recording's time position, range and whether the topography is shown", () => {
+  it("reads the recording's plot settings and whether the topography is shown", () => {
     expect(
       viewFor({
-        recording: { startTime: 40, windowSize: 10, snapshotTime: 42.5, range: 50 },
+        recording: {
+          startTime: 40,
+          windowSize: 10,
+          timeStep: 2,
+          snapshotTime: 42.5,
+          range: 50,
+          visibleChannelCount: 8,
+          stacked: true,
+        },
         topography: { enabled: true },
       })
     ).toEqual({
       startTime: 40,
       windowSize: 10,
+      timeStep: 2,
       snapshotTime: 42.5,
       range: 50,
+      visibleChannelCount: 8,
+      stacked: true,
       topographyEnabled: true,
     });
   });
 
-  it('leaves out what is missing or not a time', () => {
+  it('leaves out what is missing or not a usable value', () => {
     const empty = {
       startTime: null,
       windowSize: null,
+      timeStep: null,
       snapshotTime: null,
       range: null,
+      visibleChannelCount: null,
+      stacked: false,
       topographyEnabled: false,
     };
     expect(viewFor({})).toEqual(empty);
     expect(viewFor({ recording: null, topography: null })).toEqual(empty);
     expect(
       viewFor({
-        recording: { startTime: -1, windowSize: '10', snapshotTime: null, range: 0 },
+        recording: {
+          startTime: -1,
+          windowSize: '10',
+          timeStep: 0,
+          snapshotTime: null,
+          range: 0,
+          visibleChannelCount: 2.5,
+          stacked: 'yes',
+        },
         topography: { enabled: 'yes' },
       })
     ).toEqual(empty);

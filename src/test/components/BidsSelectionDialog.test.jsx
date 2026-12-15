@@ -211,6 +211,8 @@ describe('BidsSelectionDialog — scenes', () => {
     await setupScenes();
     chooseScene('sub-02_desc-broken');
     expect(screen.getByRole('alert')).toHaveTextContent(/not a valid VIDEPE scene/i);
+    expect(screen.getByRole('alert')).toHaveTextContent(/sub-02_desc-broken\.videpe\.json/);
+    expect(screen.getByRole('alert')).toHaveTextContent(/line 1 column \d/); // where the error is
     expect(screen.queryByTestId('bids-recording')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Load' })).toBeDisabled();
   });

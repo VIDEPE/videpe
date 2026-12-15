@@ -3032,6 +3032,22 @@ describe("EegViewer — a scene's recording view", () => {
     expect(screen.getByLabelText('Range (µV)')).toHaveValue(AUTO_FIT_Y_SCALE);
   });
 
+  it('pans by its time step', async () => {
+    await renderWithView({ timeStep: 3 });
+    expect(screen.getByLabelText(/time step/i)).toHaveValue(3);
+  });
+
+  it('shows its number of channels', async () => {
+    await renderWithView({ visibleChannelCount: 2 });
+    expect(screen.getByLabelText('Number of channels displayed')).toHaveValue(2);
+  });
+
+  it('opens stacked when the scene says so', async () => {
+    await renderWithView({ stacked: true });
+    expect(screen.getByRole('button', { name: 'Unstack EEG Plots' })).toBeInTheDocument();
+    expect(screen.getByTitle(/Stacked EEG\/Montage channels/i)).toBeInTheDocument();
+  });
+
   // Its data may not be loaded then, and the voltages of another time would be shown
   it('leaves out a snapshot time outside the window', async () => {
     await renderWithView({ startTime: 0, windowSize: 10, snapshotTime: 25 });

@@ -11,8 +11,8 @@ import { getCompanionDefaults, getSessionDefaults } from '@/utils/indexBidsFiles
 //       "imaging": [{ "path": "<path>", "settings": { "colormap": "gray", "cal_min": 0.2, ... } }]
 //     },
 //     "view": {
-//       "recording": { "startTime": 40, "windowSize": 10, "snapshotTime": 42.5,
-//         "range": 50 },
+//       "recording": { "startTime": 40, "windowSize": 10, "timeStep": 5, "snapshotTime": 42.5,
+//         "range": 50, "visibleChannelCount": 20, "stacked": false },
 //       "topography": { "enabled": true },
 //       "electrodes": { "enabled": true, "electrodeDisplayMode": "voltage" },
 //       "esi": { "enabled": true, "isEsiVolume": true, "cal_min": 0.3, "cal_max": 1 },
@@ -23,6 +23,8 @@ import { getCompanionDefaults, getSessionDefaults } from '@/utils/indexBidsFiles
 //   point that the topography, the 3D electrodes' voltages and the ESI are all computed for.
 // - `range` is the Range (µV) under the plot: 50 shows -50 to 50 µV per channel. Left out, the
 //   range is fitted to the data.
+// - `visibleChannelCount` is how many channels fit in the plot area at once. A smaller screen
+//   may show fewer. `stacked` overlays all channels in one plot.
 // - `settings`, `electrodes` and `esi` use the layer cards' setting names (see layerState.js).
 //   The electrodes and ESI layers are under `view` because they're made from the EEG, not files.
 // Unknown keys are ignored, so a newer version still loads what this one understands.
@@ -35,17 +37,20 @@ import { getCompanionDefaults, getSessionDefaults } from '@/utils/indexBidsFiles
  * @returns {{ name: string, files: Object, view: Object }} with every file slot present (null or
  *   [] when the scene leaves it out).
  * @throws {Error} when the text isn't a VIDEPE scene (not JSON, or no "videpe": "scene" with a
- *   version of 1 or higher).
+ *   version of 1 or higher). The message says what's wrong, with the place of a JSON error as
+ *   the browser reports it (usually its line and column).
  */
 export function parseScene(text) {
-  let data = null;
+  const invalid = (reason) => new Error(`Not a valid VIDEPE scene file: ${reason}`);
+  let data;
   try {
     data = JSON.parse(text);
-  } catch {
-    // handled below, like any other file that isn't a scene
+  } catch (err) {
+    throw invalid(err.message);
   }
-  if (data?.videpe !== 'scene' || !Number.isInteger(data.version) || data.version < 1) {
-    throw new Error('Not a valid VIDEPE scene file');
+  if (data?.videpe !== 'scene') throw invalid('"videpe": "scene" is missing');
+  if (!Number.isInteger(data.version) || data.version < 1) {
+    throw invalid('"version" must be a whole number of 1 or higher');
   }
 
   // A value of the wrong type (scenes can be edited by hand) counts as left out
@@ -82,18 +87,20 @@ export function parseScene(text) {
  *   {
  *     ...,
  *     content: { name, files, view }, // see parseScene; null for a broken or unreadable file
+ *     error: null, // why there's no content, as text to show the user
  *   }
  *
  * @param {ReturnType<import('@/utils/indexBidsFiles').indexBidsFiles>} index
- * @returns {Promise<Object>} a copy of the index, with `content` added to each of its scenes.
+ * @returns {Promise<Object>} a copy of the index, with `content` and `error` added to each
+ *   of its scenes.
  */
 export async function readScenes(index) {
   const scenes = await Promise.all(
     index.scenes.map(async (scene) => {
       try {
-        return { ...scene, content: parseScene(await scene.item.file.text()) };
-      } catch {
-        return { ...scene, content: null };
+        return { ...scene, content: parseScene(await scene.item.file.text()), error: null };
+      } catch (err) {
+        return { ...scene, content: null, error: err.message };
       }
     })
   );
@@ -241,25 +248,32 @@ export function getSceneImages(scene, items) {
 }
 
 /**
- * How a scene shows its recording: the time position, the range, and whether the topography is
- * open. Only checked for being usable numbers here; EegViewer keeps the times within the recording.
+ * How a scene shows its recording: the settings around the EEG plot, and whether the topography
+ * is open. Only checked for being usable values here; EegViewer keeps them within the recording.
  *
  * @param {ReturnType<typeof parseScene> | null} scene - null when no scene was picked.
  * @param {{ file: File, path: string }[]} items - the picked files.
- * @returns {{ startTime: number|null, windowSize: number|null, snapshotTime: number|null,
- *   range: number|null, topographyEnabled: boolean } | null} times in seconds and the range in
- *   µV, null for what the scene leaves out. Null as a whole when the scene's recording isn't picked: its times mean nothing for another one.
+ * @returns {{ startTime: number|null, windowSize: number|null, timeStep: number|null,
+ *   snapshotTime: number|null, range: number|null, visibleChannelCount: number|null,
+ *   stacked: boolean, topographyEnabled: boolean } | null} times in seconds and the range in µV,
+ *   null for what the scene leaves out. Null as a whole when the scene's recording isn't picked:
+ *   its times mean nothing for another one.
  */
 export function getRecordingView(scene, items) {
   const recordingPath = scene?.files.recording;
   if (!recordingPath || !items.some((item) => isSamePath(item.path, recordingPath))) return null;
   const secondsOrNull = (value) => (Number.isFinite(value) && value >= 0 ? value : null);
+  const positiveOrNull = (value) => (Number.isFinite(value) && value > 0 ? value : null);
   const { recording, topography } = scene.view;
+  const channelCount = recording?.visibleChannelCount;
   return {
     startTime: secondsOrNull(recording?.startTime),
     windowSize: secondsOrNull(recording?.windowSize),
+    timeStep: positiveOrNull(recording?.timeStep),
     snapshotTime: secondsOrNull(recording?.snapshotTime),
-    range: Number.isFinite(recording?.range) && recording.range > 0 ? recording.range : null,
+    range: positiveOrNull(recording?.range),
+    visibleChannelCount: Number.isInteger(channelCount) ? positiveOrNull(channelCount) : null,
+    stacked: recording?.stacked === true,
     topographyEnabled: topography?.enabled === true,
   };
 }

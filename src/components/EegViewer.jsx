@@ -197,7 +197,7 @@ export const EegViewer = ({
   isEsiChannelMatchGoodForLed = false, // true only for a *full* match — a partial match means ESI can't compute at all
   esiSeegChannelNames = [], // which of the model's own channels are matched by name but themselves typed SEEG — explains an amber/disabled state a bare match count can't
   droppedMontage = null, // {fileName, rows, channelTypes} — owned by PatientView (useEegFileIntake), the last .mtg file dropped, or {templateId} for a scene's montage template; applied once per new drop
-  recordingView = null, // {startTime, windowSize, snapshotTime, range, topographyEnabled} — how a scene shows this recording (see getRecordingView); starting values, so only read on mount
+  recordingView = null, // how a scene shows this recording, e.g. {startTime, windowSize, range, ...} (see getRecordingView); starting values, so only read on mount
   onElecPosFile,
   onElectrodeSnapshotChange,
   onChannelSnapshotChange,
@@ -262,6 +262,8 @@ export const EegViewer = ({
     channelAreaHeight,
     initialStartTime: recordingView?.startTime,
     initialWindowSize: recordingView?.windowSize,
+    initialShiftTimeStepSize: recordingView?.timeStep,
+    initialVisibleChannelCount: recordingView?.visibleChannelCount,
     initialYScale: recordingView?.range,
   });
 
@@ -342,7 +344,7 @@ export const EegViewer = ({
   const [montageVisible, setMontageVisible] = useState(false);
 
   // Toggle stacked vs unStacked EEG plot
-  const [eegIsStacked, setEegIsStacked] = useState(false);
+  const [eegIsStacked, setEegIsStacked] = useState(recordingView?.stacked ?? false);
 
   // Index into displayRows the cursor is nearest to in the stacked overlay — null when
   // nothing's focused. Converted from uPlot's 1-based onSeriesFocus index right where it's

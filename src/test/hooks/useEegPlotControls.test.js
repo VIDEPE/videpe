@@ -67,6 +67,30 @@ describe('useEegPlotControls — initial y-scale', () => {
   });
 });
 
+describe('useEegPlotControls — initial time step', () => {
+  it('starts at the given time step, kept between 1 s and the window size', () => {
+    const { result } = setup({ initialShiftTimeStepSize: 2.5 });
+    expect(result.current.shiftTimeStepSize).toBe(2.5);
+    expect(result.current.shiftTimeStepSizeStr).toBe('2.5');
+    const step = (params) => setup(params).result.current.shiftTimeStepSize;
+    expect(step({ initialWindowSize: 10, initialShiftTimeStepSize: 15 })).toBe(10);
+    expect(step({ initialShiftTimeStepSize: 0.2 })).toBe(1);
+  });
+});
+
+describe('useEegPlotControls — initial visible channel count', () => {
+  it('starts at the given count, within the recording and the plot height', () => {
+    const { result } = setup({ channelCount: 64, initialVisibleChannelCount: 8 });
+    expect(result.current.visibleChannelCount).toBe(8);
+    expect(result.current.visibleChannelCountStr).toBe('8');
+    const count = (params) => setup(params).result.current.visibleChannelCount;
+    expect(count({ channelCount: 5, initialVisibleChannelCount: 8 })).toBe(5);
+    expect(
+      count({ channelCount: 64, channelAreaHeight: 120, initialVisibleChannelCount: 30 })
+    ).toBe(10); // 12 px per channel
+  });
+});
+
 describe('useEegPlotControls — updateWindowSize', () => {
   it('clamps to tMax and rounds to 1 decimal', () => {
     const { result } = setup({ tMax: 30.123456 });

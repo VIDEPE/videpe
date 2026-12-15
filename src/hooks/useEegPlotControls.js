@@ -35,6 +35,10 @@ const clampYScale = (value) => {
  *   seconds; null for the start. Only read on mount, like initialWindowSize.
  * @param {number|null} [params.initialWindowSize] - the window size a scene opens it with, in
  *   seconds; null for the default.
+ * @param {number|null} [params.initialShiftTimeStepSize] - the time step a scene opens it with,
+ *   in seconds; null for the default.
+ * @param {number|null} [params.initialVisibleChannelCount] - how many channels a scene shows at
+ *   once; null for the default.
  * @param {number|null} [params.initialYScale] - the y-range a scene opens it with, in µV; null
  *   for the default.
  * @returns {Object} The current display state, plus the functions/handlers to drive it:
@@ -68,10 +72,13 @@ export function useEegPlotControls({
   channelAreaHeight,
   initialStartTime = null,
   initialWindowSize = null,
+  initialShiftTimeStepSize = null,
+  initialVisibleChannelCount = null,
   initialYScale = null,
 }) {
   // ── Visible channel count ────────────────────────────────────────────────
-  const defaultVisibleChannelCount = 20;
+  // Capped to what fits by the re-clamp below, on the first render too
+  const defaultVisibleChannelCount = initialVisibleChannelCount ?? 20;
   const [visibleChannelCount, setVisibleChannelCount] = useState(defaultVisibleChannelCount);
   const [visibleChannelCountStr, setVisibleChannelCountStr] = useState(
     String(defaultVisibleChannelCount)
@@ -101,7 +108,12 @@ export function useEegPlotControls({
 
   // ── Time step (pan increment) ────────────────────────────────────────────
   // Never larger than the window, also when a scene opens with a small one
-  const defaultShiftTimeStepSize = initialWindowSize === null ? 5 : Math.min(5, defaultWindowSize);
+  const clampShiftTimeStepSize = (value, maxSize) =>
+    Math.max(1, Math.min(maxSize, Math.round(value * 10) / 10));
+  const defaultShiftTimeStepSize =
+    initialWindowSize === null && initialShiftTimeStepSize === null
+      ? 5
+      : clampShiftTimeStepSize(initialShiftTimeStepSize ?? 5, defaultWindowSize);
   const [shiftTimeStepSize, setShiftTimeStepSize] = useState(defaultShiftTimeStepSize);
   const [shiftTimeStepSizeStr, setShiftTimeStepSizeStr] = useState(
     String(defaultShiftTimeStepSize)
@@ -139,7 +151,7 @@ export function useEegPlotControls({
     }
   };
   const updateShiftTimeStepSize = (newVal) => {
-    const clamped = Math.max(1, Math.min(windowSize, Math.round(newVal * 10) / 10));
+    const clamped = clampShiftTimeStepSize(newVal, windowSize);
     setShiftTimeStepSize(clamped);
     setShiftTimeStepSizeStr(String(clamped));
   };
@@ -184,7 +196,7 @@ export function useEegPlotControls({
     setShiftTimeStepSizeStr(e.target.value);
     const val = Number(e.target.value);
     if (e.target.value !== '' && !isNaN(val))
-      setShiftTimeStepSize(Math.max(1, Math.min(windowSize, Math.round(val * 10) / 10)));
+      setShiftTimeStepSize(clampShiftTimeStepSize(val, windowSize));
   };
   const onShiftTimeStepBlur = () =>
     updateShiftTimeStepSize(Number(shiftTimeStepSizeStr) || shiftTimeStepSize);
