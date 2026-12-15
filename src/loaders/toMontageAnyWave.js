@@ -1,3 +1,5 @@
+import { resolveRowFilters } from '@/utils/eegFilters';
+
 const TYPE_LABEL = { eeg: 'EEG', seeg: 'SEEG', other: 'Other' };
 
 // Minimal XML-attribute/text escaping so a channel name containing &, <, >, or " can't
@@ -21,20 +23,24 @@ function escapeXml(value) {
  * @param {Record<string, {type: 'eeg'|'seeg'|'other', bad: boolean}>} channelSettings
  *   The draft channel-selection state — only each row's `channel`'s `type` is read from
  *   here; `bad` isn't part of the AnyWave format and is ignored.
+ * @param {Record<string, {highPass: number|null, lowPass: number|null, notch: number|null}>} [globalFilters]
+ *   The global filters per channel type. The file gets each row's effective filters: a row
+ *   without its own value gets its type's global one.
  * @returns {string} AnyWave montage XML text, ready for downloadTextFile.
  */
-export function toAnyWaveMontage(rows, channelSettings) {
+export function toAnyWaveMontage(rows, channelSettings, globalFilters) {
   const channelsXml = rows
     .map((row) => {
-      const type = TYPE_LABEL[channelSettings[row.channel]?.type ?? 'eeg'];
+      const type = channelSettings[row.channel]?.type ?? 'eeg';
+      const { highPass, lowPass, notch } = resolveRowFilters(row, globalFilters?.[type]);
       // AnyWave always writes a <filters> element, using -1 for an off highPass/lowPass
       // and 0 for an off notch — see parseAnyWaveMontage for the matching off-sentinels.
       return [
         `  <Channel name="${escapeXml(row.channel)}">`,
-        `    <type>${type}</type>`,
+        `    <type>${TYPE_LABEL[type]}</type>`,
         `    <reference>${escapeXml(row.reference ?? '')}</reference>`,
         `    <color>${escapeXml(row.color ?? '')}</color>`,
-        `    <filters highPass="${row.highPass ?? -1}" lowPass="${row.lowPass ?? -1}" notch="${row.notch ?? 0}"/>`,
+        `    <filters highPass="${highPass ?? -1}" lowPass="${lowPass ?? -1}" notch="${notch ?? 0}"/>`,
         `  </Channel>`,
       ].join('\n');
     })

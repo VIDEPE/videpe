@@ -1,6 +1,13 @@
-import { useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { indexBidsFiles, needsSelection } from '@/utils/indexBidsFiles';
+import {
+  getImagingView,
+  getPanelLayout,
+  getRecordingView,
+  getSceneImages,
+  readScenes,
+} from '@/utils/videpeScene';
 import { isEegRecordingFile } from '@/utils/launchFiles';
 import { sortDroppedFiles } from '@/utils/sortDroppedFiles';
 
@@ -12,10 +19,14 @@ import { sortDroppedFiles } from '@/utils/sortDroppedFiles';
  * @param {boolean} options.isEegLoaded - a recording is shown; a new recording is then skipped.
  * @param {(files: File[]) => Promise} options.handleEegFiles - useEegFileIntake's handler
  *   (recording, electrode positions, inverse solutions, montages).
- * @param {(files: File[]) => Promise} options.loadImagingFiles - loads imaging into the empty
- *   Neuroimaging panel.
+ * @param {(templateId: string) => void} options.handleMontageTemplate - applies a bundled montage
+ *   template, for a scene that names one (from useEegFileIntake).
+ * @param {(files: File[], sceneImages: Object[]) => Promise} options.loadImagingFiles - loads
+ *   imaging into the empty Neuroimaging panel. `sceneImages`: the images among the files that a
+ *   scene lists, with their settings (see getSceneImages).
  * @param {{ current: ((files: File[]) => Promise) | null }} options.appendImagingFilesRef - set by
- *   NiiViewer to its own handler, which adds layers to the ones already shown.
+ *   NiiViewer to its own handler, which adds layers to the ones already shown. Takes the same
+ *   arguments as loadImagingFiles.
  * @param {boolean} options.isImagingLoaded - NiiViewer is shown, so imaging is appended.
  * @returns {Object}
  *   - `handleFiles(items)`: the onFiles for every drop zone, taking the zone's { file, path }
@@ -23,20 +34,49 @@ import { sortDroppedFiles } from '@/utils/sortDroppedFiles';
  *     loading, or once the selection screen is opened.
  *   - `selectionIndex`: the BIDS index for the selection screen (BidsSelectionDialog), or null
  *     while it's closed.
- *   - `handleSelectionLoad(items)` / `handleSelectionCancel()`: the screen's Load and Cancel.
+ *   - `recordingView`: how the scene shows the recording it loaded (see getRecordingView), or null
+ *     for a recording loaded without a scene; for EegViewer.
+ *   - `clearRecordingView()`: for when the recording is reset.
+ *   - `imagingView`: how the last opened scene shows the Neuroimaging panel (see getImagingView), or
+ *     null; for NiiViewer.
+ *   - `clearImagingView()`: for when that panel is reset.
+ *   - `panelLayout`: how the last opened scene divides the screen (see getPanelLayout), or null
+ *     before any scene; for SplitPane.
+ *   - `getFilePath(file)`: a dropped file's path, relative to the dataset's root, for saving a
+ *     scene. Just its name for a file that wasn't dropped or picked in a drop zone.
+ *   - `handleSelectionLoad(items, scene, montageTemplate)` / `handleSelectionCancel()`: the
+ *     screen's Load (see BidsSelectionDialog's onLoad) and Cancel.
  */
 export function useFileIntake({
   isEegLoaded,
   handleEegFiles,
+  handleMontageTemplate,
   loadImagingFiles,
   appendImagingFilesRef,
   isImagingLoaded,
 }) {
   // The BIDS index of a drop that offers a choice, while the selection screen shows it
   const [selectionIndex, setSelectionIndex] = useState(null);
+  const [recordingView, setRecordingView] = useState(null);
+  const [imagingView, setImagingView] = useState(null);
+  const [panelLayout, setPanelLayout] = useState(null);
 
-  // Sends the items to the viewers that open them
-  const loadItems = async (items) => {
+  // Where each dropped file was in its dataset: a File only knows its own name
+  const filePathsRef = useRef(new WeakMap());
+  const getFilePath = useCallback((file) => filePathsRef.current.get(file) ?? file.name, []);
+
+  // Loads the EEG files. A recording's view is set before it loads, as EegViewer starts with it,
+  // and dropped again if it fails, so a later recording doesn't get it
+  const loadEegFiles = async (files, view) => {
+    const hasRecording = files.some((file) => isEegRecordingFile(file.name));
+    if (hasRecording) setRecordingView(view);
+    const isLoaded = await handleEegFiles(files);
+    if (hasRecording && !isLoaded) setRecordingView(null);
+  };
+
+  // Sends the items to the viewers that open them; the scene they were picked through (if any)
+  // gives its images their settings and its recording its time position
+  const loadItems = async (items, scene = null) => {
     // The viewers only need the Files; the paths were for choosing what to load (BIDS)
     const files = items.map((item) => item.file);
 
@@ -50,11 +90,15 @@ export function useFileIntake({
       : [];
     const eegToLoad = eegFiles.filter((file) => !skippedRecordings.includes(file));
 
+    // Images loaded without a scene don't get the view of an earlier one
+    if (scene || imagingFiles.length > 0) setImagingView(getImagingView(scene));
+    if (scene) setPanelLayout(getPanelLayout(scene, items));
+
     // Both viewers load at the same time; their promises are awaited at the end
     const loads = [];
 
     // handleEegFiles keeps the last of each companion type and waits for a recording's missing files
-    if (eegToLoad.length > 0) loads.push(handleEegFiles(eegToLoad));
+    if (eegToLoad.length > 0) loads.push(loadEegFiles(eegToLoad, getRecordingView(scene, items)));
 
     // Tell the user why the recording didn't load, and how to load it instead
     if (skippedRecordings.length > 0) {
@@ -67,10 +111,11 @@ export function useFileIntake({
 
     // Imaging is added to what's already shown (NiiViewer's own handler), or loaded fresh
     if (imagingFiles.length > 0) {
+      const sceneImages = getSceneImages(scene, items);
       loads.push(
         isImagingLoaded
-          ? appendImagingFilesRef.current?.(imagingFiles)
-          : loadImagingFiles(imagingFiles)
+          ? appendImagingFilesRef.current?.(imagingFiles, sceneImages)
+          : loadImagingFiles(imagingFiles, sceneImages)
       );
     }
 
@@ -91,23 +136,52 @@ export function useFileIntake({
   };
 
   // A BIDS drop that offers a choice (several recordings, subjects or sessions, derivatives, or
-  // many images) opens the selection screen; everything else loads straight away
+  // many images), or a folder with a scene, opens the selection screen; everything else loads
+  // straight away
   const handleFiles = async (items) => {
     const index = indexBidsFiles(items);
+    const prefix = index.root ? `${index.root}/` : '';
+    for (const { file, path } of items) {
+      const isInRoot = path.startsWith(prefix);
+      filePathsRef.current.set(file, isInRoot ? path.slice(prefix.length) : path);
+    }
     if (needsSelection(index)) {
-      setSelectionIndex(index);
+      // The scene files are read first (they're tiny), so the screen can show their names
+      setSelectionIndex(await readScenes(index));
+      return;
+    }
+    if (index.scenes.length > 0 && index.files.length === 0) {
+      toast('A scene only lists its files: drop the folder with the scene and its data.', {
+        icon: '⚠️',
+      });
       return;
     }
     await loadItems(items);
   };
 
   // The selection screen's Load: closes it and loads the picked items
-  const handleSelectionLoad = async (items) => {
+  const handleSelectionLoad = async (items, scene, montageTemplate) => {
     setSelectionIndex(null);
-    await loadItems(items);
+    // Before the recording, like a montage file: EegViewer applies it once it shows the recording
+    if (montageTemplate) handleMontageTemplate(montageTemplate);
+    await loadItems(items, scene);
   };
 
   const handleSelectionCancel = () => setSelectionIndex(null);
 
-  return { handleFiles, selectionIndex, handleSelectionLoad, handleSelectionCancel };
+  const clearRecordingView = () => setRecordingView(null);
+  const clearImagingView = () => setImagingView(null);
+
+  return {
+    handleFiles,
+    selectionIndex,
+    recordingView,
+    clearRecordingView,
+    imagingView,
+    clearImagingView,
+    panelLayout,
+    getFilePath,
+    handleSelectionLoad,
+    handleSelectionCancel,
+  };
 }

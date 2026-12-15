@@ -25,6 +25,10 @@ export const MAX_BUFFER_BYTES = 128 * 1024 * 1024;
 // threshold could exceed the actual margin and `covered` would never be true.
 const RELOAD_MARGIN_FRACTION = RELOAD_MARGIN_WINDOWS / N_BUFFER_WINDOWS;
 
+// Seconds loaded on each side of a single time point (see loadBufferAround): enough to filter the
+// value there with a high-pass down to 0.1 Hz (see getSettlingSampleCount in eegFilters.js).
+const TIMEPOINT_MARGIN_SECONDS = 60;
+
 // Throttle interval for reload triggers — see the `pendingTimerRef` comment below.
 const RELOAD_DEBOUNCE_MS = 150;
 
@@ -36,13 +40,30 @@ const clamp = (value, lo, hi) => Math.max(lo, Math.min(hi, value));
 // MAX_BUFFER_BYTES for this recording's channel count and sample rate. Floors
 // at 0 — the visible window itself is always loaded, even if it alone exceeds
 // the budget.
-const computeMargin = (provider, windowSize) => {
-  const desiredMargin = N_BUFFER_WINDOWS * windowSize;
+const computeMargin = (provider, windowSize, desiredMargin = N_BUFFER_WINDOWS * windowSize) => {
   const maxTotalSeconds =
     MAX_BUFFER_BYTES / (BYTES_PER_SAMPLE * provider.fs * provider.channelNames.length);
   const maxMargin = Math.max(0, (maxTotalSeconds - windowSize) / 2);
   return Math.min(desiredMargin, maxMargin);
 };
+
+/**
+ * Loads the data around one time point, for the voltage snapshot of a moment that the buffer
+ * below doesn't hold.
+ *
+ * @param {{ channelNames: string[], fs: number, tMax: number, getChunk: Function }} provider -
+ *   the recording.
+ * @param {number} time - the time point in seconds.
+ * @param {AbortSignal} [signal] - cancels the load, which then rejects with an AbortError.
+ * @returns {Promise<{ timestamps: Float32Array, channels: Float32Array[] }>} up to a minute on
+ *   each side, less at the recording's ends or when it would take more than MAX_BUFFER_BYTES.
+ */
+export function loadBufferAround(provider, time, signal) {
+  const margin = computeMargin(provider, 0, TIMEPOINT_MARGIN_SECONDS);
+  const start = clamp(time - margin, 0, provider.tMax);
+  const end = clamp(time + margin, 0, provider.tMax);
+  return provider.getChunk(start, end, signal);
+}
 
 /**
  * Loads and maintains a buffer of EEG data around the currently visible

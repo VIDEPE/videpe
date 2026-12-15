@@ -1,4 +1,4 @@
-import { useRef, useState, useEffect, useCallback } from 'react';
+import { useRef, useState, useEffect, useCallback, useImperativeHandle } from 'react';
 import { TrafficLightButtons } from './TrafficLightButtons';
 import { usePointerDrag } from '@/hooks/usePointerDrag';
 import { useDoubleClickToDefault } from '@/hooks/useSingleAndDoubleClick';
@@ -19,13 +19,37 @@ export const SplitPane = ({
   onMaximizeChange,
   onSwapChange,
   defaultSplitPercent = 50,
+  layout = null, // a scene's layout, { maximized, leftPercent, swapped } (see getPanelLayout): applied when a new object comes in, after which the user can change it
+  getLayoutRef, // hands PatientView a function that gives the current layout, for saving a scene
 }) => {
   const [splitPercent, setSplitPercent] = useState(defaultSplitPercent); // proportion of the first panel (0–100)
   const [maximized, setMaximized] = useState(null); // null | 'left' | 'right'
   const [swapped, setSwapped] = useState(false); // whether the left/right (or top/bottom) content is swapped
+  // A scene opened: take over its layout. Compared by identity, so the same scene applies again when
+  // it's opened again. Without a scene (null) nothing changes
+  const [prevLayout, setPrevLayout] = useState(null);
+  if (layout !== prevLayout) {
+    setPrevLayout(layout);
+    if (layout) {
+      const leftPercent = Math.min(
+        ROW_MAX_PCT,
+        Math.max(ROW_MIN_PCT, layout.leftPercent ?? defaultSplitPercent)
+      );
+      setMaximized(layout.maximized);
+      setSwapped(layout.swapped ?? false);
+      // splitPercent is the size of the panel shown first, which is the right one when swapped
+      setSplitPercent(layout.swapped ? 100 - leftPercent : leftPercent);
+    }
+  }
   const [isColumn, setIsColumn] = useState(
     () => typeof window !== 'undefined' && window.innerWidth < COLUMN_BREAKPOINT
   ); // true on narrow viewports — panels stack vertically instead of side by side
+
+  useImperativeHandle(getLayoutRef, () => () => ({
+    maximized,
+    leftPercent: swapped ? 100 - splitPercent : splitPercent,
+    swapped,
+  }));
 
   const containerRef = useRef(null); // for measuring dimensions and mouse/touch position during drag
   const leftPanelRef = useRef(null); // for directly updating panel sizes during drag without triggering React re-renders
@@ -36,6 +60,9 @@ export const SplitPane = ({
   const isColumnRef = useRef(isColumn); // mirrors isColumn for use inside rAF callbacks
 
   // Keep refs in sync with state so rAF callbacks always read current values
+  useEffect(() => {
+    splitPercentRef.current = splitPercent; // also after a reset or a scene, or a still click on the divider restores the dragged split
+  }, [splitPercent]);
   useEffect(() => {
     swappedRef.current = swapped;
   }, [swapped]);
@@ -114,13 +141,8 @@ export const SplitPane = ({
   const { handleDragStart: handleSplitDragStart, isDragging: isSplitResizing } =
     usePointerDrag(startSplitDrag);
 
-  // Back to the default split; the ref too, or a later still click restores the dragged split
-  const resetSplit = (percent) => {
-    splitPercentRef.current = percent;
-    setSplitPercent(percent);
-  };
   // Counts clicks instead of using onDoubleClick: a double tap on a touchscreen sends no dblclick
-  const handleSplitReset = useDoubleClickToDefault(resetSplit, defaultSplitPercent);
+  const handleSplitReset = useDoubleClickToDefault(setSplitPercent, defaultSplitPercent);
 
   const toggleMaximize = (side) => setMaximized((prev) => (prev === side ? null : side));
 

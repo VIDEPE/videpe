@@ -16,6 +16,8 @@ The selection screen hands back a list of files, which goes through the same rou
 
 ### When the screen opens
 
+A drop with a [scene](scenes.md) (`*.videpe.json`) and data always opens the screen, also when it isn't a BIDS dataset. All its files are then in one group, "All files", instead of per subject. The rest of this section is about drops without a scene.
+
 Only a drop with a `sub-*` folder counts as BIDS. Loose files with BIDS names (e.g. `sub-01_T1w.nii.gz` on its own) are a plain drop and load as before.
 
 A BIDS drop opens the screen when its structure offers a choice:
@@ -29,7 +31,7 @@ Otherwise everything loads at once. Two electrode files for one recording don't 
 
 ### What the screen shows
 
-One subject and session at a time. On the left the subjects, each with its sessions. On the right that session's files:
+One subject and session at a time. On the left the scenes (if any), and below them the subjects, each with its sessions. Picking a scene selects its files (see [scenes-development.md](scenes-development.md)). On the right that session's files:
 
 - **EEG Recording**: one at most, or None. Grouped in folders per source and datatype folder (e.g. `prep · derivatives · eeg`, `raw · ieeg`); only the folder of the selected recording starts open.
 - **Companions** of the chosen recording: electrodes, inverse solution and montage, each a dropdown with None. Only files of the recording's subject, session and datatype folder are offered.
@@ -37,7 +39,7 @@ One subject and session at a time. On the left the subjects, each with its sessi
 
 Files without a session (e.g. an `anat/` shared by all sessions) belong to every session of their subject. The footer sums up what Load will load: the number of EEG and imaging files and their total size.
 
-Left out of the screen: dataset-level files (`README`, `participants.tsv`, `code/`), `.tsv` and `.json` files (sidecars and tables) and photos (`.jpg`, `.png`, …). A loose drop does load photos, since NiiVue shows them.
+Left out of the screen: montages saved with a scene (only that scene uses them), dataset-level files (`README`, `participants.tsv`, `code/`), `.tsv` and `.json` files (sidecars and tables) and photos (`.jpg`, `.png`, …). A loose drop does load photos, since NiiVue shows them.
 
 ### What's pre-selected
 

@@ -17,6 +17,7 @@
 //   - urls are unique, and every entry's settings.url matches its own url
 //   - image volumes come before meshes/connectomes (stable — each group keeps its own order)
 //   - meshXRay is shared: equal across every mesh/connectome entry
+//   - at most one entry is expanded (its card is open)
 //
 // State shape:
 //   { entries: [{ url, layer, settings }], lastEsiVolumeMode }
@@ -36,9 +37,13 @@
 //                  the ESI layer in connectome mode ({ nodes, edges: [], boundMin, boundMax }),
 //                  or a .jcon/.json file (no nodes/edges here — they're read from its url)
 //                The ESI layer in volume mode is an image volume carrying its raw NIfTI `bytes`.
+//              A dropped file's layer also has `files`: the File(s) it came from (a DICOM series
+//              has many), for saving a scene.
+//              A file layer loaded through a scene also has `initialSettings`: the settings saved
+//              in that scene, which replace the defaults below when its entry is made.
 //   settings — how to show it: what the user changes on the card. Created by
 //              getInitialLayerSettings, e.g.
-//                { url, visible: true, opacity: 0.6, colormap: 'gray', invert: false,
+//                { url, visible: true, expanded: false, opacity: 0.6, colormap: 'gray', invert: false,
 //                  showColorbar: false, cal_min: 0, cal_max: 1, meshXRay: 0.75,
 //                  nodeScale: 4, edgeScale: 0.5 }
 //              plus `isEsiVolume` (ESI only: Connectome/Volume toggle) and
@@ -63,8 +68,9 @@ import {
 export const LOAD_FILE_LAYERS = 'LOAD_FILE_LAYERS'; // { layers } — replace all file layers, keep electrode/ESI
 export const APPEND_FILE_LAYERS = 'APPEND_FILE_LAYERS'; // { layers } — add file layers after the existing ones
 export const REMOVE_LAYERS = 'REMOVE_LAYERS'; // { urls }
-export const SYNC_GENERATED_LAYER = 'SYNC_GENERATED_LAYER'; // { url, layer } — make a generated layer's entry match `layer`: add / replace / (layer null) remove
+export const SYNC_GENERATED_LAYER = 'SYNC_GENERATED_LAYER'; // { url, layer, initialSettings } — make a generated layer's entry match `layer`: add (with a scene's initialSettings, if any) / replace / (layer null) remove
 export const REORDER = 'REORDER'; // { urls } — new display order
+export const PLACE_ESI_VOLUME = 'PLACE_ESI_VOLUME'; // { position } — a scene's place for the ESI volume among the images, from 1
 export const UPDATE_SETTINGS = 'UPDATE_SETTINGS'; // { url, patch }
 
 // Generated layers: not loaded from files but built in memory (today from EEG data),
@@ -117,8 +123,9 @@ function currentMeshXRay(entries) {
 }
 
 /**
- * Builds new entries, with default settings, for layers joining the list. Every default is
- * created here — callers never seed their own fallback.
+ * Builds new entries for layers joining the list, with default settings, or a scene's where the
+ * layer has them (`initialSettings`). Every default is created here — callers never seed their
+ * own fallback.
  *
  * @param {Array} layers - the layers to wrap in entries.
  * @param {number} startIndex - the position the first of them takes among all layers; only the
@@ -134,8 +141,54 @@ function makeEntries(layers, startIndex, state, entriesForXRay) {
     // The ESI layer's mode (and its 0.9 volume-mode opacity) follows the last chosen mode.
     const isEsiVolumeMode = layer.url === ESI_LAYER_URL ? state.lastEsiVolumeMode : undefined;
     const [settings] = getInitialLayerSettings([layer], startIndex + i, isEsiVolumeMode, meshXRay);
-    return { url: layer.url, layer, settings };
+    return { url: layer.url, layer, settings: { ...settings, ...layer.initialSettings } };
   });
+}
+
+/**
+ * Keeps meshXRay shared when layers from a scene join: the scene's value goes to every mesh and
+ * connectome, also those already there.
+ *
+ * @param {Array} entries - all entries, the new ones included.
+ * @param {Array} layers - the new layers.
+ * @returns {Array} the entries, unchanged when no new mesh or connectome brings a meshXRay.
+ */
+function shareSceneMeshXRay(entries, layers) {
+  const meshXRay = layers
+    .filter((layer) => !isImageVolumeLayer(layer))
+    .map((layer) => layer.initialSettings?.meshXRay)
+    .find((value) => value !== undefined);
+  return withMeshXRay(entries, meshXRay);
+}
+
+// The entries with this meshXRay on every mesh and connectome; unchanged when it's undefined
+function withMeshXRay(entries, meshXRay) {
+  if (meshXRay === undefined) return entries;
+  return entries.map((entry) =>
+    isImageVolumeLayer(entry.layer)
+      ? entry
+      : { ...entry, settings: { ...entry.settings, meshXRay } }
+  );
+}
+
+/**
+ * Keeps one card open when a scene's layers join: the one already open, else the first.
+ *
+ * @param {Array} entries - all entries, the new ones included.
+ * @param {Array} previousEntries - the entries before the new ones joined.
+ * @returns {Array} the entries, unchanged when no more than one is expanded.
+ */
+function withOneExpanded(entries, previousEntries) {
+  const expanded = entries.filter((entry) => entry.settings.expanded);
+  if (expanded.length <= 1) return entries;
+  const wasExpanded = (entry) =>
+    previousEntries.some((prev) => prev.url === entry.url && prev.settings.expanded);
+  const open = expanded.find(wasExpanded) ?? expanded[0];
+  return entries.map((entry) =>
+    entry === open || !entry.settings.expanded
+      ? entry
+      : { ...entry, settings: { ...entry.settings, expanded: false } }
+  );
 }
 
 /**
@@ -154,7 +207,7 @@ function makeEntries(layers, startIndex, state, entriesForXRay) {
 function withEntries(state, entries) {
   const volumes = entries.filter((entry) => isImageVolumeLayer(entry.layer));
   const others = entries.filter((entry) => !isImageVolumeLayer(entry.layer));
-  return { ...state, entries: [...volumes, ...others] };
+  return { ...state, entries: withOneExpanded([...volumes, ...others], state.entries) };
 }
 
 // ─── Reducer ────────────────────────────────────────────────────────────────────
@@ -180,12 +233,12 @@ export function layerReducer(state, action) {
       const kept = state.entries.filter((entry) => isGeneratedLayerUrl(entry.url));
       // New file layers start at index 0, so the first one is fully opaque again.
       const fileEntries = makeEntries(action.layers, 0, state, kept);
-      return withEntries(state, [...fileEntries, ...kept]);
+      return withEntries(state, shareSceneMeshXRay([...fileEntries, ...kept], action.layers));
     }
 
     case APPEND_FILE_LAYERS: {
       const added = makeEntries(action.layers, state.entries.length, state, state.entries);
-      return withEntries(state, [...state.entries, ...added]);
+      return withEntries(state, shareSceneMeshXRay([...state.entries, ...added], action.layers));
     }
 
     case REMOVE_LAYERS: {
@@ -200,7 +253,7 @@ export function layerReducer(state, action) {
     }
 
     case SYNC_GENERATED_LAYER: {
-      const { url, layer } = action;
+      const { url, layer, initialSettings = {} } = action;
       const index = state.entries.findIndex((entry) => entry.url === url);
       if (!layer) {
         // Nothing to show — remove the entry, or leave state as-is if there wasn't one.
@@ -211,9 +264,17 @@ export function layerReducer(state, action) {
         );
       }
       if (index === -1) {
-        // First appearance — append with fresh defaults.
-        const added = makeEntries([layer], state.entries.length, state, state.entries);
-        return withEntries(state, [...state.entries, ...added]);
+        // First appearance — append with fresh defaults, or a scene's settings where given. Its
+        // ESI mode counts as the last chosen one, so the defaults and a later delete follow it.
+        const { isEsiVolume = state.lastEsiVolumeMode } = initialSettings;
+        const base = { ...state, lastEsiVolumeMode: isEsiVolume };
+        const [entry] = makeEntries([layer], state.entries.length, base, state.entries);
+        const added = { ...entry, settings: { ...entry.settings, ...initialSettings } };
+        // An ESI layer in connectome mode arrives as a volume first (the mode is only known once
+        // this entry exists), but already counts as a mesh here
+        const isMesh = !isImageVolumeLayer(layer) || (url === ESI_LAYER_URL && !isEsiVolume);
+        const sceneMeshXRay = isMesh ? initialSettings.meshXRay : undefined;
+        return withEntries(base, withMeshXRay([...state.entries, added], sceneMeshXRay));
       }
       // Same object — data unchanged, nothing to do.
       if (state.entries[index].layer === layer) return state;
@@ -232,6 +293,17 @@ export function layerReducer(state, action) {
       return withEntries(state, [...reordered, ...rest]);
     }
 
+    case PLACE_ESI_VOLUME: {
+      const esi = selectEntry(state, ESI_LAYER_URL);
+      // No ESI, or it's a connectome: those always come after the images
+      if (!esi || !isImageVolumeLayer(esi.layer)) return state;
+      const others = state.entries.filter((entry) => entry !== esi);
+      const imageCount = others.filter((entry) => isImageVolumeLayer(entry.layer)).length;
+      const index = Math.min(action.position - 1, imageCount); // last, with fewer images
+      if (state.entries[index] === esi) return state;
+      return withEntries(state, [...others.slice(0, index), esi, ...others.slice(index)]);
+    }
+
     case UPDATE_SETTINGS: {
       const { url, patch } = action;
       if (!state.entries.some((entry) => entry.url === url)) return state;
@@ -239,6 +311,8 @@ export function layerReducer(state, action) {
       const entries = state.entries.map((entry) => {
         let settings = entry.settings;
         if (entry.url === url) settings = { ...settings, ...ownPatch };
+        // Opening a card closes the one that was open
+        else if (patch.expanded && settings.expanded) settings = { ...settings, expanded: false };
         // meshXRay maps to one scene-global NiiVue option, so it's written onto every
         // mesh/connectome entry — not just the one whose slider moved — or their cards drift.
         if (meshXRay !== undefined && !isImageVolumeLayer(entry.layer)) {

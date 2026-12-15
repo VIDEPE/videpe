@@ -16,7 +16,11 @@ import {
   isAnyColorbarActive,
   makeRandomColormap,
   applyColormap,
+  cleanLayerSettings,
+  getInitialLayerSettings,
+  getSavedLayerSettings,
   MAX_RANDOM_COLORMAP_LABELS,
+  ELECTRODE_LAYER_URL,
   ESI_LAYER_URL,
   computeAzimuthElevation,
   rotateViews,
@@ -187,6 +191,51 @@ describe('fractionToCalValue', () => {
   });
 });
 
+describe('cleanLayerSettings', () => {
+  it('keeps every setting a layer card can hold', () => {
+    const settings = {
+      visible: false,
+      opacity: 0.5,
+      colormap: 'randomised',
+      invert: true,
+      showColorbar: true,
+      cal_min: 0.2,
+      cal_max: 0.8,
+      meshXRay: 0,
+      nodeScale: 2,
+      edgeScale: 0.1,
+      isEsiVolume: false, // ESI card only
+      electrodeDisplayMode: 'hfo_rate', // electrodes card only
+    };
+    expect(cleanLayerSettings(settings)).toEqual(settings);
+  });
+
+  it('drops unknown settings and values the cards could not show', () => {
+    expect(
+      cleanLayerSettings({
+        url: 'blob:other',
+        opacity: 1.5,
+        meshXRay: '0.5',
+        cal_min: -1,
+        nodeScale: 0,
+        visible: 'yes',
+        isEsiVolume: 1,
+        electrodeDisplayMode: null,
+        colormap: 'hot', // a NiiVue colormap the dropdown doesn't offer
+      })
+    ).toEqual({});
+    expect(cleanLayerSettings({ cal_min: 0.8, cal_max: 0.2, invert: true })).toEqual({
+      invert: true,
+    });
+  });
+
+  it('is empty for settings that are left out or not an object', () => {
+    expect(cleanLayerSettings(undefined)).toEqual({});
+    expect(cleanLayerSettings(null)).toEqual({});
+    expect(cleanLayerSettings('gray')).toEqual({});
+  });
+});
+
 describe('computeAzimuthElevation', () => {
   // NiiVue azimuths wrap around (-270 and 90 are the same camera position) — fold into
   // [0, 360) so the expectations below can use NiiVue's canonical values.
@@ -309,5 +358,65 @@ describe('rotateViews', () => {
 
     expect(() => rotateViews([null, nvA, undefined], POSITION)).not.toThrow();
     expect(nvA.setRenderAzimuthElevation).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('getSavedLayerSettings', () => {
+  const settingsFor = (layer, changes = {}) => {
+    const [settings] = getInitialLayerSettings([{ url: 'a', ...layer }]);
+    return getSavedLayerSettings(layer, { ...settings, ...changes });
+  };
+
+  it("gives only the settings the layer's card has", () => {
+    expect(settingsFor({ type: 'PET' }, { expanded: true })).toEqual({
+      visible: true,
+      expanded: true,
+      opacity: 1,
+      colormap: expect.any(String),
+      invert: false,
+      showColorbar: false,
+      cal_min: 0,
+      cal_max: 1,
+    });
+    expect(Object.keys(settingsFor({ kind: 'mesh' }))).toEqual(['visible', 'meshXRay']);
+    expect(Object.keys(settingsFor({ kind: 'connectome' }))).toEqual([
+      'visible',
+      'meshXRay',
+      'nodeScale',
+      'edgeScale',
+    ]);
+  });
+
+  it("adds the electrodes' metric and colorbar, and the ESI's mode and threshold", () => {
+    const electrodes = { url: ELECTRODE_LAYER_URL, kind: 'connectome' };
+    expect(Object.keys(settingsFor(electrodes))).toEqual([
+      'visible',
+      'meshXRay',
+      'nodeScale',
+      'edgeScale',
+      'electrodeDisplayMode',
+      'showColorbar',
+    ]);
+    const esiConnectome = settingsFor(
+      { url: ESI_LAYER_URL, kind: 'connectome' },
+      { isEsiVolume: false }
+    );
+    expect(esiConnectome).toMatchObject({ isEsiVolume: false, cal_min: 0.01, cal_max: 1 });
+    expect(esiConnectome).not.toHaveProperty('colormap');
+    const esiVolume = settingsFor({ url: ESI_LAYER_URL, kind: 'volume' }, { isEsiVolume: true });
+    expect(esiVolume).toMatchObject({ isEsiVolume: true, cal_min: 0.01 });
+    expect(esiVolume).toHaveProperty('colormap');
+  });
+
+  it('are all settings a scene can load', () => {
+    const layers = [
+      { type: 'PET' },
+      { url: ELECTRODE_LAYER_URL, kind: 'connectome' },
+      { url: ESI_LAYER_URL, kind: 'connectome' },
+    ];
+    for (const layer of layers) {
+      const saved = settingsFor(layer, { expanded: true, isEsiVolume: false });
+      expect(cleanLayerSettings(saved)).toEqual(saved);
+    }
   });
 });

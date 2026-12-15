@@ -11,22 +11,18 @@ import {
   DEFAULT_NODE_SCALE,
   DEFAULT_EDGE_SCALE,
   DEFAULT_MESH_XRAY,
+  NODE_SCALE_STEP,
+  NODE_SCALE_MIN,
+  NODE_SCALE_MAX,
+  EDGE_SCALE_STEP,
+  EDGE_SCALE_MIN,
+  EDGE_SCALE_MAX,
+  COLORMAP_OPTIONS,
 } from '@/utils/NiiViewer.utils';
 import { isFileConnectomeLayer } from '@/state/layerState';
 import { useDoubleClickToDefault } from '@/hooks/useSingleAndDoubleClick';
 import { emptySpaceDoubleClickProps } from '@/utils/emptySpaceDoubleClick';
 import { cn } from '@/utils/utils';
-
-// Bounds for the connectome Node/Edge size sliders. Node radius = node.sizeValue (0-1, data-
-// driven — see convertSourcePowersToConnectome) × nodeScale, so nodeScale is a plain multiplier,
-// not a 0-1 fraction like opacity — this range just covers a sensible on-screen sphere size.
-// Edge radius follows the same pattern from a typically-larger colorValue, hence the smaller range.
-const NODE_SCALE_STEP = 0.1;
-const NODE_SCALE_MIN = NODE_SCALE_STEP; // 0 makes NiiVue drop the mesh's 3D render entirely, not just shrink nodes to invisible
-const NODE_SCALE_MAX = 10;
-const EDGE_SCALE_STEP = 0.05;
-const EDGE_SCALE_MIN = EDGE_SCALE_STEP; // same NiiVue quirk as NODE_SCALE_MIN
-const EDGE_SCALE_MAX = 4;
 
 // Where a slider's default value sits along its track, as a 0-100 percent — used to place the
 // DefaultMarker tick so users can see where to drag back to.
@@ -54,21 +50,6 @@ const DefaultMarker = ({ percent }) => (
     aria-hidden="true"
   />
 );
-
-const COLORMAP_OPTIONS = [
-  { value: 'gray', label: 'Grayscale' },
-  { value: 'viridis', label: 'Viridis' },
-  { value: 'cividis', label: 'Cividis' },
-  { value: 'inferno', label: 'Inferno' },
-  { value: 'magma', label: 'Magma' },
-  { value: 'mako', label: 'Mako' },
-  { value: 'rocket', label: 'Rocket' },
-  { value: 'turbo', label: 'Turbo' },
-  { value: 'ct_skull', label: 'CT Skull' },
-  { value: 'ct_head', label: 'CT Head' },
-  { value: 'random', label: 'Random (NiiVue preset)' },
-  { value: 'randomised', label: 'Random (reshuffled each time)' },
-];
 
 const ToggleSwitch = ({ checked, disabled, onChange, 'aria-label': ariaLabel, title }) => (
   <button
@@ -102,6 +83,7 @@ function SortableSettingsCard({
   isExpanded,
   onToggleExpand,
   onSettingChange,
+  autoSelectVoltage,
   onDeleteLayer,
 }) {
   // Only image volumes are reorderable — meshes and connectomes render as 3D objects with no
@@ -135,7 +117,7 @@ function SortableSettingsCard({
 
   // Auto switch to Node metric: 'Voltage' the first time a snapshot is available
   // later manual choices of node metric survive any snapshot taken after that
-  const hasAutoSelectedVoltageMetric = useRef(false);
+  const hasAutoSelectedVoltageMetric = useRef(!autoSelectVoltage);
   useEffect(() => {
     if (!hasAutoSelectedVoltageMetric.current && layer.hasVoltageSnapshot) {
       hasAutoSelectedVoltageMetric.current = true;
@@ -741,10 +723,14 @@ function SortableSettingsCard({
 
 // entries: NiiViewer's layer state entries ({ url, layer, settings }, see layerState.js), in
 // card order. onSettingChange(url, key, value) / onDeleteLayer(url) address a layer by url.
-export const ImagingControls = ({ entries, onSettingChange, onReorder, onDeleteLayer }) => {
-  // Track the expanded card by URL so the expanded state survives reordering
-  const [expandedUrl, setExpandedUrl] = useState(null); // only one card can be expanded at a time, so this is either a URL or null
-
+// autoSelectVoltage: false when a scene chose the electrodes' Node Metric, so that's kept.
+export const ImagingControls = ({
+  entries,
+  onSettingChange,
+  onReorder,
+  onDeleteLayer,
+  autoSelectVoltage = true,
+}) => {
   return (
     // onDragEnd fires when the user releases a drag; we forward it to onReorder (a callback prop from NiiViewer) so the parent can update layer order state and reload NiiVue
     <DragDropProvider onDragEnd={onReorder}>
@@ -759,9 +745,10 @@ export const ImagingControls = ({ entries, onSettingChange, onReorder, onDeleteL
             layer={layer}
             index={index}
             settings={settings}
-            isExpanded={expandedUrl === layer.url}
-            onToggleExpand={() => setExpandedUrl(expandedUrl === layer.url ? null : layer.url)}
+            isExpanded={settings.expanded}
+            onToggleExpand={() => onSettingChange(layer.url, 'expanded', !settings.expanded)}
             onSettingChange={onSettingChange}
+            autoSelectVoltage={autoSelectVoltage}
             onDeleteLayer={onDeleteLayer}
           />
         ))}

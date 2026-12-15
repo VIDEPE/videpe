@@ -17,6 +17,8 @@ import { isKnownNonImage } from '@/utils/sortDroppedFiles';
 //     Derivatives come first: they're usually the processed version (e.g. coregistered
 //     electrodes), but the user sees and can change the choice.
 //   - needsSelection: whether the drop offers a choice at all, else everything loads as today.
+// A folder that isn't a BIDS dataset can hold a scene too. Its files are then one group, without
+// subjects, sessions or derivatives.
 // Sorting is by name only: no file is read.
 
 // BIDS datatype folders (the folder right above the files), from the spec's schema:
@@ -42,6 +44,9 @@ const DATATYPES = [
 
 // Photo formats, left out of the selection screen (lowercase)
 const PHOTO_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.heif', '.heic', '.tif', '.tiff', '.webp'];
+
+// A VIDEPE scene file: which files to load and how to show them (lowercase)
+export const SCENE_EXTENSION = '.videpe.json';
 
 // Above these, a BIDS drop opens the selection screen rather than loading all images at once
 const MAX_DIRECT_IMAGES = 4;
@@ -113,7 +118,7 @@ const isDerivative = (file) => file.source.startsWith('derivatives');
 
 // DICOM by name: .dcm, or no extension at all (scanner exports like IM000001). The loader
 // checks an extensionless file's contents before converting it.
-const isDicomName = (name) => /\.dcm$/i.test(name) || !name.includes('.');
+export const isDicomName = (name) => /\.dcm$/i.test(name) || !name.includes('.');
 
 // The value of the nearest folder named <key>-<value> (e.g. sub-01 → '01'), or null
 function findFolderEntity(folders, key) {
@@ -148,9 +153,11 @@ const isInverseFiltersFile = (file) => /_inversefilters\.mat$/i.test(file.path);
  *
  * @param {{ file: File, path: string }[]} items - as the drop zones hand them on.
  * @returns {{ root: string, isBids: boolean, files: Object[], recordings: Object[],
- *   images: Object[], sessions: Object[] }}
+ *   images: Object[], scenes: Object[], sceneMontages: Object[], sessions: Object[] }}
  *   - `root`: the dataset folder's path in the drop ('' when the drop is the root's contents).
- *   - `isBids`: whether the drop has a sub-* folder (BIDS-named loose files aren't enough).
+ *   - `isBids`: whether the drop has a sub-* folder (BIDS-named loose files aren't enough). If not,
+ *     all files are in one group: subject, session and modality are null, and `source` is the
+ *     file's folder.
  *   - `files`: the usable files with a subject, each { path (relative to the root), item,
  *     subject, session, modality, source, entities, kind }. Dataset-level files (README,
  *     participants.tsv, code/) and sidecars are left out.
@@ -159,6 +166,11 @@ const isInverseFiltersFile = (file) => /_inversefilters\.mat$/i.test(file.path);
  *   - `images`: each { id, subject, session, modality, source, label, items }: one per image
  *     file, or per folder of DICOM files (a series, labelled e.g. 'T1 (DICOM, 176 files)'),
  *     sorted like the recordings.
+ *   - `scenes`: each { id, label, subject, session, item }: the *.videpe.json scene files (not in
+ *     `files`), labelled by their name without extension; subject and session null for a scene
+ *     outside sub-* folders. Those come first, then by subject, session and path.
+ *   - `sceneMontages`: each { path, item, source }: the montage files Save Scene made, with
+ *     the name of a scene in the same folder. Not in `files`, so only scenes use them.
  *   - `sessions`: each { id, subject, session }, one per session of each subject (session null
  *     for a subject without sessions), sorted by number.
  */
@@ -166,24 +178,62 @@ export function indexBidsFiles(items) {
   const root = findRoot(items.map((item) => item.path));
   const prefix = root ? `${root}/` : '';
 
+  // A sub-* folder, not just sub- in a name: loose files with BIDS names are a plain drop
+  const isBids = items.some(
+    ({ file, path }) =>
+      getKind(file.name) &&
+      path
+        .split('/')
+        .slice(0, -1)
+        .some((folder) => folder.startsWith('sub-'))
+  );
+
   const files = [];
+  const scenes = [];
+  const sceneMontages = [];
+  const toRootPath = (path) => (path.startsWith(prefix) ? path.slice(prefix.length) : path);
+  const scenePaths = new Set(
+    items
+      .map((item) => toRootPath(item.path).toLowerCase())
+      .filter((path) => path.endsWith(SCENE_EXTENSION))
+  );
   for (const item of items) {
-    const path = item.path.startsWith(prefix) ? item.path.slice(prefix.length) : item.path;
+    const path = toRootPath(item.path);
     const folders = path.split('/').slice(0, -1);
     const name = item.file.name;
     const entities = parseEntities(name);
     // The folders first: they're where the file was put, and a file name copied from another
     // subject isn't always renamed. The name only for files without such folders (flat pipelines)
-    const subject = findFolderEntity(folders, 'sub') ?? entities.sub;
-    const kind = getKind(name);
-    if (!subject || !kind) continue;
+    const entityOf = (key) => findFolderEntity(folders, key) ?? entities[key] ?? null;
+    const subject = isBids ? entityOf('sub') : null;
+    const session = isBids ? entityOf('ses') : null;
+
+    // Scenes are listed apart, also without a subject (e.g. one for the whole dataset)
+    if (name.toLowerCase().endsWith(SCENE_EXTENSION)) {
+      const label = name.slice(0, -SCENE_EXTENSION.length);
+      scenes.push({ id: path, label, subject, session, item });
+      continue;
+    }
+
+    // A montage next to the scene it was saved with. Also without a subject, like the scene
+    const source = isBids ? getSource(folders) : folders.join('/') || 'Loose files';
+    const scenePath = path.toLowerCase().replace(/\.[^.]+$/, SCENE_EXTENSION);
+    if (isMontageFile(name) && scenePaths.has(scenePath)) {
+      sceneMontages.push({ path, item, source });
+      continue;
+    }
+
+    // Not BIDS: electrode positions can be in a .tsv with any name
+    const isOtherTsv = !isBids && name.toLowerCase().endsWith('.tsv');
+    const kind = getKind(name) ?? (isOtherTsv ? 'electrodes' : null);
+    if ((isBids && !subject) || !kind) continue;
     files.push({
       path,
       item,
       subject,
-      session: findFolderEntity(folders, 'ses') ?? entities.ses ?? null,
-      modality: folders.findLast((f) => DATATYPES.includes(f)) ?? null,
-      source: getSource(folders),
+      session,
+      modality: (isBids && folders.findLast((f) => DATATYPES.includes(f))) || null,
+      source,
       entities,
       kind,
     });
@@ -205,14 +255,14 @@ export function indexBidsFiles(items) {
         session: file.session,
         modality: file.modality,
         source: file.source,
-        label: label || id.split('/').pop(),
+        label: (isBids && label) || id.split('/').pop(),
         items: [],
       });
     }
     recordingsById.get(id).items.push(file.item);
   }
   const compareSubjectSessionId = (a, b) =>
-    compareLabel(a.subject, b.subject) ||
+    compareLabel(a.subject ?? '', b.subject ?? '') ||
     compareSession(a.session, b.session) ||
     compareText(a.id, b.id);
   const recordings = [...recordingsById.values()].sort(compareSubjectSessionId);
@@ -260,17 +310,17 @@ export function indexBidsFiles(items) {
         : [{ subject, session: null }]
     )
     .sort((a, b) => compareLabel(a.subject, b.subject) || compareSession(a.session, b.session))
-    .map((s) => ({ id: `${s.subject}/${s.session ?? ''}`, ...s }));
+    .map((s) => ({ id: `${s.subject ?? ''}/${s.session ?? ''}`, ...s }));
 
-  // A sub-* folder, not just sub- in a name: loose files with BIDS names are a plain drop
-  const isBids = files.some((f) =>
-    f.path
-      .split('/')
-      .slice(0, -1)
-      .some((d) => d.startsWith('sub-'))
+  // Scenes without a subject (for the whole dataset) first, then by subject, session and path
+  scenes.sort(
+    (a, b) =>
+      compareLabel(a.subject ?? '', b.subject ?? '') ||
+      compareSession(a.session, b.session) ||
+      compareText(a.id, b.id)
   );
 
-  return { root, isBids, files, recordings, images, sessions };
+  return { root, isBids, files, recordings, images, scenes, sceneMontages, sessions };
 }
 
 // Whether a file (or recording) belongs with a session or recording: same subject, and the same
@@ -287,13 +337,15 @@ function belongsTo(target, file, { matchModality }) {
 
 // Pre-checks the anat/ images: the derivative ones, or the raw ones when there are no
 // derivative images. Other folders (func/, dwi/...) and sourcedata/ are offered unchecked.
+// Without BIDS folders (no subject) all are checked: that's what loads without a scene too.
 function withDefaultChecks(images) {
   const hasDerivatives = images.some(isDerivative);
   return images.map((image) => ({
     image,
     checked:
-      image.modality === 'anat' &&
-      (isDerivative(image) || (image.source === 'raw' && !hasDerivatives)),
+      image.subject === null ||
+      (image.modality === 'anat' &&
+        (isDerivative(image) || (image.source === 'raw' && !hasDerivatives))),
   }));
 }
 
@@ -331,8 +383,8 @@ export function getSessionDefaults(index, session) {
  * @param {Object|null} recording - one of index.recordings, or null for none (no companions).
  * @returns {{ electrodes, inverseSolution, montage }} each as { candidates, selected }: the files
  *   of the recording's subject, session and datatype folder, derivatives first, the first one
- *   selected (or null); for the inverse solution *_inversefilters.mat first, and only such a
- *   file selected.
+ *   selected (or null). For the inverse solution *_inversefilters.mat first, and only such a
+ *   file selected; for electrodes likewise .elc and *_electrodes.tsv.
  */
 export function getCompanionDefaults(index, recording) {
   // Preferred files come first and only they are pre-selected; the others can still be picked
@@ -349,7 +401,10 @@ export function getCompanionDefaults(index, recording) {
   };
 
   return {
-    electrodes: companion('electrodes'),
+    // In a folder that isn't BIDS, a .tsv can be any table: only a file named as electrodes is
+    electrodes: companion('electrodes', {
+      isPreferred: (file) => isElectrodePositionFile(file.item.file.name),
+    }),
     inverseSolution: companion('inverseSolution', { isPreferred: isInverseFiltersFile }),
     montage: companion('montage'),
   };
@@ -359,15 +414,16 @@ export function getCompanionDefaults(index, recording) {
  * Whether a drop offers a choice, so the selection screen opens instead of loading everything.
  * Only BIDS drops do, when they hold more than one recording, subject or session, files under
  * derivatives/ or sourcedata/, or more images (in number or size) than are sensible to load at
- * once. A DICOM series counts as one image.
+ * once. A DICOM series counts as one image. A scene file always opens it, to be picked there, also
+ * in a folder that isn't BIDS.
  * Two electrode files for one recording don't count: the last one wins, as for loose drops.
  *
  * @param {ReturnType<typeof indexBidsFiles>} index
  * @returns {boolean}
  */
 export function needsSelection(index) {
-  if (!index.isBids) return false;
-  const { files, recordings, images } = index;
+  const { files, recordings, images, scenes } = index;
+  if (!index.isBids) return scenes.length > 0 && files.length > 0;
 
   const subjects = new Set(files.map((f) => f.subject));
   // Session-less files (e.g. an anat/ shared by all sessions) don't make a second session
@@ -379,6 +435,7 @@ export function needsSelection(index) {
     .reduce((sum, item) => sum + item.file.size, 0);
 
   return (
+    scenes.length > 0 ||
     recordings.length > 1 ||
     subjects.size > 1 ||
     sessions.size > 1 ||

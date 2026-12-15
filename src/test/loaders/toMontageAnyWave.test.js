@@ -44,6 +44,15 @@ describe('toAnyWaveMontage', () => {
     expect(xml).toContain('<color></color>');
   });
 
+  it("writes each row's effective filters: its own, else its type's global ones", () => {
+    const rows = [
+      { channel: 'A', reference: null, color: null, highPass: 1, lowPass: null, notch: null },
+    ];
+    const globalFilters = { eeg: { highPass: 0.5, lowPass: 70, notch: null } };
+    const xml = toAnyWaveMontage(rows, { A: { type: 'eeg' } }, globalFilters);
+    expect(xml).toContain('highPass="1" lowPass="70" notch="0"');
+  });
+
   it('round-trips through parseAnyWaveMontage', () => {
     const rows = [
       {

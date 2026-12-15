@@ -357,6 +357,64 @@ describe('indexBidsFiles — images', () => {
   });
 });
 
+describe('indexBidsFiles — scenes', () => {
+  it('lists every *.videpe.json as a scene with its subject and session, apart from the files', () => {
+    const index = indexBidsFiles(
+      items(
+        'study/dataset_description.json',
+        'study/sub-01/ses-1/eeg/sub-01_ses-1_task-rest_eeg.edf',
+        'study/derivatives/videpe/sub-01/ses-1/sub-01_ses-1_task-rest_desc-onset.videpe.json',
+        'study/derivatives/videpe/overview.VIDEPE.json' // any case, and without a subject
+      )
+    );
+    expect(index.scenes).toEqual([
+      expect.objectContaining({
+        id: 'derivatives/videpe/overview.VIDEPE.json',
+        label: 'overview',
+        subject: null,
+        session: null,
+      }),
+      expect.objectContaining({
+        id: 'derivatives/videpe/sub-01/ses-1/sub-01_ses-1_task-rest_desc-onset.videpe.json',
+        label: 'sub-01_ses-1_task-rest_desc-onset',
+        subject: '01',
+        session: '1',
+        item: expect.objectContaining({ path: expect.stringMatching(/desc-onset\.videpe\.json$/) }),
+      }),
+    ]);
+    expect(paths(index.files)).toEqual(['sub-01/ses-1/eeg/sub-01_ses-1_task-rest_eeg.edf']);
+  });
+
+  it('lists no scenes for a drop without scene files', () => {
+    expect(indexBidsFiles(STUDY).scenes).toEqual([]);
+  });
+});
+
+describe('indexBidsFiles — montages saved with a scene', () => {
+  const saved = (folder) => [
+    `study/${folder}/Onset.videpe.json`,
+    `study/${folder}/Onset.mtg`,
+    `study/${folder}/sub-01_other.mtg`,
+  ];
+  const recording = 'study/sub-01/eeg/sub-01_task-rest_eeg.edf';
+
+  it('are listed apart, also without a subject, so the files are only offered with the scene', () => {
+    for (const folder of ['derivatives/videpe/sub-01', 'derivatives/videpe']) {
+      const index = indexBidsFiles(items(recording, ...saved(folder)));
+      expect(paths(index.sceneMontages)).toEqual([`${folder}/Onset.mtg`]);
+      expect(index.sessions).toHaveLength(1);
+      const { montage } = getCompanionDefaults(index, index.recordings[0]);
+      expect(paths(montage.candidates)).toEqual([`${folder}/sub-01_other.mtg`]);
+    }
+  });
+
+  it("don't count as files to open a scene with", () => {
+    const index = indexBidsFiles(items('Onset.videpe.json', 'Onset.mtg'));
+    expect(index.files).toEqual([]);
+    expect(needsSelection(index)).toBe(false);
+  });
+});
+
 describe('getSessionDefaults — recordings', () => {
   it('offers the recordings of the subject and session, derivatives first, the first one selected', () => {
     const index = indexBidsFiles(
@@ -544,7 +602,51 @@ describe('needsSelection', () => {
     expect(needsSelection(indexBidsFiles(loose))).toBe(false);
   });
 
+  it('is true for a BIDS drop with a scene file, even when it holds nothing else to choose', () => {
+    const index = indexBidsFiles(items(...SIMPLE, 'sub-01/sub-01_desc-onset.videpe.json'));
+    expect(needsSelection(index)).toBe(true);
+  });
+
   it('is true for the whole two-subject study', () => {
     expect(needsSelection(indexBidsFiles(STUDY))).toBe(true);
+  });
+});
+
+describe('indexBidsFiles — a folder with a scene that is not a BIDS dataset', () => {
+  const FOLDER = items(
+    'case/night 1.vhdr',
+    'case/night 1.eeg',
+    'case/positions.tsv',
+    'case/images/sub-01_T1w.nii',
+    'case/images/sub-02_T1w.nii',
+    'case/onset.videpe.json'
+  );
+
+  it('opens the selection screen, unlike the same folder without the scene', () => {
+    expect(needsSelection(indexBidsFiles(FOLDER))).toBe(true);
+    expect(needsSelection(indexBidsFiles(FOLDER.slice(0, -1)))).toBe(false);
+    expect(needsSelection(indexBidsFiles(FOLDER.slice(-1)))).toBe(false); // nothing to select
+  });
+
+  it('takes all files as one group, also with subjects in their names', () => {
+    const index = indexBidsFiles(FOLDER);
+    expect(index.sessions).toEqual([{ id: '/', subject: null, session: null }]);
+    expect(index.scenes[0].subject).toBeNull();
+
+    const { recording, imaging } = getSessionDefaults(index, index.sessions[0]);
+    expect(recording.selected.label).toBe('night 1');
+    expect(recording.selected.source).toBe('case');
+    // all checked, as without a scene they'd all load
+    expect(imaging.map(({ image, checked }) => [image.label, checked])).toEqual([
+      ['sub-01_T1w.nii', true],
+      ['sub-02_T1w.nii', true],
+    ]);
+  });
+
+  it('offers any .tsv as electrode positions, without selecting it by default', () => {
+    const index = indexBidsFiles(FOLDER);
+    const { electrodes } = getCompanionDefaults(index, index.recordings[0]);
+    expect(paths(electrodes.candidates)).toEqual(['case/positions.tsv']);
+    expect(electrodes.selected).toBeNull();
   });
 });

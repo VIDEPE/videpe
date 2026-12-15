@@ -1,7 +1,8 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { BidsSelectionDialog } from '@/components/BidsSelectionDialog';
 import { indexBidsFiles } from '@/utils/indexBidsFiles';
+import { readScenes } from '@/utils/videpeScene';
 
 const MB = 1024 * 1024;
 
@@ -34,10 +35,10 @@ const STUDY = [
   item('study/derivatives/videpe/sub-01/sub-01_bipolar.mtg'),
 ];
 
-function setup(items = STUDY) {
+function setup(items = STUDY, index = indexBidsFiles(items)) {
   const onLoad = vi.fn();
   const onCancel = vi.fn();
-  render(<BidsSelectionDialog index={indexBidsFiles(items)} onLoad={onLoad} onCancel={onCancel} />);
+  render(<BidsSelectionDialog index={index} onLoad={onLoad} onCancel={onCancel} />);
   return { onLoad, onCancel };
 }
 
@@ -94,6 +95,154 @@ describe('BidsSelectionDialog — subjects and sessions', () => {
     chooseSession('sub-02');
     chooseSession('sub-01');
     expect(within(subjects()).getByRole('radio', { name: 'sub-01 · ses-1' })).toBeChecked();
+  });
+});
+
+describe('BidsSelectionDialog — scenes', () => {
+  const sceneItem = (path, content) => {
+    const text = typeof content === 'string' ? content : JSON.stringify(content);
+    return { file: new File([text], path.split('/').pop()), path };
+  };
+  const scene = (name, files, view) => ({ videpe: 'scene', version: 1, name, files, view });
+
+  // A scene for the whole dataset (about sub-02), three for sub-01 ses-1 (one without a name, one
+  // with files that weren't dropped) and a broken one for sub-02
+  const WITH_SCENES = [
+    ...STUDY,
+    sceneItem(
+      'study/derivatives/videpe/overview.videpe.json',
+      scene('Dataset overview', { recording: 'sub-02/eeg/sub-02_task-rest_eeg.edf' })
+    ),
+    sceneItem(
+      'study/derivatives/videpe/sub-01/ses-1/sub-01_ses-1_task-rest_desc-onset.videpe.json',
+      scene(
+        'Seizure onset',
+        {
+          recording: 'sub-01/ses-1/ieeg/sub-01_ses-1_task-rest_ieeg.vhdr', // raw, not the default
+          electrodes: 'sub-01/ses-1/ieeg/sub-01_ses-1_electrodes.tsv',
+          montage: { template: 'LongBipolar_10-20' },
+          imaging: [{ path: 'sub-01/ses-1/anat/sub-01_ses-1_T1w.nii.gz' }],
+        },
+        { recording: { startTime: 12 } }
+      )
+    ),
+    sceneItem(
+      'study/derivatives/videpe/sub-01/ses-1/sub-01_ses-1_desc-sleep.videpe.json',
+      scene('', { recording: null })
+    ),
+    sceneItem(
+      'study/derivatives/videpe/sub-01/ses-1/sub-01_ses-1_desc-partial.videpe.json',
+      scene('Partial', {
+        recording: 'sub-01/ses-1/ieeg/sub-01_ses-1_task-rest_ieeg.vhdr',
+        imaging: [{ path: 'sub-01/ses-1/anat/sub-01_ses-1_FLAIR.nii.gz' }],
+      })
+    ),
+    sceneItem('study/derivatives/videpe/sub-02/sub-02_desc-broken.videpe.json', '{ not json'),
+  ];
+  const setupScenes = async () => setup(null, await readScenes(indexBidsFiles(WITH_SCENES)));
+  const scenes = () => screen.getByRole('radiogroup', { name: /scenes/i });
+  const sceneRadio = (name) => within(scenes()).getByRole('radio', { name });
+  const chooseScene = (name) => fireEvent.click(sceneRadio(name));
+
+  it('lists the scenes by name above the subjects, under one heading per subject and session', async () => {
+    await setupScenes();
+    // The file name goes along in the accessible name, as two scenes can have the same name
+    expect(
+      within(scenes())
+        .getAllByRole('radio')
+        .map((r) => r.getAttribute('aria-label'))
+    ).toEqual([
+      'Dataset overview (overview)',
+      'Partial (sub-01_ses-1_desc-partial)',
+      'sub-01_ses-1_desc-sleep',
+      'Seizure onset (sub-01_ses-1_task-rest_desc-onset)',
+      'sub-02_desc-broken',
+    ]);
+    expect(within(scenes()).getByText('Seizure onset')).toBeInTheDocument();
+    // Without a name: the file name, less the subject and session that the heading shows
+    expect(within(scenes()).getByText('desc-sleep')).toBeInTheDocument();
+    expect(within(scenes()).getByText('sub-01 · ses-1')).toBeInTheDocument();
+    expect(within(scenes()).getByText('sub-02')).toBeInTheDocument();
+  });
+
+  it('has no scenes list for a drop without scenes', () => {
+    setup();
+    expect(screen.queryByRole('radiogroup', { name: /scenes/i })).not.toBeInTheDocument();
+  });
+
+  it("selects a scene instead of a subject, with the scene's files selected", async () => {
+    await setupScenes();
+    chooseSession('sub-02');
+    chooseScene(/Seizure onset/);
+    expect(sceneRadio(/Seizure onset/)).toBeChecked();
+    expect(within(subjects()).queryAllByRole('radio', { checked: true })).toEqual([]);
+    expect(within(recordings()).getByRole('radio', { name: /BrainVision/ })).toBeChecked();
+    expect(screen.getByRole('combobox', { name: /electrodes/i })).toHaveValue(
+      'sub-01/ses-1/ieeg/sub-01_ses-1_electrodes.tsv'
+    );
+    const montage = screen.getByRole('combobox', { name: /montage/i });
+    expect(montage.selectedOptions[0]).toHaveTextContent('Long. Bipolar (10-20)');
+    expect(imageBox('sub-01_ses-1_T1w')).toBeChecked();
+    expect(imageBox('T1.mgz')).not.toBeChecked(); // the session's default, still on offer
+    expect(screen.queryByTestId('bids-scene-missing')).not.toBeInTheDocument();
+  });
+
+  it("shows the subject of a dataset-wide scene's files", async () => {
+    await setupScenes(); // starts at sub-01 · ses-1
+    chooseScene(/Dataset overview/);
+    expect(screen.getByTestId('bids-files-heading')).toHaveTextContent('sub-02 · Dataset overview');
+    expect(within(recordings()).getByRole('radio', { name: /sub-02|task-rest/ })).toBeChecked();
+  });
+
+  it('lists the files of a scene that were not dropped, and loads the rest', async () => {
+    const { onLoad } = await setupScenes();
+    chooseScene(/Partial/);
+    expect(screen.getByTestId('bids-scene-missing')).toHaveTextContent(
+      'sub-01/ses-1/anat/sub-01_ses-1_FLAIR.nii.gz'
+    );
+    load();
+    expect(loadedNames(onLoad)).toEqual([
+      'sub-01_ses-1_task-rest_ieeg.eeg',
+      'sub-01_ses-1_task-rest_ieeg.vhdr',
+    ]);
+  });
+
+  it('shows an error instead of files for a scene that cannot be read', async () => {
+    await setupScenes();
+    chooseScene('sub-02_desc-broken');
+    expect(screen.getByRole('alert')).toHaveTextContent(/not a valid VIDEPE scene/i);
+    expect(screen.getByRole('alert')).toHaveTextContent(/sub-02_desc-broken\.videpe\.json/);
+    expect(screen.getByRole('alert')).toHaveTextContent(/line 1 column \d/); // where the error is
+    expect(screen.queryByTestId('bids-recording')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Load' })).toBeDisabled();
+  });
+
+  it('un-checks the scene when a subject is chosen again', async () => {
+    await setupScenes();
+    chooseScene(/Partial/);
+    chooseSession('sub-01');
+    expect(within(scenes()).queryAllByRole('radio', { checked: true })).toEqual([]);
+    expect(within(subjects()).getByRole('radio', { name: 'sub-01 · ses-1' })).toBeChecked();
+    expect(screen.queryByTestId('bids-scene-missing')).not.toBeInTheDocument();
+  });
+
+  it('hands the scene and montage template on with the files, and null without a scene', async () => {
+    const { onLoad } = await setupScenes();
+    load();
+    chooseScene(/Seizure onset/);
+    load();
+    expect(onLoad.mock.calls[0].slice(1)).toEqual([null, null]);
+    const [, scene, montageTemplate] = onLoad.mock.calls[1];
+    expect(scene.view).toEqual({ recording: { startTime: 12 } });
+    expect(montageTemplate).toBe('LongBipolar_10-20');
+  });
+
+  it('leaves the montage template out when another montage is chosen', async () => {
+    const { onLoad } = await setupScenes();
+    chooseScene(/Seizure onset/);
+    fireEvent.change(screen.getByRole('combobox', { name: /montage/i }), { target: { value: '' } });
+    load();
+    expect(onLoad.mock.calls[0][2]).toBeNull();
   });
 });
 
@@ -319,5 +468,133 @@ describe('BidsSelectionDialog — loading and cancelling', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(onCancel).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('BidsSelectionDialog — a folder with a scene that is not a BIDS dataset', () => {
+  const setupFolder = async () => {
+    const scene = {
+      videpe: 'scene',
+      version: 1,
+      name: 'Onset',
+      files: { recording: 'case/night.edf', imaging: [{ path: 'case/T1.nii' }] },
+    };
+    const items = [
+      item('case/night.edf'),
+      item('case/T1.nii'),
+      item('case/T2.nii'),
+      { file: new File([JSON.stringify(scene)], 'a.videpe.json'), path: 'case/a.videpe.json' },
+    ];
+    return setup(items, await readScenes(indexBidsFiles(items)));
+  };
+
+  it('starts with the scene selected, and loads only its files', async () => {
+    const { onLoad } = await setupFolder();
+    expect(screen.getByRole('radio', { name: /Onset/ })).toBeChecked();
+    expect(screen.getByTestId('bids-files-heading')).toHaveTextContent(/^Onset$/);
+    load();
+    expect(loadedNames(onLoad)).toEqual(['T1.nii', 'night.edf']);
+    expect(onLoad.mock.calls[0][1].name).toBe('Onset');
+  });
+
+  it('offers all files instead of subjects', async () => {
+    const { onLoad } = await setupFolder();
+    expect(screen.queryByRole('radiogroup', { name: /subjects/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('radio', { name: 'All files' }));
+    load();
+    expect(loadedNames(onLoad)).toEqual(['T1.nii', 'T2.nii', 'night.edf']);
+  });
+});
+
+describe('BidsSelectionDialog — resizing the panes', () => {
+  // The left pane is 240 × 200 px at the start (jsdom has no layout, so that's mocked)
+  const setupPanes = () => {
+    setup();
+    const divider = screen.getByTitle(/drag to resize/i);
+    const leftPane = divider.previousElementSibling;
+    vi.spyOn(leftPane, 'getBoundingClientRect').mockReturnValue({ width: 240, height: 200 });
+    return { divider, leftPane };
+  };
+
+  it('has a divider between the subjects and the files', () => {
+    const { divider, leftPane } = setupPanes();
+    expect(leftPane).toContainElement(subjects());
+    expect(divider.nextElementSibling).toContainElement(recordings());
+  });
+
+  it('makes the left pane wider or narrower by the dragged distance', () => {
+    const { divider, leftPane } = setupPanes();
+    fireEvent.mouseDown(divider, { clientX: 500 });
+    fireEvent.mouseMove(window, { clientX: 600 });
+    expect(leftPane.style.width).toBe('340px');
+    fireEvent.mouseMove(window, { clientX: 450 });
+    fireEvent.mouseUp(window);
+    expect(leftPane.style.width).toBe('190px');
+  });
+
+  it('can be dragged by touch', () => {
+    const { divider, leftPane } = setupPanes();
+    fireEvent.touchStart(divider, { touches: [{ clientX: 500, clientY: 0 }] });
+    fireEvent.touchMove(window, { touches: [{ clientX: 560, clientY: 0 }] });
+    fireEvent.touchEnd(window);
+    expect(leftPane.style.width).toBe('300px');
+  });
+
+  it('highlights the divider while it is dragged', () => {
+    const { divider } = setupPanes();
+    fireEvent.mouseDown(divider, { clientX: 500 });
+    expect(divider).toHaveClass('bg-primary');
+    fireEvent.mouseUp(window);
+    expect(divider).not.toHaveClass('bg-primary');
+  });
+
+  it('keeps the dragged width when another subject is chosen', () => {
+    const { divider, leftPane } = setupPanes();
+    fireEvent.mouseDown(divider, { clientX: 500 });
+    fireEvent.mouseMove(window, { clientX: 600 });
+    fireEvent.mouseUp(window);
+    chooseSession('sub-02');
+    expect(leftPane.style.width).toBe('340px');
+  });
+
+  it('goes back to the default width on a double click', () => {
+    const { divider, leftPane } = setupPanes();
+    fireEvent.mouseDown(divider, { clientX: 500 });
+    fireEvent.mouseMove(window, { clientX: 600 });
+    fireEvent.mouseUp(window);
+    // two clicks, which a double tap also sends
+    fireEvent.click(divider);
+    fireEvent.click(divider);
+    expect(leftPane.style.width).toBe('');
+  });
+
+  // Below 640 px the subjects are above the files, so the divider changes the height instead
+  describe('on a narrow screen, with the panes stacked', () => {
+    const originalMatchMedia = window.matchMedia;
+    beforeEach(() => {
+      window.matchMedia = () => ({ matches: true });
+    });
+    afterEach(() => {
+      window.matchMedia = originalMatchMedia;
+    });
+
+    it('makes the top pane higher or lower by the dragged distance', () => {
+      const { divider, leftPane } = setupPanes();
+      fireEvent.touchStart(divider, { touches: [{ clientX: 100, clientY: 300 }] });
+      fireEvent.touchMove(window, { touches: [{ clientX: 150, clientY: 340 }] });
+      fireEvent.touchEnd(window);
+      expect(leftPane.style.height).toBe('240px');
+      expect(leftPane.style.width).toBe('');
+    });
+
+    it('goes back to the default height on a double tap', () => {
+      const { divider, leftPane } = setupPanes();
+      fireEvent.touchStart(divider, { touches: [{ clientX: 100, clientY: 300 }] });
+      fireEvent.touchMove(window, { touches: [{ clientX: 100, clientY: 340 }] });
+      fireEvent.touchEnd(window);
+      fireEvent.click(divider);
+      fireEvent.click(divider);
+      expect(leftPane.style.height).toBe('');
+    });
   });
 });

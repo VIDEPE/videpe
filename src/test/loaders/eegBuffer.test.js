@@ -6,6 +6,7 @@ import {
   RELOAD_MARGIN_WINDOWS,
   MAX_BUFFER_BYTES,
   BYTES_PER_SAMPLE,
+  loadBufferAround,
 } from '@/loaders/eegBuffer';
 
 const RELOAD_DEBOUNCE_MS = 150;
@@ -395,5 +396,29 @@ describe('useEegBuffer — cancelling superseded requests', () => {
 
     unmount();
     expect(signals[0].aborted).toBe(true);
+  });
+});
+
+describe('loadBufferAround', () => {
+  const load = async (provider, time) => {
+    const getChunk = vi.fn(async () => ({ timestamps: [], channels: [] }));
+    await loadBufferAround({ ...provider, getChunk }, time);
+    return getChunk.mock.calls[0].slice(0, 2);
+  };
+
+  it('loads a minute on each side of the time, within the recording', async () => {
+    const provider = { channelNames: ['A'], fs: 100, tMax: 1000 };
+    expect(await load(provider, 500)).toEqual([440, 560]);
+    expect(await load(provider, 10)).toEqual([0, 70]);
+    expect(await load(provider, 990)).toEqual([930, 1000]);
+  });
+
+  it('loads less for a recording that would take too much memory', async () => {
+    const provider = { channelNames: Array(1024).fill('A'), fs: 2048, tMax: 1000 };
+    const [start, end] = await load(provider, 500);
+    expect((end - start) * provider.fs * 1024 * BYTES_PER_SAMPLE).toBeLessThanOrEqual(
+      MAX_BUFFER_BYTES
+    );
+    expect(end).toBeGreaterThan(500);
   });
 });

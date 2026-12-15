@@ -11,6 +11,7 @@ import {
   REMOVE_LAYERS,
   SYNC_GENERATED_LAYER,
   REORDER,
+  PLACE_ESI_VOLUME,
   UPDATE_SETTINGS,
   isFileConnectomeLayer,
   isFileMeshLayer,
@@ -31,6 +32,8 @@ const esiConnectome = { url: ESI_LAYER_URL, type: 'Electrical Source Imaging', k
 const fileConnectome = { url: 'blob:network', type: 'Connectome', kind: 'connectome' };
 
 const urls = (state) => state.entries.map((entry) => entry.url);
+const expandedUrls = (state) =>
+  state.entries.filter((entry) => entry.settings.expanded).map((entry) => entry.url);
 const run = (state, ...actions) => actions.reduce(layerReducer, state);
 
 // The invariants every action must leave intact — see layerState.js's header comment.
@@ -49,6 +52,7 @@ function expectInvariants(state) {
     .filter((e) => !isImageVolumeLayer(e.layer))
     .map((e) => e.settings.meshXRay);
   expect(new Set(xrays).size).toBeLessThanOrEqual(1); // shared meshXRay
+  expect(expandedUrls(state).length).toBeLessThanOrEqual(1); // one open card
 }
 
 describe('initLayerState', () => {
@@ -62,6 +66,38 @@ describe('initLayerState', () => {
 
   it('starts empty without layers', () => {
     expect(initLayerState().entries).toEqual([]);
+  });
+});
+
+// Layers of a scene carry the settings it saved (see filesToLayers)
+describe('initialSettings', () => {
+  it('replace the defaults they name, on load and on append', () => {
+    const scenePet = { ...pet, initialSettings: { colormap: 'inferno', opacity: 0.3 } };
+    const loaded = initLayerState([mri, scenePet]);
+    const appended = run(initLayerState([mri]), { type: APPEND_FILE_LAYERS, layers: [scenePet] });
+    [loaded, appended].forEach((state) => {
+      const { settings } = selectEntry(state, 'blob:pet');
+      expect(settings).toMatchObject({ url: 'blob:pet', colormap: 'inferno', opacity: 0.3 });
+      expect(settings.cal_max).toBe(1); // not named, so the default
+    });
+  });
+
+  it('share their meshXRay with every mesh and connectome', () => {
+    const scenePial = { ...pial, initialSettings: { meshXRay: 0.2 } };
+    const state = run(
+      initLayerState(),
+      { type: SYNC_GENERATED_LAYER, url: ELECTRODE_LAYER_URL, layer: electrodes },
+      { type: APPEND_FILE_LAYERS, layers: [fileConnectome, scenePial] }
+    );
+    state.entries.forEach((entry) => expect(entry.settings.meshXRay).toBe(0.2));
+    expectInvariants(state);
+
+    const loaded = run(
+      initLayerState(),
+      { type: SYNC_GENERATED_LAYER, url: ELECTRODE_LAYER_URL, layer: electrodes },
+      { type: LOAD_FILE_LAYERS, layers: [scenePial] }
+    );
+    loaded.entries.forEach((entry) => expect(entry.settings.meshXRay).toBe(0.2));
   });
 });
 
@@ -170,6 +206,84 @@ describe('REMOVE_LAYERS', () => {
   });
 });
 
+// Only one card is open at a time
+describe('the expanded card', () => {
+  const expand = (url, expanded = true) => ({ type: UPDATE_SETTINGS, url, patch: { expanded } });
+  const addElectrodes = (initialSettings) => ({
+    type: SYNC_GENERATED_LAYER,
+    url: ELECTRODE_LAYER_URL,
+    layer: electrodes,
+    initialSettings,
+  });
+
+  it('is none by default, and opening one closes the other', () => {
+    let state = initLayerState([mri, pet]);
+    expect(expandedUrls(state)).toEqual([]);
+    state = run(state, expand('blob:mri'), expand('blob:pet'));
+    expect(expandedUrls(state)).toEqual(['blob:pet']);
+    expect(expandedUrls(layerReducer(state, expand('blob:pet', false)))).toEqual([]);
+  });
+
+  it('stays open when another setting changes or the cards move', () => {
+    const state = run(
+      initLayerState([mri, pet]),
+      expand('blob:mri'),
+      { type: UPDATE_SETTINGS, url: 'blob:pet', patch: { opacity: 0.2 } },
+      { type: REORDER, urls: ['blob:pet', 'blob:mri'] }
+    );
+    expect(expandedUrls(state)).toEqual(['blob:mri']);
+  });
+
+  it("is a scene's, the first one when it has more", () => {
+    const initialSettings = { expanded: true };
+    const scenePet = { ...pet, initialSettings };
+    expect(
+      expandedUrls(layerReducer(initLayerState([mri]), addElectrodes(initialSettings)))
+    ).toEqual([ELECTRODE_LAYER_URL]);
+    const state = initLayerState([mri, scenePet, { ...pial, initialSettings }]);
+    expect(expandedUrls(state)).toEqual(['blob:pet']);
+    expectInvariants(state);
+  });
+
+  it("isn't closed by a scene's layer that appears later", () => {
+    const state = run(initLayerState([mri]), expand('blob:mri'), addElectrodes({ expanded: true }));
+    expect(expandedUrls(state)).toEqual(['blob:mri']);
+  });
+});
+
+describe('PLACE_ESI_VOLUME', () => {
+  const withEsi = (layers, esi) =>
+    run(
+      initLayerState(layers),
+      { type: SYNC_GENERATED_LAYER, url: ELECTRODE_LAYER_URL, layer: electrodes },
+      { type: SYNC_GENERATED_LAYER, url: ESI_LAYER_URL, layer: esi }
+    );
+  const place = (state, position) => layerReducer(state, { type: PLACE_ESI_VOLUME, position });
+
+  it('moves the ESI volume to this card position among the images', () => {
+    const state = withEsi([mri, pet], esiVolume);
+    expect(urls(place(state, 1))).toEqual([
+      ESI_LAYER_URL,
+      'blob:mri',
+      'blob:pet',
+      ELECTRODE_LAYER_URL,
+    ]);
+    const second = place(state, 2);
+    expect(urls(second)).toEqual(['blob:mri', ESI_LAYER_URL, 'blob:pet', ELECTRODE_LAYER_URL]);
+    expectInvariants(second);
+  });
+
+  it('returns the same state when there is nothing to move', () => {
+    const state = withEsi([mri, pet], esiVolume);
+    expect(place(state, 3)).toBe(state);
+    expect(place(state, 9)).toBe(state); // past the images: last
+    const connectome = withEsi([mri, pet], esiConnectome); // always below the images
+    expect(place(connectome, 1)).toBe(connectome);
+    const without = initLayerState([mri]);
+    expect(place(without, 1)).toBe(without);
+  });
+});
+
 describe('SYNC_GENERATED_LAYER', () => {
   it('no layer + not present: returns the same state', () => {
     const state = initLayerState([mri]);
@@ -199,6 +313,76 @@ describe('SYNC_GENERATED_LAYER', () => {
       electrodeDisplayMode: 'none',
       meshXRay: DEFAULT_MESH_XRAY,
     });
+  });
+
+  it("layer + not present: starts with a scene's settings where given", () => {
+    const state = layerReducer(initLayerState([mri, pial]), {
+      type: SYNC_GENERATED_LAYER,
+      url: ELECTRODE_LAYER_URL,
+      layer: electrodes,
+      initialSettings: { electrodeDisplayMode: 'voltage', nodeScale: 2, meshXRay: 0.2 },
+    });
+    const entry = selectEntry(state, ELECTRODE_LAYER_URL);
+    expect(entry.settings).toMatchObject({ electrodeDisplayMode: 'voltage', nodeScale: 2 });
+    expect(entry.settings.visible).toBe(true); // a default
+    expect(selectEntry(state, 'blob:pial').settings.meshXRay).toBe(0.2); // shared
+    expectInvariants(state);
+  });
+
+  it("starts the ESI layer in a scene's mode, which is kept when the layer is deleted", () => {
+    const sync = {
+      type: SYNC_GENERATED_LAYER,
+      url: ESI_LAYER_URL,
+      layer: esiVolume,
+      initialSettings: { isEsiVolume: false },
+    };
+    const state = layerReducer(initLayerState([mri]), sync);
+    expect(selectEntry(state, ESI_LAYER_URL).settings).toMatchObject({
+      isEsiVolume: false,
+      opacity: 0.6, // the connectome's default
+    });
+    const deleted = layerReducer(state, { type: REMOVE_LAYERS, urls: [ESI_LAYER_URL] });
+    expect(deleted.lastEsiVolumeMode).toBe(false);
+  });
+
+  // NiiViewer only knows the scene's mode once the entry exists, so the volume arrives first
+  it("shares the meshXRay of a scene's ESI connectome, not of its ESI volume", () => {
+    const pialXRay = (isEsiVolume) => {
+      const state = run(
+        initLayerState([pial]),
+        {
+          type: SYNC_GENERATED_LAYER,
+          url: ESI_LAYER_URL,
+          layer: esiVolume,
+          initialSettings: { isEsiVolume, meshXRay: 0.2 },
+        },
+        {
+          type: SYNC_GENERATED_LAYER,
+          url: ESI_LAYER_URL,
+          layer: isEsiVolume ? esiVolume : esiConnectome,
+        }
+      );
+      expectInvariants(state);
+      return selectEntry(state, 'blob:pial').settings.meshXRay;
+    };
+    expect(pialXRay(false)).toBe(0.2);
+    expect(pialXRay(true)).toBe(DEFAULT_MESH_XRAY);
+  });
+
+  it('layer + present: leaves its settings alone, also with initial ones', () => {
+    const sync = {
+      type: SYNC_GENERATED_LAYER,
+      url: ELECTRODE_LAYER_URL,
+      layer: electrodes,
+      initialSettings: { nodeScale: 2 },
+    };
+    const state = run(
+      initLayerState(),
+      sync,
+      { type: UPDATE_SETTINGS, url: ELECTRODE_LAYER_URL, patch: { nodeScale: 9 } },
+      { ...sync, layer: { ...electrodes } }
+    );
+    expect(selectEntry(state, ELECTRODE_LAYER_URL).settings.nodeScale).toBe(9);
   });
 
   it('layer + present, same object: returns the same state', () => {

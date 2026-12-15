@@ -9,6 +9,7 @@ import {
   selectOrderedLayers,
   selectLayerSettings,
   REMOVE_LAYERS,
+  REORDER,
   UPDATE_SETTINGS,
 } from '@/state/layerState';
 
@@ -60,6 +61,10 @@ function makeNv() {
     removeVolumeByIndex: vi.fn((index) => {
       nv.volumes = nv.volumes.filter((_, i) => i !== index);
     }),
+    setVolume: vi.fn((volume, toIndex) => {
+      nv.volumes = nv.volumes.filter((v) => v !== volume);
+      nv.volumes.splice(toIndex, 0, volume);
+    }),
     setOpacity: vi.fn(),
     setColormap: vi.fn(),
     setRenderAzimuthElevation: vi.fn(),
@@ -90,7 +95,10 @@ function makeTopoNv() {
 // state's derived views, for assertions.
 function useHarness({
   esiLayer,
+  initialSettings,
   isEsiVolumeMode,
+  keepView,
+  onBuilt,
   nvRef,
   nvTopoRef,
   initialLayers = [],
@@ -102,7 +110,10 @@ function useHarness({
   }));
   const hookResult = useEsiLayer({
     esiLayer,
+    initialSettings,
     isEsiVolumeMode,
+    keepView,
+    onBuilt,
     nvRef,
     nvTopoRef,
     layerState,
@@ -125,12 +136,46 @@ describe('useEsiLayer', () => {
     nvRef = { current: nv };
   });
 
+  it.each([true, false])(
+    'leaves the crosshair and the 3D views alone with keepView (volume mode: %s)',
+    async (isEsiVolumeMode) => {
+      const onBuilt = vi.fn();
+      const nvTopoRef = { current: makeTopoNv() };
+      renderHook((props) => useHarness(props), {
+        initialProps: {
+          esiLayer: makeEsiLayer(),
+          isEsiVolumeMode,
+          keepView: true,
+          onBuilt,
+          nvRef,
+          nvTopoRef,
+        },
+      });
+      await waitFor(() => expect(onBuilt).toHaveBeenCalledOnce());
+      expect(nv.volumes.length + nv.meshes.length).toBe(1);
+      expect(nv.scene.crosshairPos).toBeNull();
+      expect(nv.setRenderAzimuthElevation).not.toHaveBeenCalled();
+      expect(nvTopoRef.current.setRenderAzimuthElevation).not.toHaveBeenCalled();
+    }
+  );
+
   it('does nothing when esiLayer is null', () => {
     const { result } = renderHook((props) => useHarness(props), {
       initialProps: { esiLayer: null, isEsiVolumeMode: false, nvRef },
     });
     expect(result.current.orderedLayers).toEqual([]);
     expect(nv.addMesh).not.toHaveBeenCalled();
+  });
+
+  it("builds the volume with a scene's settings, with its colorbar switched on", async () => {
+    const initialSettings = { opacity: 0.4, colormap: 'inferno', showColorbar: true, cal_min: 0.5 };
+    renderHook((props) => useHarness(props), {
+      initialProps: { esiLayer: makeEsiLayer(), isEsiVolumeMode: true, nvRef, initialSettings },
+    });
+    await waitFor(() => expect(nv.setColormap).toHaveBeenCalledWith('vol-0', 'inferno'));
+    expect(nv.setOpacity).toHaveBeenCalledWith(0, 0.4);
+    expect(nv.volumes[0]).toMatchObject({ colorbarVisible: true, cal_min: 0.5 });
+    expect(nv.opts.isColorbar).toBe(true);
   });
 
   describe('connectome mode', () => {
@@ -427,6 +472,26 @@ describe('useEsiLayer', () => {
       rerender({ esiLayer: esiLayer2, isEsiVolumeMode: true, nvRef });
       await waitFor(() => expect(nv.addVolumesFromUrl).toHaveBeenCalledTimes(2));
       await waitFor(() => expect(nv.removeVolumeByIndex).toHaveBeenCalled());
+    });
+
+    it("keeps the card's place among the images when another time point replaces the volume", async () => {
+      const mriLayer = { url: 'blob:mri', name: 'mri.nii', kind: 'volume' };
+      nv.volumes = [{ id: 'vol-mri', name: 'mri.nii', url: 'blob:mri' }];
+      const props = { isEsiVolumeMode: true, nvRef, initialLayers: [mriLayer] };
+      const { result, rerender } = renderHook((p) => useHarness(p), {
+        initialProps: { ...props, esiLayer: makeEsiLayer() },
+      });
+      await waitFor(() => expect(nv.volumes).toHaveLength(2));
+
+      // The user drags the ESI card above the MRI (see NiiViewer's handleReorder)
+      act(() =>
+        result.current.dispatchLayers({ type: REORDER, urls: [ESI_LAYER_URL, 'blob:mri'] })
+      );
+      nv.setVolume(nv.volumes[1], 0);
+
+      const volume = makeVolumeLayer({ name: 'ESI 2.nii' });
+      rerender({ ...props, esiLayer: makeEsiLayer({ volume }) });
+      await waitFor(() => expect(nv.volumes.map((v) => v.name)).toEqual(['ESI 2.nii', 'mri.nii']));
     });
 
     it('drops any leftover connectome mesh before switching into volume mode', async () => {

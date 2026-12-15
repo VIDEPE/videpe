@@ -20,11 +20,13 @@ function setup(options = {}) {
   const loadImagingFiles = vi.fn().mockResolvedValue(undefined);
   const appendImagingFiles = vi.fn().mockResolvedValue(undefined);
   const appendImagingFilesRef = { current: appendImagingFiles };
+  const handleMontageTemplate = vi.fn();
   const { result } = renderHook(() =>
     useFileIntake({
       isEegLoaded: false,
       isImagingLoaded: false,
       handleEegFiles,
+      handleMontageTemplate,
       loadImagingFiles,
       appendImagingFilesRef,
       ...options,
@@ -34,6 +36,7 @@ function setup(options = {}) {
     result, // for the state that changes after a drop (the selection screen's index)
     handleFiles: result.current.handleFiles,
     handleEegFiles,
+    handleMontageTemplate,
     loadImagingFiles,
     appendImagingFiles,
   };
@@ -146,6 +149,19 @@ describe('useFileIntake — BIDS selection screen', () => {
     expect(loadImagingFiles).not.toHaveBeenCalled();
   });
 
+  it('reads the scene files before the screen opens', async () => {
+    const { result } = setup();
+    const text = JSON.stringify({ videpe: 'scene', version: 1, name: 'Onset' });
+    const path = 'study/derivatives/videpe/sub-01_desc-onset.videpe.json';
+    await act(() =>
+      result.current.handleFiles([
+        ...TWO_RECORDINGS,
+        item('sub-01_desc-onset.videpe.json', text, path),
+      ])
+    );
+    expect(result.current.selectionIndex.scenes[0].content.name).toBe('Onset');
+  });
+
   it('loads a BIDS drop without a choice straight away', async () => {
     const { result, handleEegFiles } = setup();
     await act(() => result.current.handleFiles(TWO_RECORDINGS.slice(1)));
@@ -160,6 +176,95 @@ describe('useFileIntake — BIDS selection screen', () => {
     expect(result.current.selectionIndex).toBeNull();
     expect(names(handleEegFiles.mock.calls[0][0])).toEqual(['sub-01_task-sleep_eeg.edf']);
     expect(names(loadImagingFiles.mock.calls[0][0])).toEqual(['sub-01_T1w.nii.gz']);
+  });
+
+  it("hands on the scene's imaging settings and montage template", async () => {
+    const imaging = [
+      { path: 'sub-01/anat/sub-01_T1w.nii.gz', settings: { opacity: 0.5 } },
+      { path: 'sub-01/anat/sub-01_T2w.nii.gz', settings: {} }, // not picked
+    ];
+    const scene = { name: '', files: { imaging }, view: {} };
+    const sceneImages = [{ files: [TWO_RECORDINGS[2].file], settings: { opacity: 0.5 } }];
+
+    const fresh = setup();
+    await act(() =>
+      fresh.result.current.handleSelectionLoad(TWO_RECORDINGS.slice(1), scene, 'LongBipolar_10-20')
+    );
+    expect(fresh.handleMontageTemplate).toHaveBeenCalledWith('LongBipolar_10-20');
+    expect(fresh.loadImagingFiles.mock.calls[0][1]).toEqual(sceneImages);
+
+    const loaded = setup({ isImagingLoaded: true });
+    await act(() =>
+      loaded.result.current.handleSelectionLoad(TWO_RECORDINGS.slice(1), scene, null)
+    );
+    expect(loaded.handleMontageTemplate).not.toHaveBeenCalled();
+    expect(loaded.appendImagingFiles.mock.calls[0][1]).toEqual(sceneImages);
+  });
+
+  describe("a scene's recording view", () => {
+    const scene = {
+      name: '',
+      files: { recording: 'sub-01/eeg/sub-01_task-rest_eeg.edf', imaging: [] },
+      view: { recording: { startTime: 40 } },
+    };
+
+    it('is kept for the recording it loads, until cleared', async () => {
+      const { result, handleEegFiles } = setup();
+      // set before the recording loads, so EegViewer starts with it
+      handleEegFiles.mockImplementation(async () => true);
+      await act(() => result.current.handleSelectionLoad(TWO_RECORDINGS.slice(0, 1), scene, null));
+      expect(result.current.recordingView.startTime).toBe(40);
+      act(() => result.current.clearRecordingView());
+      expect(result.current.recordingView).toBeNull();
+    });
+
+    it('is dropped when the recording fails to load, or for a recording without a scene', async () => {
+      const { result, handleEegFiles } = setup();
+      handleEegFiles.mockResolvedValue(false);
+      await act(() => result.current.handleSelectionLoad(TWO_RECORDINGS.slice(0, 1), scene, null));
+      expect(result.current.recordingView).toBeNull();
+
+      handleEegFiles.mockResolvedValue(true);
+      await act(() => result.current.handleSelectionLoad(TWO_RECORDINGS.slice(0, 1), scene, null));
+      await act(() => result.current.handleFiles([item('rec.edf')]));
+      expect(result.current.recordingView).toBeNull();
+    });
+
+    it('is left alone by a recording that is skipped because one is loaded', async () => {
+      const { result } = setup({ isEegLoaded: true });
+      await act(() => result.current.handleSelectionLoad(TWO_RECORDINGS.slice(0, 1), scene, null));
+      expect(result.current.recordingView).toBeNull();
+    });
+  });
+
+  it("gives a scene's panel layout, a new one each time it's opened", async () => {
+    const files = { recording: 'sub-01/eeg/sub-01_task-rest_eeg.edf', imaging: [] };
+    const scene = { name: '', files, view: { maximizedPanel: 'eeg' } };
+    const { result } = setup();
+    expect(result.current.panelLayout).toBeNull();
+    const loadScene = () => result.current.handleSelectionLoad(TWO_RECORDINGS, scene, null);
+    await act(loadScene);
+    const first = result.current.panelLayout;
+    expect(first).toMatchObject({ maximized: 'left' });
+    await act(loadScene);
+    expect(result.current.panelLayout).not.toBe(first);
+  });
+
+  it("keeps a scene's imaging view, until other imaging files are loaded or it's cleared", async () => {
+    const scene = { name: '', files: { imaging: [] }, view: { imaging: { sliceType: '3d' } } };
+    const { result } = setup();
+    const loadScene = () => result.current.handleSelectionLoad(TWO_RECORDINGS, scene, null);
+    await act(loadScene);
+    expect(result.current.imagingView).toEqual({ sliceType: '3d' });
+    // An electrode file added later isn't imaging, so the view stays
+    await act(() => result.current.handleFiles([item('positions.elc')]));
+    expect(result.current.imagingView).toEqual({ sliceType: '3d' });
+    await act(() => result.current.handleFiles([item('T2w.nii.gz')]));
+    expect(result.current.imagingView).toBeNull();
+
+    await act(loadScene);
+    act(() => result.current.clearImagingView());
+    expect(result.current.imagingView).toBeNull();
   });
 
   it('closes the screen without loading on cancel', async () => {
@@ -205,5 +310,29 @@ describe('useFileIntake — summary toast', () => {
     const { handleFiles } = setup();
     await handleFiles([item('report.pdf')]);
     expect(summaryToast()).toContain('Skipped: 1');
+  });
+});
+
+describe('useFileIntake — file paths (for saving a scene)', () => {
+  it("gives a dropped file's path in its dataset, or its name when it isn't from a drop", async () => {
+    const { result, handleFiles } = setup();
+    const image = item('sub-01_T1w.nii', 'x', 'study/sub-01/anat/sub-01_T1w.nii');
+    await act(() => handleFiles([image]));
+    expect(result.current.getFilePath(image.file)).toBe('sub-01/anat/sub-01_T1w.nii');
+    expect(result.current.getFilePath(new File(['x'], 'cap.elc'))).toBe('cap.elc');
+  });
+});
+
+describe('useFileIntake — a scene file without its data', () => {
+  it('tells to drop the folder with the data too, and loads nothing', async () => {
+    const { result, handleEegFiles, loadImagingFiles } = setup();
+    await act(() => result.current.handleFiles([item('onset.videpe.json', '{}')]));
+    expect(toast).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/folder/i),
+      expect.anything()
+    );
+    expect(result.current.selectionIndex).toBeNull();
+    expect(handleEegFiles).not.toHaveBeenCalled();
+    expect(loadImagingFiles).not.toHaveBeenCalled();
   });
 });

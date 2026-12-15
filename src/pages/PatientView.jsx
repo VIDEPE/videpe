@@ -1,5 +1,5 @@
 import { Niivue, DRAG_MODE } from '@niivue/niivue';
-import { ArrowLeft, ChevronDown, ChevronUp, Info } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ChevronUp, Info, Save } from 'lucide-react';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import toast from 'react-hot-toast';
 import { Link } from 'react-router-dom';
@@ -10,6 +10,7 @@ import { EegViewer } from '@/components/EegViewer';
 import { FileDropZone } from '@/components/FileDropZone';
 import { FullWidthLayout } from '@/components/FullWidthLayout';
 import { NiiViewer } from '@/components/NiiViewer';
+import { SaveSceneDialog } from '@/components/SaveSceneDialog';
 import { SplitPane } from '@/components/SplitPane';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { ResearchUseBadge } from '@/components/VidepeLogo';
@@ -22,9 +23,21 @@ import {
   MONTAGE_EXTENSIONS,
   SUPPORTED_EEG_FORMATS,
 } from '@/loaders/eegFormatRegistry';
+import {
+  buildScene,
+  getDefaultSceneName,
+  getMontageFileName,
+  getSceneFileName,
+} from '@/utils/buildVidepeScene';
 import { buildElectrodeLayer } from '@/utils/eegTopographyUtils';
+import { downloadTextFile } from '@/utils/fileDownload';
 import { IMAGING_DROPZONE_DESCRIPTION } from '@/utils/imagingFormats';
-import { filesToLayers, NII_LOADING_TOAST_ID, rotateViews } from '@/utils/NiiViewer.utils';
+import {
+  cleanLayerSettings,
+  filesToLayers,
+  NII_LOADING_TOAST_ID,
+  rotateViews,
+} from '@/utils/NiiViewer.utils';
 import { emptySpaceDoubleClickProps } from '@/utils/emptySpaceDoubleClick';
 import { cn } from '@/utils/utils';
 // Hooks
@@ -131,6 +144,7 @@ export const PatientView = () => {
   const [clickedEegChannelPos, setClickedEegChannelPos] = useState({ pos: null, clickId: null });
 
   const {
+    inverseSolutionFile,
     inverseSolutionFileName,
     esiChannelMatchCount,
     esiChannelTotalCount,
@@ -149,10 +163,13 @@ export const PatientView = () => {
   const {
     pendingEegFiles,
     eegHint,
+    recordingFile,
     customElectrodes,
+    customElecPosFile,
     customElecPosFileName,
     droppedMontage,
     handleElecPosFile,
+    handleMontageTemplate,
     handleEegFiles,
     resetIntake,
   } = useEegFileIntake({
@@ -289,11 +306,12 @@ export const PatientView = () => {
   // Handler for when imaging files are dropped or selected. It reads the files as ArrayBuffers and prepares them for visualization, updating state accordingly.
   // Shows the loading toast from the drop: converting a DICOM series can take seconds before
   // NiiViewer mounts and takes over the toast (same id) to turn it into its success message.
-  const loadImagingFiles = async (files) => {
+  // `sceneImages`: the images among them that a scene lists, with their settings (see filesToLayers).
+  const loadImagingFiles = async (files, sceneImages) => {
     setIsLoading(true);
     toast.loading('Loading imaging data…', { id: NII_LOADING_TOAST_ID });
     try {
-      const result = await filesToLayers(files);
+      const result = await filesToLayers(files, sceneImages);
       setLayers(result);
       // nothing to show, so NiiViewer won't mount to take the toast over
       if (result.length === 0) toast.dismiss(NII_LOADING_TOAST_ID);
@@ -305,15 +323,128 @@ export const PatientView = () => {
     }
   };
 
-  const { handleFiles, selectionIndex, handleSelectionLoad, handleSelectionCancel } = useFileIntake(
-    {
-      isEegLoaded: Boolean(eeg),
-      handleEegFiles,
-      loadImagingFiles,
-      appendImagingFilesRef,
-      isImagingLoaded: niiViewerHasContent,
-    }
-  );
+  const {
+    handleFiles,
+    selectionIndex,
+    recordingView,
+    clearRecordingView,
+    imagingView,
+    clearImagingView,
+    panelLayout,
+    getFilePath,
+    handleSelectionLoad,
+    handleSelectionCancel,
+  } = useFileIntake({
+    isEegLoaded: Boolean(eeg),
+    handleEegFiles,
+    handleMontageTemplate,
+    loadImagingFiles,
+    appendImagingFilesRef,
+    isImagingLoaded: niiViewerHasContent,
+  });
+
+  // A scene's electrodes and ESI layers: turned on with its recording, and its settings for them
+  // (used when their cards are made, see layerState.js). Done during render (comparing against the
+  // previous view), so the recording never shows without them first.
+  const [sceneLayerSettings, setSceneLayerSettings] = useState({
+    electrodes: {},
+    esi: {},
+    esiPosition: null,
+  });
+  const [prevRecordingView, setPrevRecordingView] = useState(recordingView);
+  if (recordingView !== prevRecordingView) {
+    setPrevRecordingView(recordingView);
+    setElectrodeRenderEnabled(recordingView?.electrodes.enabled ?? false);
+    setEsiEnabled(recordingView?.esi.enabled ?? false);
+    setSceneLayerSettings({
+      electrodes: cleanLayerSettings(recordingView?.electrodes),
+      esi: cleanLayerSettings(recordingView?.esi),
+      esiPosition: recordingView?.esiPosition ?? null,
+    });
+  }
+
+  // A scene has its own crosshair: forget the last clicked channel, or NiiViewer would move there
+  // when it opens
+  const [prevImagingView, setPrevImagingView] = useState(imagingView);
+  if (imagingView !== prevImagingView) {
+    setPrevImagingView(imagingView);
+    if (imagingView) setClickedEegChannelPos({ pos: null, clickId: null });
+  }
+
+  // Its topography's 3D camera; here, as this component owns the NiiVue instance
+  useEffect(() => {
+    const camera = recordingView?.topographyCamera;
+    if (!camera) return;
+    nvRef_eegtopo.current.setRenderAzimuthElevation(camera.azimuth, camera.elevation);
+    nvRef_eegtopo.current.setScale(camera.zoom);
+  }, [recordingView]);
+
+  // Without a Node Metric these electrodes don't have
+  const electrodeInitialSettings = useMemo(() => {
+    const { electrodeDisplayMode, ...settings } = sceneLayerSettings.electrodes;
+    const modes = ['none', 'voltage', ...(electrodeLayer?.availableMetrics ?? [])];
+    return modes.includes(electrodeDisplayMode) ? sceneLayerSettings.electrodes : settings;
+  }, [sceneLayerSettings.electrodes, electrodeLayer?.availableMetrics]);
+
+  // The user's toggles. Turning a layer off drops the scene's settings for it, so it starts with
+  // the defaults when it's turned on again
+  const handleElectrodeRenderChange = (enabled) => {
+    setElectrodeRenderEnabled(enabled);
+    if (!enabled) setSceneLayerSettings((prev) => ({ ...prev, electrodes: {} }));
+  };
+  const handleEsiEnabledChange = (enabled) => {
+    setEsiEnabled(enabled);
+    if (!enabled) setSceneLayerSettings((prev) => ({ ...prev, esi: {}, esiPosition: null }));
+  };
+
+  // Saving a scene: Save Scene gathers what's loaded and opens the dialog that asks for its name
+  const getImagingSceneRef = useRef(null); // NiiViewer puts a function here that gives its part
+  const getEegSceneRef = useRef(null); // likewise for EegViewer
+  const getPanelLayoutRef = useRef(null); // and SplitPane
+  const [sceneToSave, setSceneToSave] = useState(null); // its { files, view }, while the dialog is open
+  // A demo's recording and images don't come from files, so a scene couldn't find them again
+  const canSaveScene = Boolean(recordingFile) || layers.some((layer) => layer.files);
+  const handleSaveScene = () => {
+    const { montage, ...eegView } = getEegSceneRef.current?.() ?? {}; // nothing without a recording
+    const imagingScene = getImagingSceneRef.current?.(); // undefined while NiiViewer isn't shown
+    // The electrodes or ESI in the scene. On without a card yet (nothing clicked in the EEG): the
+    // settings of the scene that's open now, which the card will get
+    const getLayerView = (enabled, cardSettings, openSceneSettings) =>
+      enabled ? { enabled, ...(cardSettings ?? openSceneSettings) } : { enabled };
+    setSceneToSave({
+      files: {
+        recording: recordingFile,
+        electrodes: customElecPosFile,
+        inverseSolution: inverseSolutionFile,
+        montage,
+        images: imagingScene?.images ?? [],
+      },
+      view: {
+        ...eegView,
+        // These two are made from the recording
+        ...(recordingFile && {
+          electrodes: getLayerView(
+            electrodeRenderEnabled,
+            imagingScene?.electrodes,
+            sceneLayerSettings.electrodes
+          ),
+          esi: getLayerView(esiEnabled, imagingScene?.esi, {
+            ...sceneLayerSettings.esi,
+            position: sceneLayerSettings.esiPosition ?? undefined, // undefined isn't written
+          }),
+        }),
+        imaging: imagingScene?.imaging,
+        panelLayout: getPanelLayoutRef.current(),
+      },
+    });
+  };
+  const handleSceneNamed = (name) => {
+    const scene = buildScene({ name, ...sceneToSave, getFilePath });
+    downloadTextFile(JSON.stringify(scene, null, 2), getSceneFileName(name), 'application/json');
+    const montageText = sceneToSave.files.montage?.text; // undefined for a template
+    if (montageText) downloadTextFile(montageText, getMontageFileName(name));
+    setSceneToSave(null);
+  };
 
   // Top-bar "Reset" button — clears both panels back to their empty drop zone state, as
   // if the page had just loaded. Superset of handleEegReset + handleNiiReset below, plus
@@ -324,6 +455,8 @@ export const PatientView = () => {
     setLayers([]);
     setNiiHasOwnContent(false);
     resetIntake();
+    clearRecordingView();
+    clearImagingView();
     setElectrodeSnapshot(null);
     resetInverseSolution();
     setChannelSnapshot(null);
@@ -339,6 +472,7 @@ export const PatientView = () => {
   const handleEegReset = () => {
     setEeg(null);
     resetIntake();
+    clearRecordingView();
     setElectrodeSnapshot(null);
     resetInverseSolution();
     setChannelSnapshot(null);
@@ -352,6 +486,7 @@ export const PatientView = () => {
   // Leaves the EEG side, and therefore the intracranial/ESI connectome layers derived
   // from it, untouched — NiiViewer stays mounted and simply re-renders without `layers`.
   const handleNiiReset = () => {
+    clearImagingView();
     setLayers([]);
     setNiiHasOwnContent(false);
   };
@@ -407,7 +542,7 @@ export const PatientView = () => {
             <div className="grid grid-cols-[1fr_auto_1fr] items-start">
               {/* Left column: Back + the demo buttons (or, when launched: About + where the data came from) in normal flow — top bar never scrolls so fixed isn't needed */}
               {/* self-stretch: full banner height, so the launched-mode logo row can center in the space below the About button */}
-              <div className="self-stretch flex flex-col items-start gap-2.5 px-5 py-2 z-10">
+              <div className="self-stretch flex flex-col items-start gap-2.5 px-5 max-sm:px-2 py-2 z-10">
                 {isLaunched ? (
                   /* Launched from Shanoir or a host app: no Back (leaving the patient view would discard
                      the loaded data), but the About page in a new tab. BASE_URL drops the launch URL's
@@ -487,8 +622,9 @@ export const PatientView = () => {
                   </button>
                 ) : (
                   /* Normal VIDEPE without data: the EEG and iEEG demo buttons side by side. Both are
-                     disabled while either loads; only the clicked one says "Loading…" */
-                  <div className="flex gap-2">
+                     disabled while either loads; only the clicked one says "Loading…".
+                     flex-wrap: on a phone they go below each other instead of widening the page */
+                  <div className="flex flex-wrap gap-2">
                     {DEMO_BUTTONS.map(({ key, label, title }) => (
                       <button
                         key={key}
@@ -516,10 +652,30 @@ export const PatientView = () => {
                 <ResearchUseBadge className="pb-0.5" />
               </div>
 
-              {/* Right column: colorblind and theme toggles */}
-              <div className="flex flex-row items-start justify-end px-1 pt-2">
-                <ColorBlindToggle className="" />
-                <ThemeToggle className="" />
+              {/* Right column: colorblind and theme toggles, with Save Scene below them.
+                  self-stretch: full banner height, so the button lines up with the collapse button */}
+              <div className="self-stretch flex flex-col items-end justify-between px-1 pt-2">
+                <div className="flex flex-row">
+                  <ColorBlindToggle className="" />
+                  <ThemeToggle className="" />
+                </div>
+                {/* Not when launched by another app: its files aren't on the user's computer */}
+                {!isLaunched && (
+                  <button
+                    type="button"
+                    // mr-9: room for the collapse button, which is placed over the banner's corner
+                    className="button button-neutral flex items-center gap-2 whitespace-nowrap mr-9 mb-1"
+                    onClick={handleSaveScene}
+                    disabled={!canSaveScene || isLoading}
+                    title={
+                      canSaveScene
+                        ? 'Save which files are loaded and how they are shown, to open them again later'
+                        : 'Load your own files first to save them as a scene'
+                    }
+                  >
+                    <Save size={16} /> Save Scene
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -550,6 +706,8 @@ export const PatientView = () => {
       </div>
 
       <SplitPane
+        layout={panelLayout}
+        getLayoutRef={getPanelLayoutRef}
         leftLabel={
           <span className={PANEL_TITLE_CLASS}>
             EEG
@@ -582,16 +740,18 @@ export const PatientView = () => {
               isEsiChannelMatchGoodForLed={isEsiChannelMatchGoodForLed}
               esiSeegChannelNames={esiSeegChannelNames}
               droppedMontage={droppedMontage}
+              recordingView={recordingView}
               onElecPosFile={handleElecPosFile}
               onElectrodeSnapshotChange={setElectrodeSnapshot}
               onChannelSnapshotChange={setChannelSnapshot}
               onChannelTypesChange={setChannelTypes}
               onTopoHasContentChange={setTopoHasContent}
               electrodeRenderEnabled={electrodeRenderEnabled}
-              onElectrodeRenderChange={setElectrodeRenderEnabled}
+              onElectrodeRenderChange={handleElectrodeRenderChange}
               esiEnabled={esiEnabled}
-              onEsiEnabledChange={setEsiEnabled}
+              onEsiEnabledChange={handleEsiEnabledChange}
               onChannelPositionClick={handleChannelPositionClick}
+              getEegSceneRef={getEegSceneRef}
               onFiles={handleFiles}
             />
           ) : (
@@ -610,7 +770,9 @@ export const PatientView = () => {
                   ...(inverseSolutionFileName
                     ? [{ name: `Inverse solution: ${inverseSolutionFileName}` }]
                     : []),
-                  ...(droppedMontage ? [{ name: `Montage: ${droppedMontage.fileName}` }] : []),
+                  ...(droppedMontage
+                    ? [{ name: `Montage: ${droppedMontage.fileName ?? droppedMontage.templateId}` }]
+                    : []),
                 ]}
                 hint={eegHint}
                 className="h-full min-h-48"
@@ -625,15 +787,25 @@ export const PatientView = () => {
               layers={layers}
               electrodeLayer={electrodeLayer}
               esiLayer={esiLayer}
+              electrodeInitialSettings={electrodeInitialSettings}
+              esiInitialSettings={sceneLayerSettings.esi}
+              esiPosition={sceneLayerSettings.esiPosition}
+              imagingView={imagingView}
+              isSceneMoment={
+                channelSnapshot !== null &&
+                channelSnapshot.timepoint === recordingView?.snapshotTime
+              }
               onHasContentChange={setNiiHasOwnContent}
               onHas3DExtentChange={setNiiHas3DExtent}
               onViewReady={() => niiReadyResolveRef.current?.()}
               onNiiNvReady={() => setNiiNvReady(true)}
-              onElectrodeLayerDismissed={() => setElectrodeRenderEnabled(false)}
+              onElectrodeLayerDismissed={() => handleElectrodeRenderChange(false)}
+              onEsiLayerDismissed={() => handleEsiEnabledChange(false)}
               onLoadError={handleLoadError}
               clickedEegChannelPos={clickedEegChannelPos}
               nvTopoRef={nvRef_eegtopo}
               appendImagingFilesRef={appendImagingFilesRef}
+              getImagingSceneRef={getImagingSceneRef}
               onFiles={handleFiles}
             />
           ) : (
@@ -657,6 +829,16 @@ export const PatientView = () => {
           index={selectionIndex}
           onLoad={handleSelectionLoad}
           onCancel={handleSelectionCancel}
+        />
+      )}
+
+      {/* Asks for a name for the scene to save */}
+      {sceneToSave && (
+        <SaveSceneDialog
+          defaultName={getDefaultSceneName(sceneToSave.files)}
+          hasMontageFile={Boolean(sceneToSave.files.montage?.text)}
+          onSave={handleSceneNamed}
+          onCancel={() => setSceneToSave(null)}
         />
       )}
     </FullWidthLayout>
