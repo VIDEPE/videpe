@@ -458,7 +458,7 @@ export async function syncVolumesAndApplySettings(nv, layers, layerSettings) {
     // Applied after setColormap, same requirement as the ESI volume build effect below:
     // setColormap's internal updateGLVolume() re-triggers NiiVue's own cal_min/cal_max
     // auto-scan, which would otherwise silently overwrite these right after they're set.
-    const { boundMin, boundMax } = getCalBounds(layers[index], nvVolume);
+    const { boundMin, boundMax } = getCalBounds(layers[index], nvVolume, layerSetting.colormap);
     nvVolume.cal_min = fractionToCalValue(layerSetting.cal_min, boundMin, boundMax);
     nvVolume.cal_max = fractionToCalValue(layerSetting.cal_max, boundMin, boundMax);
   });

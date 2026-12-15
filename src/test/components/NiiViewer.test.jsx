@@ -282,6 +282,22 @@ describe('syncVolumesAndApplySettings', () => {
     expect(nv.setColormap).toHaveBeenCalledWith('id-pet', 'viridis');
   });
 
+  // The robust range leaves out the outer values, so the highest labels would share one color
+  it('uses the full data range for a randomised colormap, and the robust range for the others', async () => {
+    nv.addColormap = vi.fn();
+    const range = { global_min: 0, global_max: 115, robust_min: 10, robust_max: 100 };
+    const volumes = [
+      { ...makeVolume('/dseg.nii', 'id-dseg'), ...range },
+      { ...makeVolume('/mri.nii', 'id-mri'), ...range },
+    ];
+    await syncVolumesAndApplySettings(nv, volumes, [
+      makeLayerSetting({ colormap: 'randomised', cal_min: 0, cal_max: 1 }),
+      makeLayerSetting({ colormap: 'gray', cal_min: 0, cal_max: 1 }),
+    ]);
+    expect(nv.volumes[0]).toMatchObject({ cal_min: 0, cal_max: 115 });
+    expect(nv.volumes[1]).toMatchObject({ cal_min: 10, cal_max: 100 });
+  });
+
   it('sets full opacity for a visible volume', async () => {
     const volumes = [makeVolume('/mri.nii', 'id-mri')];
     await syncVolumesAndApplySettings(nv, volumes, [
