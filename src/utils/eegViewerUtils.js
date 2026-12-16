@@ -440,7 +440,7 @@ export function deriveMontageRowSamples(channels, row, referenceSeries) {
  * @param {number} fs - sampling frequency in Hz.
  * @param {{ signal?: AbortSignal, frameBudgetMs?: number }} [options] - `signal` cancels the pass:
  *   workers stop right away, the main thread stops at its next pause. `frameBudgetMs` is how long
- *   the main thread works before pausing; workers ignore it.
+ *   the main thread works before pausing, also for the unfiltered rows when workers are used.
  * @returns {Promise<Map<string, Float32Array|Float64Array|number[]>>} each row's filtered samples,
  *   keyed by row id. A row without a filter keeps its derived samples as-is (no copy).
  * @throws {DOMException} an AbortError when `signal` is aborted.
@@ -461,13 +461,22 @@ export async function filterMontageRows(
     const jobs = []; // the rows that go to the workers
 
     // only rows with a filter go to a worker; the others just need their reference subtracted,
-    // which is done here right away. Without any filter, no worker is started at all
+    // which is done here first. Without any filter, no worker is started at all
+    let burstStart = performance.now(); // when the current burst started, for the time budget
     for (let index = 0; index < displayRows.length; index++) {
       const row = displayRows[index];
       if (row.highPass !== null || row.lowPass !== null || row.notch !== null) {
         jobs.push({ index, row });
       } else {
         samplesByRowIndex[index] = deriveMontageRowSamples(channels, row, referenceSeries);
+      }
+
+      // pause after working too long without a break, same as in the main-thread loop below
+      const isLastRow = index === displayRows.length - 1;
+      if (!isLastRow && performance.now() - burstStart >= frameBudgetMs) {
+        await yieldToMain();
+        signal?.throwIfAborted();
+        burstStart = performance.now();
       }
     }
 

@@ -201,6 +201,49 @@ describe('filterMontageRows when a worker fails', () => {
   });
 });
 
+describe('filterMontageRows with unfiltered rows, when workers are available', () => {
+  const channels = [Float32Array.from([5, 6]), Float32Array.from([1, 2])];
+  // channel 0 minus channel 1, without a filter: these rows never go to a worker
+  const rows = ['a', 'b', 'c'].map((id) => ({
+    id,
+    channelIndex: 0,
+    referenceIndex: 1,
+    referenceMode: null,
+    highPass: null,
+    lowPass: null,
+    notch: null,
+  }));
+
+  it('pauses between rows, so the browser can handle other work', async () => {
+    const WorkerSpy = vi.fn();
+    vi.stubGlobal('Worker', WorkerSpy);
+    let otherWorkDone = false;
+    setTimeout(() => (otherWorkDone = true), 0);
+
+    // frameBudgetMs 0 pauses after every row
+    const result = await filterMontageRows(channels, rows, null, 100, { frameBudgetMs: 0 });
+
+    expect(otherWorkDone).toBe(true);
+    expect([...result.keys()]).toEqual(['a', 'b', 'c']);
+    expect([...result.values()].map((samples) => Array.from(samples))).toEqual([
+      [4, 4],
+      [4, 4],
+      [4, 4],
+    ]);
+    expect(WorkerSpy).not.toHaveBeenCalled();
+  });
+
+  it('rejects with an AbortError when aborted during a pause', async () => {
+    vi.stubGlobal('Worker', vi.fn());
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), 0);
+
+    await expect(
+      filterMontageRows(channels, rows, null, 100, { signal: controller.signal, frameBudgetMs: 0 })
+    ).rejects.toMatchObject({ name: 'AbortError' });
+  });
+});
+
 describe('filterRowSamples', () => {
   it('matches the existing row filter, including its edge window', () => {
     const fs = 100;
