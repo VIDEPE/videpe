@@ -9,7 +9,7 @@ A web-based viewer for EEG and neuroimaging data (MRI, PET, SPECT), developed at
 
 **No installation needed** — just open [https://videpe.github.io/videpe](https://videpe.github.io/videpe/) in your browser and start exploring.
 
-**Want to know how something works?** The [user guides](docs/README.md#using-videpe) explain how to save your view as a scene, how the filters work, and whether your channel names are recognised.
+**Want to know how something works?** The [user guides](docs/README.md#using-videpe) explain how to save your view as a scene, how to build a montage, how the filters and source imaging work, and whether your channel names are recognised.
 
 > **Note:** VIDEPE has left its beta phase with version 1.0. New versions will keep bringing improvements and fixes. Found a problem or missing something? Let us know on [GitHub](https://github.com/VIDEPE/videpe/issues).
 
@@ -58,6 +58,7 @@ High-performance multichannel viewer built on [uPlot](https://github.com/leeoniy
   - Per-row filter overrides — a row's own high-pass, low-pass or notch wins over the global filter of its channel type (e.g. for an ECG channel); empty fields show the global value greyed out.
   - Import montage files in AnyWave (XML) or Cartool (plain-text) format — auto-detected from file content, loaded in the editor or by dropping them on the EEG panel — and export back out as AnyWave XML, with each row's effective filters (its own or the global ones) included, and global filters saved this way load back as global filters.
   - Montages saved in a Micromed TRC recording are listed under "From recording" in the montage dropdown, ready to pick (none is applied on load).
+  - See [docs/montage-editor.md](docs/montage-editor.md) for how to build, load and save a montage.
 
 - EEG topography — a resizable panel showing a 3D voltage map at the selected time point using [NiiVue](https://niivue.com/) mesh rendering
   - Automatically selects the best-matching bundled electrode-position template; load custom positions via `.elc` or `*_electrodes.tsv` (BIDS specifications) file
@@ -70,7 +71,8 @@ High-performance multichannel viewer built on [uPlot](https://github.com/leeoniy
 - **Electrical Source Imaging** — load an inverse solution (currently only FieldTrip `*_inversefilters.mat`), enable ESI, and click the EEG plot to see the source power at that time point.
   - Rendered as either a 3D volumetric heatmap or a connectome
   - The crosshair jumps to the source with the highest power on every click
-  - Every channel in the inverse solution must be in the recording and typed EEG; bad channels are left out, and the common-average reference is always used, whatever montage the waveform shows
+  - Every channel in the inverse solution must be in the recording and typed EEG; bad channels are set to 0 µV, and the common-average reference is always used, whatever montage the waveform shows
+  - See [docs/esi.md](docs/esi.md) for how to read the result, how it's calculated and how to make the inverse solution file
 
 ### **Neuroimaging viewer**
 

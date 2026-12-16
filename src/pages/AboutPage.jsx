@@ -474,7 +474,7 @@ export const AboutPage = () => {
                     be in the recording and typed EEG; a status LED shows the match
                   </li>
                   <li>
-                    <strong>Bad channels</strong> — left out of the source computation
+                    <strong>Bad channels</strong> — set to 0 µV in the source computation
                   </li>
                   <li>
                     <strong>Any montage</strong> — ESI always uses the common-average reference,
