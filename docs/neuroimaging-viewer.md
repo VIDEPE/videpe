@@ -75,6 +75,7 @@ Four checks answer the questions the code asks about a layer. Use them instead o
 
 - **The card label:** "type - subtype", e.g. "ANAT - sub-01_T1w" or "Connectome - network".
 - **The default colormap:** `TYPE_COLORMAP_DEFAULTS` in `NiiViewer.utils.js`, e.g. PET gets `turbo` and DSEG gets `randomised`.
+- **Where the card starts:** `placeNewLayers` in `layerState.js` puts anatomy first, then the other images, then segmentations (DSEG), then meshes. NiiVue draws the first image as the background, and a segmentation there gives everything around the head a color. It's only the starting place: the user can reorder the cards, and a scene keeps its saved order.
 
 For volumes, `detectVolumeType` derives the type from the file name: first from a BIDS suffix (`_T1w`, `_pet`, `_dseg`, …), then from keywords (`t1`, `fdg`, `atlas`, …). If nothing matches, the file name becomes the type.
 

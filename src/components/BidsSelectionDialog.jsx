@@ -2,18 +2,38 @@ import { Activity, Bookmark, Brain, ChevronRight, Folder, FolderOpen, User } fro
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { COLUMN_BREAKPOINT } from '@/components/SplitPane';
 import { TrafficLightButtons } from '@/components/TrafficLightButtons';
+import { WindowResizeHandles } from '@/components/WindowResizeHandles';
+import { useFloatingWindow } from '@/hooks/useFloatingWindow';
 import { MONTAGE_TEMPLATES } from '@/hooks/useMontageTemplates';
 import { usePointerDrag } from '@/hooks/usePointerDrag';
 import { useDoubleClickToDefault } from '@/hooks/useSingleAndDoubleClick';
 import { getCompanionDefaults, getSessionDefaults } from '@/utils/indexBidsFiles';
 import { findSceneSession, getSceneDefaults } from '@/utils/videpeScene';
 
-// The selection screen for a dropped BIDS dataset that offers a choice (see needsSelection).
+// The selection screen for a drop that offers a choice, usually a BIDS dataset (see needsSelection).
 // Left: a saved scene, or which subject and session (one patient at a time). Right: the files (a
-// recording or none, its companions, the images), pre-selected by getSessionDefaults and
-// getCompanionDefaults (derivatives first), or by getSceneDefaults for a scene, and changeable.
-// A folder with a scene that isn't a BIDS dataset has one group, "All files", instead of subjects.
+// recording or none, its companions, the images), the EEG files pre-selected by getSessionDefaults
+// and getCompanionDefaults (derivatives first), or all by getSceneDefaults for a scene, and
+// changeable.
+// A drop that isn't a BIDS dataset has one group, "All files", instead of subjects.
 // Load hands the picked { file, path } items back, to go through the usual routing.
+
+// The window opens in the middle of the screen, with at least this margin around it (all in px)
+const DEFAULT_SIZE = { width: 800, height: 704 };
+const MIN_SIZE = { width: 500, height: 350 };
+const SCREEN_MARGIN = 16;
+function getWindowLayout() {
+  const width = Math.min(DEFAULT_SIZE.width, window.innerWidth - 2 * SCREEN_MARGIN);
+  const height = Math.min(DEFAULT_SIZE.height, window.innerHeight - 2 * SCREEN_MARGIN);
+  return {
+    defaultPosition: {
+      x: Math.round((window.innerWidth - width) / 2),
+      y: Math.round((window.innerHeight - height) / 2),
+    },
+    defaultSize: { width, height },
+    minSize: MIN_SIZE,
+  };
+}
 
 // The companions of a recording, in the order they're shown
 const COMPANIONS = [
@@ -71,9 +91,17 @@ function sceneShortLabel(scene) {
   return rest || scene.label;
 }
 
-// Only the folder of the pre-selected recording starts open, so long folders (e.g. many spike
-// runs) stay out of the way
-const getOpenFolders = (recording) => new Set(recording ? [sourceLabel(recording)] : []);
+// A folder in the recordings or the imaging list. With the list's name in it, as one folder can hold
+// both recordings and images
+const folderKey = (list, heading) => `${list}/${heading}`;
+
+// Only the folders of pre-selected files start open, so long folders (e.g. many spike runs) stay
+// out of the way
+const getOpenFolders = (recording, imaging) =>
+  new Set([
+    ...(recording ? [folderKey('recording', sourceLabel(recording))] : []),
+    ...imaging.filter((i) => i.checked).map((i) => folderKey('imaging', sourceLabel(i.image))),
+  ]);
 
 // The right pane's defaults for a session: its recordings (the first selected), that
 // recording's companions, and its images
@@ -84,10 +112,11 @@ function getSessionSelection(index, session) {
     scene: null,
     recordings: recording.candidates,
     recording: recording.selected,
-    companions: getCompanionDefaults(index, recording.selected),
+    companions: getCompanionDefaults(index, recording.selected, session),
     imaging,
     missing: [], // paths of the scene's files that weren't dropped
-    openFolders: getOpenFolders(recording.selected),
+    ambiguous: [], // { path, count }: paths in the scene that several files fit
+    openFolders: getOpenFolders(recording.selected, imaging),
   };
 }
 
@@ -102,10 +131,11 @@ function getSceneSelection(index, scene, session) {
       companions: getCompanionDefaults(index, null),
       imaging: [],
       missing: [],
-      openFolders: getOpenFolders(null),
+      ambiguous: [],
+      openFolders: getOpenFolders(null, []),
     };
   }
-  const { recording, companions, imaging, missing } = getSceneDefaults(
+  const { recording, companions, imaging, missing, ambiguous } = getSceneDefaults(
     index,
     scene.content,
     session,
@@ -119,7 +149,8 @@ function getSceneSelection(index, scene, session) {
     companions,
     imaging,
     missing,
-    openFolders: getOpenFolders(recording.selected),
+    ambiguous,
+    openFolders: getOpenFolders(recording.selected, imaging),
   };
 }
 
@@ -168,6 +199,39 @@ function FolderLabel({ source, modality }) {
   );
 }
 
+// A folder's checkbox, between its arrow and icon as in Windows. Placed over the button, as a button
+// can't hold a checkbox. left: the button's padding, the arrow (12px) and the gap after it
+const FOLDER_CHECKBOX_CLASS =
+  'absolute left-[calc(0.5rem+12px)] top-1/2 -translate-y-1/2 size-[13px] cursor-pointer';
+
+// A folder's heading with its number of files; a click opens or closes it. It lights up when it holds
+// a selected file, so it's still clear where the selection is when the folder is closed.
+// hasCheckbox: leaves room for a checkbox after the arrow (see FOLDER_CHECKBOX_CLASS)
+function FolderButton({ heading, folder, count, isOpen, hasSelection, hasCheckbox, onToggle }) {
+  const FolderIcon = isOpen ? FolderOpen : Folder;
+  return (
+    <button
+      type="button"
+      aria-expanded={isOpen}
+      aria-label={`${heading} (${count})`}
+      title={heading}
+      className={`flex items-center gap-1 px-1 pointer-coarse:py-1.5 text-xs text-left cursor-pointer hover:text-heading ${
+        hasSelection ? 'text-primary' : 'text-foreground/80'
+      }`}
+      onClick={onToggle}
+    >
+      <ChevronRight
+        size={12}
+        className={`shrink-0 transition-transform ${isOpen ? 'rotate-90' : ''}`}
+      />
+      {hasCheckbox && <span className="w-[13px] shrink-0" />}
+      <FolderIcon size={14} className="shrink-0" />
+      <FolderLabel source={folder.source} modality={folder.modality} />
+      <span className="text-foreground/50">({count})</span>
+    </button>
+  );
+}
+
 // Groups items under a heading, keeping their order (they come sorted already)
 function groupBy(items, getHeading) {
   const groups = new Map();
@@ -195,23 +259,31 @@ function groupBy(items, getHeading) {
  *   - `files`: [{ path, item, subject, session, modality, source, entities, kind }], kind e.g.
  *     recording, electrodes, imaging; only used through getSessionDefaults and
  *     getCompanionDefaults.
+ * @param {Object | null} [props.initialSelection] - what to start with: the selection that onLoad got
+ *   for this same index. Default: the first scene, else the first session.
  * @param {(items: { file: File, path: string }[], scene: Object | null,
- *   montageTemplate: string | null) => void} props.onLoad - the picked items, the selected scene's
+ *   montageTemplate: string | null, selection: Object) => void} props.onLoad - the picked items, the selected scene's
  *   content (see parseScene) for its view and imaging settings, and the id of its montage
- *   template, while that's selected.
+ *   template, while that's selected. And the whole selection, for initialSelection later.
  * @param {() => void} props.onCancel - closes without loading anything.
  */
-export function BidsSelectionDialog({ index, onLoad, onCancel }) {
+export function BidsSelectionDialog({ index, initialSelection = null, onLoad, onCancel }) {
   const titleId = useId();
+  const [windowLayout] = useState(getWindowLayout);
+  const { isMaximized, toggleMaximize, windowProps, handleDragStart, handleResizeStart } =
+    useFloatingWindow(windowLayout);
   // One state object, so a new session replaces the recording, companions and images at once
-  // A folder that isn't BIDS only opens this screen for its scene, so it starts with that one
-  const [selection, setSelection] = useState(() =>
-    index.isBids
-      ? getSessionSelection(index, index.sessions[0])
-      : getSceneSelection(index, index.scenes[0], index.sessions[0])
-  );
-  const { session, scene, recordings, recording, companions, imaging, missing, openFolders } =
-    selection;
+  // Starts with the first scene, if there is one: that's likely why the folder was dropped
+  const [selection, setSelection] = useState(() => {
+    if (initialSelection) return initialSelection;
+    const [firstScene] = index.scenes;
+    const [firstSession] = index.sessions;
+    return firstScene
+      ? getSceneSelection(index, firstScene, findSceneSession(index, firstScene) ?? firstSession)
+      : getSessionSelection(index, firstSession);
+  });
+  const { session, scene, recordings, recording, companions, imaging, openFolders } = selection;
+  const { missing, ambiguous } = selection; // what to warn about in a scene
   const isBrokenScene = scene !== null && !scene.content;
   // The scene's name after the subject and session, or on its own without a subject
   const filesHeading = [
@@ -235,6 +307,10 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
   // one takes the rest. Writes to the DOM directly, so a long file list isn't re-rendered on every
   // move
   const leftPaneRef = useRef(null);
+  // The selected scene or session can be far down the list when the screen is opened again
+  useEffect(() => {
+    leftPaneRef.current.querySelector('input:checked')?.scrollIntoView?.({ block: 'center' });
+  }, []);
   const startPaneDrag = useCallback(({ clientX: startX, clientY: startY }) => {
     const { width, height } = leftPaneRef.current.getBoundingClientRect();
     // The same breakpoint as the sm: and max-sm: classes below
@@ -284,14 +360,23 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
       },
     }));
 
-  // Opens or closes one recording folder (e.g. 'raw · ieeg')
-  const toggleFolder = (heading) =>
+  // Opens or closes one folder (a folderKey)
+  const toggleFolder = (key) =>
     setSelection((current) => {
       const open = new Set(current.openFolders);
-      if (open.has(heading)) open.delete(heading);
-      else open.add(heading);
+      if (open.has(key)) open.delete(key);
+      else open.add(key);
       return { ...current, openFolders: open };
     });
+
+  // Selects or deselects all images of one folder (e.g. 'raw · anat')
+  const checkImagingFolder = (heading, checked) =>
+    setSelection((current) => ({
+      ...current,
+      imaging: current.imaging.map((entry) =>
+        sourceLabel(entry.image) === heading ? { ...entry, checked } : entry
+      ),
+    }));
 
   const toggleImage = (image) =>
     setSelection((current) => ({
@@ -340,30 +425,44 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
           .join(' · ');
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-background/70">
+    <div className="fixed inset-0 z-[70] bg-background/70">
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        // A fixed height, so the window doesn't jump when another session has more or fewer files.
-        // svh: on a phone, the height without the browser's bars, so Load is never behind them
-        className="flex flex-col w-[50rem] max-w-[calc(100vw-2rem)] max-sm:max-w-[calc(100vw-1rem)] h-[min(44rem,calc(100svh-2rem))] max-sm:h-[calc(100svh-1rem)] rounded-lg border border-border bg-surface shadow-lg overflow-hidden"
+        {...windowProps}
+        className={`${windowProps.className} overflow-hidden`}
       >
-        {/* Title bar, like the editor windows; the dataset folder on the right */}
-        <div className="flex items-center gap-2 px-2 py-1 border-b border-border bg-surface shrink-0 select-none">
+        {/* Title bar, like the editor windows (drag to move); the dataset folder on the right */}
+        <div
+          className="flex items-center gap-2 px-2 py-1 border-b border-border bg-surface shrink-0 select-none cursor-grab touch-none"
+          onMouseDown={handleDragStart}
+          onTouchStart={handleDragStart}
+        >
           <span id={titleId} className="shrink-0 text-sm font-medium text-heading">
             Choose what to load
           </span>
           <span className="ml-auto text-xs text-foreground truncate">{index.root}</span>
-          <TrafficLightButtons onClose={onCancel} />
+          <TrafficLightButtons
+            onMaximize={toggleMaximize}
+            isMaximized={isMaximized}
+            onClose={onCancel}
+          />
         </div>
+
+        {/* Hidden while maximized, as the window fills the screen then */}
+        {!isMaximized && (
+          <WindowResizeHandles testIdPrefix="bids-selection" onResizeStart={handleResizeStart} />
+        )}
 
         {/* Body, like the montage and filter editors: the window is surface grey, and each
             scrollable list is a background-coloured block inset by grey padding (the padding is
             its border), with a sticky header row at its top. Side by side, so the selected
             subject sits right next to its files, and a long subject list gets the full height.
-            On a narrow screen (below sm) the panes are stacked, like the montage editor's */}
-        <div className="flex-1 min-h-0 flex max-sm:flex-col p-2">
+            On a narrow screen (below sm) the panes are stacked, like the montage editor's.
+            pointer-coarse:px-3: as wide as the side handles on touchscreens, so those don't cover
+            the lists */}
+        <div className="flex-1 min-h-0 flex max-sm:flex-col p-2 pointer-coarse:px-3">
           {/* Left: the scenes (if any) above the subjects, one radio choice across both. However far
               the divider is dragged, each pane keeps about a quarter of the space. Stacked, the two
               lists scroll as one, as they'd be too low to scroll each on their own.
@@ -498,6 +597,20 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
                     </ul>
                   </div>
                 )}
+                {/* The scene's paths that fit several files, e.g. only a file name: the first one is
+                  selected, which can be the wrong one */}
+                {ambiguous.length > 0 && (
+                  <div data-testid="bids-scene-ambiguous" className="text-xs text-alert">
+                    Several files fit, verify if the correct one is selected:
+                    <ul className="ml-4 list-disc">
+                      {ambiguous.map(({ path, count }) => (
+                        <li key={path} className="break-all">
+                          {path} ({count} files)
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
 
                 {/* Recording: one at most, grouped by source and datatype folder, or None */}
                 <div data-testid="bids-recording" className="mt-2">
@@ -524,30 +637,20 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
                       </label>
                       {/* One collapsible folder per source and datatype folder, with its count */}
                       {groupBy(recordings, sourceLabel).map(([heading, group]) => {
-                        const isOpen = openFolders.has(heading);
-                        const FolderIcon = isOpen ? FolderOpen : Folder;
+                        const key = folderKey('recording', heading);
+                        const isOpen = openFolders.has(key);
                         return (
                           <div key={heading} className="mt-1">
-                            <button
-                              type="button"
-                              aria-expanded={isOpen}
-                              aria-label={`${heading} (${group.length})`}
-                              title={heading}
-                              // The folder with the selected recording lights up, so it's still
-                              // clear where the selection is when that folder is closed
-                              className={`flex items-center gap-1 px-1 pointer-coarse:py-1.5 text-xs text-left cursor-pointer hover:text-heading ${
-                                group.includes(recording) ? 'text-primary' : 'text-foreground/80'
-                              } ${isOpen ? 'mb-1' : ''}`}
-                              onClick={() => toggleFolder(heading)}
-                            >
-                              <ChevronRight
-                                size={12}
-                                className={`shrink-0 transition-transform ${isOpen ? 'rotate-90' : ''}`}
+                            <div className={isOpen ? 'mb-1' : ''}>
+                              <FolderButton
+                                heading={heading}
+                                folder={group[0]}
+                                count={group.length}
+                                isOpen={isOpen}
+                                hasSelection={group.includes(recording)}
+                                onToggle={() => toggleFolder(key)}
                               />
-                              <FolderIcon size={14} className="shrink-0" />
-                              <FolderLabel source={group[0].source} modality={group[0].modality} />
-                              <span className="text-foreground/50">({group.length})</span>
-                            </button>
+                            </div>
                             {/* Indented past the chevron and folder icon; the format and size are
                               muted, so the recording names stand out */}
                             {isOpen &&
@@ -580,8 +683,10 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
 
                   {/* Companions of the chosen recording, indented under the recording list with a
                 line on the left to show they belong to it. A dropdown with "None" (even for one
-                candidate, so it can be left out), its options grouped by source, or "none found" */}
-                  {recording && (
+                candidate, so it can be left out), its options grouped by source, or "none found".
+                Without a recording only when there are any: the drop has no recordings then */}
+                  {(recording ||
+                    COMPANIONS.some(({ key }) => companions[key].candidates.length > 0)) && (
                     <div className="flex flex-col gap-1 mt-2 ml-3 pl-3 border-l border-border">
                       {COMPANIONS.map(({ key, label }) => {
                         const { candidates, selected } = companions[key];
@@ -624,44 +729,63 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
                   )}
                 </div>
 
-                {/* Imaging: checkboxes grouped by source and datatype folder */}
+                {/* Imaging: checkboxes in the same collapsible folders */}
                 {imaging.length > 0 && (
-                  <div className="mt-3">
+                  <div data-testid="bids-imaging" className="mt-3">
                     <SectionHeader icon={Brain}>Imaging</SectionHeader>
-                    {groupBy(imaging, ({ image }) => sourceLabel(image)).map(([heading, group]) => (
-                      <div key={heading} className="mt-1">
-                        {/* Same folder heading as the recordings, without the chevron (not
-                          collapsible), so the image rows line up with the recording rows */}
-                        <p
-                          className="flex items-center gap-1 pl-5 pr-1 text-xs text-foreground/80"
-                          title={heading}
-                        >
-                          <FolderOpen size={14} className="shrink-0" />
-                          <FolderLabel
-                            source={group[0].image.source}
-                            modality={group[0].image.modality}
-                          />
-                        </p>
-                        {/* One row per image; a DICOM series is one row for all its files */}
-                        {group.map(({ image, checked }) => (
-                          <label
-                            key={image.id}
-                            className={`ml-8 @max-md:ml-4 ${rowClass(checked)}`}
-                            title={image.id}
-                          >
+                    {groupBy(imaging, ({ image }) => sourceLabel(image)).map(([heading, group]) => {
+                      const key = folderKey('imaging', heading);
+                      const isOpen = openFolders.has(key);
+                      const hasSelection = group.some((i) => i.checked);
+                      const isAllSelected = group.every((i) => i.checked);
+                      return (
+                        <div key={heading} className="mt-1">
+                          <div className={`relative ${isOpen ? 'mb-1' : ''}`}>
+                            <FolderButton
+                              heading={heading}
+                              folder={group[0].image}
+                              count={group.length}
+                              isOpen={isOpen}
+                              hasSelection={hasSelection}
+                              hasCheckbox
+                              onToggle={() => toggleFolder(key)}
+                            />
+                            {/* Selects all images of the folder, or none when all are selected */}
                             <input
                               type="checkbox"
-                              checked={checked}
-                              onChange={() => toggleImage(image)}
+                              aria-label={`Select all images in ${heading}`}
+                              title={isAllSelected ? 'Deselect all' : 'Select all'}
+                              className={FOLDER_CHECKBOX_CLASS}
+                              checked={isAllSelected}
+                              // A dash when only some are selected, which HTML has no attribute for
+                              ref={(box) => {
+                                if (box) box.indeterminate = hasSelection && !isAllSelected;
+                              }}
+                              onChange={(e) => checkImagingFolder(heading, e.target.checked)}
                             />
-                            <span className={FILE_NAME_CLASS}>{image.label}</span>{' '}
-                            <span className="w-12 shrink-0 text-xs text-right text-foreground/50">
-                              {formatFileSize(totalSize(image.items))}
-                            </span>
-                          </label>
-                        ))}
-                      </div>
-                    ))}
+                          </div>
+                          {/* One row per image; a DICOM series is one row for all its files */}
+                          {isOpen &&
+                            group.map(({ image, checked }) => (
+                              <label
+                                key={image.id}
+                                className={`ml-8 @max-md:ml-6 ${rowClass(checked)}`}
+                                title={image.id}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() => toggleImage(image)}
+                                />
+                                <span className={FILE_NAME_CLASS}>{image.label}</span>{' '}
+                                <span className="w-12 shrink-0 text-xs text-right text-foreground/50">
+                                  {formatFileSize(totalSize(image.items))}
+                                </span>
+                              </label>
+                            ))}
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -685,7 +809,8 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
               onLoad(
                 pickedItems,
                 scene?.content ?? null,
-                companions.montage.selected?.template ?? null
+                companions.montage.selected?.template ?? null,
+                selection
               )
             }
           >

@@ -97,13 +97,15 @@ Montage rows and position templates are both looked up by name. A position looku
 
 ### Trace names stay as they are in the recording
 
-Aliases only decide which channel a montage row reads from. A row written as `T7-P7` shows as `T3-T5` on a recording with the old names, and as `E69-E96` on an EGI 256 recording, so users see the names from their own file.
+Aliases only decide which channel a montage row reads from. A row written as `T7-P7` shows as `T3-T5` on a recording with the old names, and as `E62-E95` on an EGI 256 recording, so users see the names from their own file.
 
 This keeps the user responsible for the naming and mapping of their recording. If VIDEPE overwrote the recording's channel names, it could show wrong names for a recording from a system VIDEPE doesn't know.
 
 ### One set of montages, translated per cap
 
-The montages exist once, in 10-20 names, instead of as a copy per cap and per spelling. Translating the 10-20 montages reproduced the original E-named files exactly, including colours. The number-named files differed in only one way, which is the `Cz`/`VREF` decision below.
+Each montage exists once, written in 10-20 names. For a cap with other channel names, VIDEPE uses that cap's channel map to look up which channel each 10-20 name stands for. For example, the row `T7-P7` reads from `E62` and `E95` on an EGI 256 recording.
+
+This means a change to a montage applies to every cap, and a new cap only needs a channel map, not its own copy of the montages.
 
 ### The recording's own name wins over an alias
 
@@ -115,7 +117,7 @@ If a recording has both `T7` and `T3`, the montage uses `T7`. This also makes `C
 
 ### `Cz` is added in code for EGI 256
 
-`10-20_to_EGI256.json` has 69 pairs, and `buildEgi256ChannelNames` adds `Cz: 'VREF'` as the 70th. `Cz` is the net's reference electrode, so it has no regular number from 1 to 256. In the JSON it would get the prefix and turn into `EVREF`. The E-named and number-named tables are built from the same JSON, so the pairs exist only once.
+`10-20_to_EGI256.json` has 38 pairs, and `buildEgi256ChannelNames` adds `Cz: 'VREF'` as the 39th. `Cz` is the net's reference electrode, so it has no regular number from 1 to 256. In the JSON it would get the prefix and turn into `EVREF`. The E-named and number-named tables are built from the same JSON, so the pairs exist only once.
 
 ### `E257` and `257` are not aliased
 
@@ -191,6 +193,6 @@ It only keeps electrodes in the mesh. Montages don't read positions, so a montag
 
 ## Known limits
 
-- **The EGI 256 map is unverified:** the 69 pairs and the montages' electrode chains come from the original `.mtg` files, and haven't been checked against EGI's own documentation.
+- **The montages' electrode chains are unverified:** they come from the original `.mtg` files and haven't been checked independently. The EGI 256 channel map has been checked: its 38 pairs cover the extended 10-20 system, and were chosen so that electrodes lie in their corresponding planes and are symmetrical along the midline.
 - **Custom position files aren't protected:** they go through the same mesh code but not the template tests, so a file with two names at one position loses an electrode with only a console warning.
 - **Recordings with both `Cz` and `VREF`:** these are two names for one electrode, so they only differ by the [1 nm offset](#names-at-the-same-position): about 1.7 nm apart in the EGI 128 templates and 3.5 nm in the EGI 256 templates, where a third name also needs its own spot. How the voltage interpolation behaves with two channels that close together hasn't been checked.

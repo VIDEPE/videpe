@@ -6,7 +6,7 @@ A scene is a small text file that ends in `.videpe.json`. It lists your data fil
 
 ## Saving a scene
 
-1. Load your files and set up the view the way you want it.
+1. Load your files and set up the view the way you want it. It's best to drop the whole dataset folder and pick your files from there (see [Which folder to drop](#which-folder-to-drop)).
 2. Click **Save Scene**, at the top right of the top bar. It's hidden while the top bar is collapsed, and disabled until you load your own files: a demo can't be saved.
 3. Type a name and click **Save**. The window shows which files you'll get.
 4. Move the downloaded files into your dataset, for example into `derivatives/videpe/sub-01/`.
@@ -15,7 +15,7 @@ You usually get one file. If you built or edited a montage, you get a second one
 
 ## Opening a scene
 
-Drop the whole dataset folder (or a zip of it) on VIDEPE. A window opens with your scenes at the top left. Pick one, check the files on the right and click **Load**. You can still leave files out or choose others before loading.
+Drop the whole dataset folder (or a zip of it) on VIDEPE. A window opens with your scenes at the top left, the first one already selected. Pick the one you want, check the files on the right and click **Load**. You can still leave files out or choose others before loading.
 
 Dropping only the scene file doesn't work, as the data isn't in it. VIDEPE reminds you to drop the folder.
 
@@ -24,6 +24,14 @@ Dropping only the scene file doesn't work, as the data isn't in it. VIDEPE remin
 Scenes work best in a [BIDS](https://bids.neuroimaging.io/) dataset. You can rename or move the dataset folder, and the scene still finds its files. Where you put the scene in the dataset doesn't matter, but its folder decides under which subject it's listed. A scene outside the `sub-*` folders is listed first, unless its file name starts with a subject, such as `sub-01_onset`.
 
 Other folders work too. Put the scene in the folder with your data and drop that folder. Here, renaming the folder after saving makes the files show up as missing.
+
+### Which folder to drop
+
+**To save a scene**, load your files by dropping the whole dataset folder. VIDEPE can't see where a file is on your computer, only where it is inside the folder you dropped, and that's the path it saves. If you drop loose files, only their names are saved. If you drop only a pipeline's folder, `derivatives/<pipeline>` is missing from the path.
+
+A scene with such a short path usually still works, as VIDEPE looks for a file whose path ends the same. Only when several files fit, such as FreeSurfer's `T1.mgz` for every subject, it can select the wrong one. VIDEPE takes the one in the scene's own folder. If there's none, it takes the first one it finds, usually in alphabetical order, so `derivatives` comes before `sub-01`. The selection screen then warns that several files fit: check the selected ones before you click **Load**.
+
+**To open a scene**, the scene and all its files have to be in the same drop. If it uses both raw data and derivatives, drop the dataset folder, not only `derivatives`. Files you add afterwards don't get the scene's settings.
 
 ## What's saved
 
@@ -41,13 +49,13 @@ A scene contains the names and folders of your files. Check that these don't ide
 
 ## When something isn't right
 
-| What you see                                | What to do                                                                                                                                                                                                                                          |
-| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Missing files** in red                    | These files weren't in the folder you dropped, or have been moved or renamed. Drop the whole dataset, or correct the path in the scene. The other files can still be loaded.                                                                        |
-| **Not a valid VIDEPE scene file**           | The text has a mistake, usually a missing or extra comma. The message says where.                                                                                                                                                                   |
-| The scene isn't in the list                 | Its name must end in `.videpe.json`. If you save twice, the browser makes `onset.videpe (1).json`: rename it to `onset (1).videpe.json`.                                                                                                            |
-| The old montage is shown after saving again | The browser named the new one `onset (1).mtg`, while the scene looks for `onset.mtg`. Replace the old file with the new one, under the old name.                                                                                                    |
-| The wrong file opens                        | If you pick a file with a button in the topography window or montage editor, VIDEPE only knows its name. With several files of that name, write the full path in the scene. Dropping the dataset folder avoids this, as VIDEPE then knows the path. |
+| What you see                                             | What to do                                                                                                                                                                                                                                                                                                                         |
+| -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Missing files** in red                                 | These files weren't in the folder you dropped, or have been moved or renamed. Drop the whole dataset, or correct the path in the scene. The other files can still be loaded.                                                                                                                                                       |
+| **Not a valid VIDEPE scene file**                        | The text has a mistake, usually a missing or extra comma. The message says where.                                                                                                                                                                                                                                                  |
+| The scene isn't in the list                              | Its name must end in `.videpe.json`. If you save twice, the browser makes `onset.videpe (1).json`: rename it to `onset (1).videpe.json`.                                                                                                                                                                                           |
+| The old montage is shown after saving again              | The browser named the new one `onset (1).mtg`, while the scene looks for `onset.mtg`. Replace the old file with the new one, under the old name.                                                                                                                                                                                   |
+| **Several files fit** in orange, or the wrong file opens | Several files fit the path in the scene, because it was saved without the full path: from loose files, a pipeline's folder, or a file picked with a button in the topography window or montage editor. Pick the right file before loading, or write the full path in the scene. See [Which folder to drop](#which-folder-to-drop). |
 
 ## Editing a scene by hand
 

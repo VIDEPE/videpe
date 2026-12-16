@@ -136,6 +136,17 @@ describe('useFloatingWindow', () => {
       expect(box(win)).toMatchObject({ width: 200, height: 150 });
     });
 
+    it('stops growing at the edges of the screen', () => {
+      const win = setup();
+      drag(screen.getByTestId('win-resize-se'), 50000, 50000);
+      const right = window.innerWidth;
+      const bottom = window.innerHeight;
+      expect(box(win)).toEqual({ left: 40, top: 50, width: right - 40, height: bottom - 50 });
+      // the bottom-right corner stays in place
+      drag(screen.getByTestId('win-resize-nw'), -50000, -50000);
+      expect(box(win)).toEqual({ left: 0, top: 0, width: right, height: bottom });
+    });
+
     it('keeps the opposite edge in place when shrinking from the top-left corner hits the minimum', () => {
       const win = setup();
       drag(screen.getByTestId('win-resize-nw'), 2000, 2000);

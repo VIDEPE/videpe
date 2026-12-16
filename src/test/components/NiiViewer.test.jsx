@@ -1176,6 +1176,10 @@ describe('NiiViewer', () => {
           getRadiologicalConvention: vi.fn(() => false),
           setRadiologicalConvention: vi.fn(),
           setClipPlane: vi.fn(),
+          setRenderAzimuthElevation: vi.fn(),
+          setScale: vi.fn(),
+          setPan2Dxyzmm: vi.fn(),
+          scene: {},
           setHighResolutionCapable: vi.fn(),
           opts: { isColorbar: false, multiplanarShowRender: null, multiplanarEqualSize: true },
           sliceTypeMultiplanar: 1,
@@ -1211,6 +1215,10 @@ describe('NiiViewer', () => {
           getRadiologicalConvention: vi.fn(() => false),
           setRadiologicalConvention: vi.fn(),
           setClipPlane: vi.fn(),
+          setRenderAzimuthElevation: vi.fn(),
+          setScale: vi.fn(),
+          setPan2Dxyzmm: vi.fn(),
+          scene: {},
           setHighResolutionCapable: vi.fn(),
           opts: { isColorbar: false, multiplanarShowRender: null, multiplanarEqualSize: true },
           sliceTypeMultiplanar: 1,
@@ -1243,6 +1251,10 @@ describe('NiiViewer', () => {
           getRadiologicalConvention: vi.fn(() => false),
           setRadiologicalConvention: vi.fn(),
           setClipPlane: vi.fn(),
+          setRenderAzimuthElevation: vi.fn(),
+          setScale: vi.fn(),
+          setPan2Dxyzmm: vi.fn(),
+          scene: {},
           setHighResolutionCapable: vi.fn(),
           opts: { isColorbar: false, multiplanarShowRender: null, multiplanarEqualSize: true },
           sliceTypeMultiplanar: 1,
@@ -1277,6 +1289,10 @@ describe('NiiViewer', () => {
           getRadiologicalConvention: vi.fn(() => false),
           setRadiologicalConvention: vi.fn(),
           setClipPlane: vi.fn(),
+          setRenderAzimuthElevation: vi.fn(),
+          setScale: vi.fn(),
+          setPan2Dxyzmm: vi.fn(),
+          scene: {},
           setHighResolutionCapable: vi.fn(),
           opts: { isColorbar: false, multiplanarShowRender: null, multiplanarEqualSize: true },
           sliceTypeMultiplanar: 1,
@@ -1313,6 +1329,10 @@ describe('NiiViewer', () => {
           getRadiologicalConvention: vi.fn(() => false),
           setRadiologicalConvention: vi.fn(),
           setClipPlane: vi.fn(),
+          setRenderAzimuthElevation: vi.fn(),
+          setScale: vi.fn(),
+          setPan2Dxyzmm: vi.fn(),
+          scene: {},
           setHighResolutionCapable: vi.fn(),
           opts: { isColorbar: false, multiplanarShowRender: null, multiplanarEqualSize: true },
           sliceTypeMultiplanar: 1,
@@ -2560,6 +2580,28 @@ describe('NiiViewer', () => {
       expect(nv.meshes.length).toBe(0);
     });
 
+    it('starts with the default view when it opens again, not the view it was left in', async () => {
+      const { Niivue } = await import('@niivue/niivue');
+      const nvRef = { current: new Niivue() };
+      const viewer = <NiiViewer nvRef={nvRef} layers={[{ type: 'ANAT', url: '/mri.nii' }]} />;
+      const { unmount } = render(viewer);
+      const { scene } = nvRef.current;
+      scene.renderAzimuth = 200;
+      scene.renderElevation = -40;
+      scene.volScaleMultiplier = 3;
+      scene.pan2Dxyzmm = [10, 20, 30, 4];
+      scene.crosshairPos = [0.1, 0.2, 0.3];
+      scene.clipPlaneDepthAziElevs = [[0, 180, 0]];
+      unmount();
+
+      render(viewer);
+      expect([scene.renderAzimuth, scene.renderElevation]).toEqual([110, 10]);
+      expect(scene.volScaleMultiplier).toBe(1);
+      expect([...scene.pan2Dxyzmm]).toEqual([0, 0, 0, 1]);
+      expect([...scene.crosshairPos]).toEqual([0.5, 0.5, 0.5]);
+      expect(scene.clipPlaneDepthAziElevs).toEqual([[2, 0, 0]]);
+    });
+
     it('revokes remaining volume blob urls when the component unmounts', async () => {
       const { Niivue } = await import('@niivue/niivue');
       const nvRef = { current: new Niivue() };
@@ -3419,7 +3461,7 @@ describe('NiiViewer', () => {
     it('turns the clip plane off when the scene has none, and leaves the rest alone', async () => {
       const { nv } = await setup({ layers: MRI, imagingView: {} });
       expect(nv.setClipPlane).toHaveBeenLastCalledWith([2, 0, 0]);
-      expect(nv.setRenderAzimuthElevation).not.toHaveBeenCalled();
+      expect(nv.setRenderAzimuthElevation).toHaveBeenCalledOnce(); // the default view on opening
       expect(nv.setRadiologicalConvention).not.toHaveBeenCalled();
       expect(pressed('Multiplanar view')).toBe('true');
     });
@@ -3547,13 +3589,15 @@ describe('NiiViewer', () => {
       await waitFor(() => expect(screen.queryByTestId('loading-spinner')).not.toBeInTheDocument());
 
       const nv = nvRef.current;
+      nv.scene.crosshairPos = [9, 9, 9];
       nv.updateGLVolume.mockClear();
+      nv.setRenderAzimuthElevation.mockClear();
 
       rerender(
         <NiiViewer nvRef={nvRef} layers={[]} clickedEegChannelPos={{ pos: null, clickId: 1 }} />
       );
 
-      expect(nv.scene.crosshairPos).toBeNull();
+      expect(nv.scene.crosshairPos).toEqual([9, 9, 9]);
       expect(nv.updateGLVolume).not.toHaveBeenCalled();
       expect(nv.setRenderAzimuthElevation).not.toHaveBeenCalled();
     });

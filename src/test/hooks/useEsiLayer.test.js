@@ -200,7 +200,7 @@ describe('useEsiLayer', () => {
       expect(result.current.layerSettings).toHaveLength(1);
     });
 
-    it('resolves nodeMinColor/nodeMaxColor from boundMin/boundMax and the default cal fractions (0.01/1)', () => {
+    it('resolves nodeMinColor/nodeMaxColor from boundMin/boundMax and the default cal fractions (0.4/1)', () => {
       const esiLayer = makeEsiLayer({
         connectome: makeConnectomeLayer({ boundMin: 0, boundMax: 100 }),
       });
@@ -208,7 +208,7 @@ describe('useEsiLayer', () => {
         initialProps: { esiLayer, isEsiVolumeMode: false, nvRef },
       });
       const call = nv.loadConnectomeAsMesh.mock.calls[0][0];
-      expect(call.nodeMinColor).toBeCloseTo(1); // 0.01 * 100 — ESI's default cal_min fraction
+      expect(call.nodeMinColor).toBeCloseTo(40); // 0.4 * 100 — ESI's default cal_min fraction
       expect(call.nodeMaxColor).toBe(100); // 1 * 100 — default cal_max fraction
     });
 
@@ -227,7 +227,7 @@ describe('useEsiLayer', () => {
         initialProps: { esiLayer, isEsiVolumeMode: false, nvRef },
       });
       const call = nv.loadConnectomeAsMesh.mock.calls[0][0];
-      // nodeMinColor resolves to 0.01 * 100 = 1 (see the test above) — only 'above-threshold'
+      // nodeMinColor resolves to 0.4 * 100 = 40 (see the test above) — only 'above-threshold'
       // (50) clears it.
       expect(call.nodes.map((n) => n.name)).toEqual(['above-threshold']);
     });
@@ -403,7 +403,7 @@ describe('useEsiLayer', () => {
         initialProps: { esiLayer, isEsiVolumeMode: true, nvRef },
       });
       await waitFor(() => expect(nv.volumes).toHaveLength(1));
-      expect(nv.volumes[0].cal_min).toBeCloseTo(1); // 0.01 * 100
+      expect(nv.volumes[0].cal_min).toBeCloseTo(40); // 0.4 * 100
       expect(nv.volumes[0].cal_max).toBe(100);
       expect(nv.volumes[0].colormapType).toBe(2); // Hard transition between transparant and opaque
     });
