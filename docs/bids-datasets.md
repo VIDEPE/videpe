@@ -37,7 +37,7 @@ One subject and session at a time. On the left the scenes (if any), and below th
 
 - **Recording**: one at most, or None. Grouped in folders per source and datatype folder (e.g. `prep · derivatives · eeg`, `raw · ieeg`); only the folder of the selected recording starts open.
 - **Companions** of the chosen recording: electrodes, inverse solution and montage, each a dropdown with None. Only files of the recording's subject, session and datatype folder are offered.
-- **Imaging**: a checkbox per image, in the same kind of folders. They start closed, except those with a scene's images. A folder of DICOM files (`.dcm`, or no extension) is one series and gets one checkbox, e.g. `T1_MPRAGE (DICOM, 176 files)`.
+- **Imaging**: a checkbox per image, in the same kind of folders, each with a checkbox that selects or deselects all its images. They start closed, except those with a scene's images. A folder of DICOM files (`.dcm`, or no extension) is one series and gets one checkbox, e.g. `T1_MPRAGE (DICOM, 176 files)`.
 
 Files without a session (e.g. an `anat/` shared by all sessions) belong to every session of their subject. The footer sums up what Load will load: the number of EEG and imaging files and their total size.
 

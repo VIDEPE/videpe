@@ -177,9 +177,15 @@ function FolderLabel({ source, modality }) {
   );
 }
 
+// A folder's checkbox, between its arrow and icon as in Windows. Placed over the button, as a button
+// can't hold a checkbox. left: the button's padding, the arrow (12px) and the gap after it
+const FOLDER_CHECKBOX_CLASS =
+  'absolute left-[calc(0.5rem+12px)] top-1/2 -translate-y-1/2 size-[13px] cursor-pointer';
+
 // A folder's heading with its number of files; a click opens or closes it. It lights up when it holds
-// a selected file, so it's still clear where the selection is when the folder is closed
-function FolderButton({ heading, folder, count, isOpen, hasSelection, onToggle }) {
+// a selected file, so it's still clear where the selection is when the folder is closed.
+// hasCheckbox: leaves room for a checkbox after the arrow (see FOLDER_CHECKBOX_CLASS)
+function FolderButton({ heading, folder, count, isOpen, hasSelection, hasCheckbox, onToggle }) {
   const FolderIcon = isOpen ? FolderOpen : Folder;
   return (
     <button
@@ -189,13 +195,14 @@ function FolderButton({ heading, folder, count, isOpen, hasSelection, onToggle }
       title={heading}
       className={`flex items-center gap-1 px-1 pointer-coarse:py-1.5 text-xs text-left cursor-pointer hover:text-heading ${
         hasSelection ? 'text-primary' : 'text-foreground/80'
-      } ${isOpen ? 'mb-1' : ''}`}
+      }`}
       onClick={onToggle}
     >
       <ChevronRight
         size={12}
         className={`shrink-0 transition-transform ${isOpen ? 'rotate-90' : ''}`}
       />
+      {hasCheckbox && <span className="w-[13px] shrink-0" />}
       <FolderIcon size={14} className="shrink-0" />
       <FolderLabel source={folder.source} modality={folder.modality} />
       <span className="text-foreground/50">({count})</span>
@@ -327,6 +334,15 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
       else open.add(key);
       return { ...current, openFolders: open };
     });
+
+  // Selects or deselects all images of one folder (e.g. 'raw · anat')
+  const checkImagingFolder = (heading, checked) =>
+    setSelection((current) => ({
+      ...current,
+      imaging: current.imaging.map((entry) =>
+        sourceLabel(entry.image) === heading ? { ...entry, checked } : entry
+      ),
+    }));
 
   const toggleImage = (image) =>
     setSelection((current) => ({
@@ -563,14 +579,16 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
                         const isOpen = openFolders.has(key);
                         return (
                           <div key={heading} className="mt-1">
-                            <FolderButton
-                              heading={heading}
-                              folder={group[0]}
-                              count={group.length}
-                              isOpen={isOpen}
-                              hasSelection={group.includes(recording)}
-                              onToggle={() => toggleFolder(key)}
-                            />
+                            <div className={isOpen ? 'mb-1' : ''}>
+                              <FolderButton
+                                heading={heading}
+                                folder={group[0]}
+                                count={group.length}
+                                isOpen={isOpen}
+                                hasSelection={group.includes(recording)}
+                                onToggle={() => toggleFolder(key)}
+                              />
+                            </div>
                             {/* Indented past the chevron and folder icon; the format and size are
                               muted, so the recording names stand out */}
                             {isOpen &&
@@ -656,22 +674,40 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
                     {groupBy(imaging, ({ image }) => sourceLabel(image)).map(([heading, group]) => {
                       const key = folderKey('imaging', heading);
                       const isOpen = openFolders.has(key);
+                      const hasSelection = group.some((i) => i.checked);
+                      const isAllSelected = group.every((i) => i.checked);
                       return (
                         <div key={heading} className="mt-1">
-                          <FolderButton
-                            heading={heading}
-                            folder={group[0].image}
-                            count={group.length}
-                            isOpen={isOpen}
-                            hasSelection={group.some((i) => i.checked)}
-                            onToggle={() => toggleFolder(key)}
-                          />
+                          <div className={`relative ${isOpen ? 'mb-1' : ''}`}>
+                            <FolderButton
+                              heading={heading}
+                              folder={group[0].image}
+                              count={group.length}
+                              isOpen={isOpen}
+                              hasSelection={hasSelection}
+                              hasCheckbox
+                              onToggle={() => toggleFolder(key)}
+                            />
+                            {/* Selects all images of the folder, or none when all are selected */}
+                            <input
+                              type="checkbox"
+                              aria-label={`Select all images in ${heading}`}
+                              title={isAllSelected ? 'Deselect all' : 'Select all'}
+                              className={FOLDER_CHECKBOX_CLASS}
+                              checked={isAllSelected}
+                              // A dash when only some are selected, which HTML has no attribute for
+                              ref={(box) => {
+                                if (box) box.indeterminate = hasSelection && !isAllSelected;
+                              }}
+                              onChange={(e) => checkImagingFolder(heading, e.target.checked)}
+                            />
+                          </div>
                           {/* One row per image; a DICOM series is one row for all its files */}
                           {isOpen &&
                             group.map(({ image, checked }) => (
                               <label
                                 key={image.id}
-                                className={`ml-8 @max-md:ml-4 ${rowClass(checked)}`}
+                                className={`ml-8 @max-md:ml-6 ${rowClass(checked)}`}
                                 title={image.id}
                               >
                                 <input

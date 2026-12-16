@@ -57,6 +57,13 @@ const imagingFolderButton = (heading) =>
   within(screen.getByTestId('bids-imaging')).getByRole('button', {
     name: new RegExp(`^${heading}`),
   });
+// The checkbox next to an imaging folder, and those of the images themselves
+const folderBox = (heading) =>
+  screen.getByRole('checkbox', { name: `Select all images in ${heading}` });
+const imageBoxes = () =>
+  screen
+    .queryAllByRole('checkbox')
+    .filter((box) => !box.getAttribute('aria-label')?.startsWith('Select all'));
 const openImagingFolder = (heading) => fireEvent.click(imagingFolderButton(heading));
 
 describe('BidsSelectionDialog — subjects and sessions', () => {
@@ -359,7 +366,7 @@ describe('BidsSelectionDialog — imaging', () => {
     setup();
     expect(imagingFolderButton('derivatives/freesurfer · anat')).toHaveTextContent('(2)');
     expect(imagingFolderButton('raw · anat')).toHaveTextContent('(1)');
-    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    expect(imageBoxes()).toHaveLength(0);
   });
 
   it('opens and closes an image folder on click, with the images and their sizes, none checked', () => {
@@ -369,7 +376,7 @@ describe('BidsSelectionDialog — imaging', () => {
     expect(imageBox('lh.pial')).not.toBeChecked();
     expect(screen.getByText('16 MB')).toBeInTheDocument();
     openImagingFolder('derivatives/freesurfer · anat');
-    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    expect(imageBoxes()).toHaveLength(0);
   });
 
   it('keeps the checked images of a closed folder, and highlights that folder', () => {
@@ -382,6 +389,31 @@ describe('BidsSelectionDialog — imaging', () => {
     expect(folder).toHaveClass('text-primary');
     load();
     expect(loadedNames(onLoad)).toContain('sub-01_ses-1_T1w.nii.gz');
+  });
+
+  it('selects and deselects all images of a folder with its checkbox, also while closed', () => {
+    const { onLoad } = setup();
+    fireEvent.click(folderBox('derivatives/freesurfer · anat'));
+    expect(folderBox('derivatives/freesurfer · anat')).toBeChecked();
+    expect(folderBox('raw · anat')).not.toBeChecked();
+    load();
+    expect(loadedNames(onLoad)).toEqual(expect.arrayContaining(['T1.mgz', 'lh.pial']));
+    expect(loadedNames(onLoad)).not.toContain('sub-01_ses-1_T1w.nii.gz');
+
+    openImagingFolder('derivatives/freesurfer · anat');
+    expect(imageBoxes().map((box) => box.checked)).toEqual([true, true]);
+    fireEvent.click(folderBox('derivatives/freesurfer · anat'));
+    expect(imageBoxes().map((box) => box.checked)).toEqual([false, false]);
+  });
+
+  it('shows a dash when only some images of a folder are selected, and then selects the rest', () => {
+    setup();
+    openImagingFolder('derivatives/freesurfer · anat');
+    fireEvent.click(imageBox('T1.mgz'));
+    expect(folderBox('derivatives/freesurfer · anat')).toBePartiallyChecked();
+    fireEvent.click(folderBox('derivatives/freesurfer · anat'));
+    expect(imageBoxes().map((box) => box.checked)).toEqual([true, true]);
+    expect(folderBox('derivatives/freesurfer · anat')).not.toBePartiallyChecked();
   });
 
   it('opens a folder with both recordings and images per list', () => {
@@ -422,7 +454,7 @@ describe('BidsSelectionDialog — imaging', () => {
       ),
     ]);
     openImagingFolder('sourcedata · anat');
-    expect(screen.getAllByRole('checkbox')).toHaveLength(1);
+    expect(imageBoxes()).toHaveLength(1);
     const series = imageBox('T1_MPRAGE \\(DICOM, 3 files\\)');
     expect(screen.getByText('6 MB')).toBeInTheDocument();
     fireEvent.click(series);
@@ -434,7 +466,7 @@ describe('BidsSelectionDialog — imaging', () => {
     setup();
     chooseSession('sub-03');
     openImagingFolder('raw · anat');
-    expect(screen.getAllByRole('checkbox')).toHaveLength(1);
+    expect(imageBoxes()).toHaveLength(1);
     expect(imageBox('sub-03_T1w')).toBeInTheDocument();
   });
 });
