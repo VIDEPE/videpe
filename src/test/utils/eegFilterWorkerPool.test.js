@@ -71,8 +71,24 @@ describe('filterRowsInWorkers', () => {
 
     const channels = [Float32Array.from([11, 12]), Float32Array.from([21, 22])];
     const rows = [
-      { id: 'later-result', channelIndex: 0, referenceIndex: null, referenceMode: null, highPass: 1, lowPass: null, notch: null },
-      { id: 'earlier-result', channelIndex: 1, referenceIndex: null, referenceMode: null, highPass: 1, lowPass: null, notch: null },
+      {
+        id: 'later-result',
+        channelIndex: 0,
+        referenceIndex: null,
+        referenceMode: null,
+        highPass: 1,
+        lowPass: null,
+        notch: null,
+      },
+      {
+        id: 'earlier-result',
+        channelIndex: 1,
+        referenceIndex: null,
+        referenceMode: null,
+        highPass: 1,
+        lowPass: null,
+        notch: null,
+      },
     ];
 
     const result = await filterMontageRows(channels, rows, null, 100);
@@ -95,12 +111,9 @@ describe('filterRowsInWorkers', () => {
 
     vi.stubGlobal('Worker', IdleWorker);
     const controller = new AbortController();
-    const promise = filterRowsInWorkers(
-      [{ index: 0, row: { id: 'row-0' } }],
-      () => [1],
-      100,
-      { signal: controller.signal }
-    );
+    const promise = filterRowsInWorkers([{ index: 0, row: { id: 'row-0' } }], () => [1], 100, {
+      signal: controller.signal,
+    });
     controller.abort();
 
     await expect(promise).rejects.toMatchObject({ name: 'AbortError' });

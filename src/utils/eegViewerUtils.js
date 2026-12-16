@@ -425,8 +425,14 @@ export function deriveMontageRowSamples(channels, row, referenceSeries) {
 
 /**
  * Derives (see deriveMontageRowSamples) and filters every display row's full buffered signal.
- * Browsers with Web Worker support filter independent rows concurrently; other environments
- * use the pauseable main-thread implementation.
+ * Filtering a big montage takes seconds, so there are two ways to keep the app responsive:
+ * - Web Workers (see filterRowsInWorkers): used whenever the environment has them, which is every
+ *   current browser. Rows are filtered a few at a time, outside the main thread.
+ * - Main thread: only used where `Worker` doesn't exist, such as the jsdom tests. Filters one row
+ *   at a time and pauses (see yieldToMain) whenever it has worked `frameBudgetMs` without a break.
+ *
+ * The choice only depends on whether `Worker` exists. If workers exist but one fails (e.g. its file
+ * can't be loaded), the pass rejects with that error and does NOT fall back to the main thread.
  *
  * @param {Float32Array[]} channels - the raw buffered samples, one array per channel.
  * @param {{ id: string, highPass: number|null, lowPass: number|null, notch: number|null }[]} displayRows -
@@ -434,10 +440,13 @@ export function deriveMontageRowSamples(channels, row, referenceSeries) {
  * @param {{ average: number[]|null, median: number[]|null }|null} referenceSeries - from
  *   computeReferenceSeries.
  * @param {number} fs - sampling frequency in Hz.
- * @param {{ signal?: AbortSignal, frameBudgetMs?: number }} [options] - `signal` cancels the pass.
+ * @param {{ signal?: AbortSignal, frameBudgetMs?: number }} [options] - `signal` cancels the pass:
+ *   workers stop right away, the main thread stops at its next pause. `frameBudgetMs` is how long
+ *   the main thread works before pausing; workers ignore it.
  * @returns {Promise<Map<string, Float32Array|Float64Array|number[]>>} each row's filtered samples,
  *   keyed by row id. A row without a filter keeps its derived samples as-is (no copy).
  * @throws {DOMException} an AbortError when `signal` is aborted.
+ * @throws {Error} when a worker fails.
  */
 export async function filterMontageRows(
   channels,
@@ -448,10 +457,13 @@ export async function filterMontageRows(
 ) {
   signal?.throwIfAborted();
 
+  // ── With Web Workers ──
   if (typeof Worker !== 'undefined') {
-    const samplesByRowIndex = new Array(displayRows.length);
-    const jobs = [];
+    const samplesByRowIndex = new Array(displayRows.length); // by index, to keep the display order
+    const jobs = []; // the rows that go to the workers
 
+    // only rows with a filter go to a worker; the others just need their reference subtracted,
+    // which is done here right away. Without any filter, no worker is started at all
     for (let index = 0; index < displayRows.length; index++) {
       const row = displayRows[index];
       if (row.highPass !== null || row.lowPass !== null || row.notch !== null) {
@@ -463,16 +475,19 @@ export async function filterMontageRows(
 
     const filteredByIndex = await filterRowsInWorkers(
       jobs,
+      // the reference is subtracted on the main thread, when a worker is ready for the row
       ({ row }) => deriveMontageRowSamples(channels, row, referenceSeries),
       fs,
       { signal }
     );
     signal?.throwIfAborted();
 
+    // put the filtered rows between the unfiltered ones, then key everything by row id
     for (const [index, samples] of filteredByIndex) samplesByRowIndex[index] = samples;
     return new Map(displayRows.map((row, index) => [row.id, samplesByRowIndex[index]]));
   }
 
+  // ── Without Web Workers: the original filtering, on the main thread ──
   // one Tukey window shared by every row (they all have the buffer's length), only built when
   // some row actually has a filter to apply it to
   const hasAnyFilter = displayRows.some(
