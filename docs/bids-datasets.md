@@ -19,13 +19,13 @@ The selection screen hands back a list of files, which goes through the same rou
 Any drop opens the screen, BIDS or not, folder or loose files, when it holds:
 
 - competing files: more than one recording, electrode file, inverse solution or montage, as only one of each can be loaded;
-- a [scene](scenes.md) (`*.videpe.json`) and data.
+- a [scene](scenes.md) (`*.videpe.json`) and data;
+- a folder or zip with more than 4 images, or more than 500 MB of images (`MAX_DIRECT_IMAGES`, `MAX_DIRECT_IMAGING_BYTES`). A DICOM series counts as one image. Images dropped or picked directly as files, not inside a folder or zip, don't count towards this limit.
 
 A BIDS dataset also opens it when its structure offers a choice:
 
 - more than one subject or session;
-- files under `derivatives/` or `sourcedata/`;
-- more than 4 images, or more than 500 MB of images (`MAX_DIRECT_IMAGES`, `MAX_DIRECT_IMAGING_BYTES`). A DICOM series counts as one image.
+- files under `derivatives/` or `sourcedata/`.
 
 Otherwise everything loads at once.
 
@@ -85,7 +85,7 @@ A loose drop is wider: those files were put there on purpose, so anything NiiVue
 
 ### The image limits
 
-Loading many or large images at once can crash the browser tab (e.g. 4 × 2 GB). Above 4 images or 500 MB, the screen opens so the user picks. A user who drops 6 loose NIfTI files on purpose gets all of them: the limits are for BIDS datasets only.
+Loading many or large images at once can crash the browser tab (e.g. 4 × 2 GB). Above 4 images or 500 MB, the screen opens so the user picks. The limits are for folders and zips, as those often hold more than the user wants to see. A user who drops 6 loose NIfTI files picked them on purpose, so they all load.
 
 ## Code
 

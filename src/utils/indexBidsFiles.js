@@ -49,7 +49,7 @@ const DATATYPES = [
 // A VIDEPE scene file: which files to load and how to show them (lowercase)
 export const SCENE_EXTENSION = '.videpe.json';
 
-// Above these, a BIDS drop opens the selection screen rather than loading all images at once
+// Above these, a folder opens the selection screen rather than loading all its images at once
 const MAX_DIRECT_IMAGES = 4;
 const MAX_DIRECT_IMAGING_BYTES = 500 * 1024 * 1024; // e.g. 4 × 2 GB would likely crash the tab
 
@@ -432,19 +432,28 @@ function hasCompetingFiles({ files }) {
   );
 }
 
+// Whether a folder holds more images (in number or size) than are sensible to load at once. A DICOM
+// series counts as one image. Loose images don't count: those were picked one by one
+function hasTooManyImages({ images }) {
+  const folderImages = images.filter((image) => image.items[0].path.includes('/'));
+  const bytes = folderImages
+    .flatMap((image) => image.items)
+    .reduce((sum, item) => sum + item.file.size, 0);
+  return folderImages.length > MAX_DIRECT_IMAGES || bytes > MAX_DIRECT_IMAGING_BYTES;
+}
+
 /**
  * Whether a drop offers a choice, so the selection screen opens instead of loading everything. Any
- * drop does when it holds competing files (see hasCompetingFiles), or a scene and data. A BIDS
- * drop also does when it holds more than one subject or session, files under derivatives/ or
- * sourcedata/, or more images (in number or size) than are sensible to load at once. A DICOM series
- * counts as one image.
+ * drop does when it holds competing files (see hasCompetingFiles), a scene and data, or a folder
+ * with too many images (see hasTooManyImages). A BIDS drop also does when it holds more than one
+ * subject or session, or files under derivatives/ or sourcedata/.
  *
  * @param {ReturnType<typeof indexBidsFiles>} index
  * @returns {boolean}
  */
 export function needsSelection(index) {
-  const { files, images, scenes } = index;
-  if (hasCompetingFiles(index)) return true;
+  const { files, scenes } = index;
+  if (hasCompetingFiles(index) || hasTooManyImages(index)) return true;
   if (!index.isBids) return scenes.length > 0 && files.length > 0;
 
   const subjects = new Set(files.map((f) => f.subject));
@@ -452,16 +461,11 @@ export function needsSelection(index) {
   const sessions = new Set(
     files.filter((f) => f.session !== null).map((f) => `${f.subject}/${f.session}`)
   );
-  const imagingBytes = images
-    .flatMap((image) => image.items)
-    .reduce((sum, item) => sum + item.file.size, 0);
 
   return (
     scenes.length > 0 ||
     subjects.size > 1 ||
     sessions.size > 1 ||
-    files.some((f) => f.source !== 'raw') ||
-    images.length > MAX_DIRECT_IMAGES ||
-    imagingBytes > MAX_DIRECT_IMAGING_BYTES
+    files.some((f) => f.source !== 'raw')
   );
 }

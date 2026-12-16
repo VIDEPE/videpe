@@ -136,8 +136,8 @@ export function useFileIntake({
   };
 
   // A drop that offers a choice opens the selection screen: files that only one can be loaded of
-  // (e.g. two recordings), a scene, or a BIDS dataset with several subjects or sessions,
-  // derivatives or many images. Everything else loads straight away
+  // (e.g. two recordings), a scene, a folder with many images, or a BIDS dataset with several
+  // subjects or sessions or with derivatives. Everything else loads straight away
   const handleFiles = async (items) => {
     const index = indexBidsFiles(items);
     const prefix = index.root ? `${index.root}/` : '';

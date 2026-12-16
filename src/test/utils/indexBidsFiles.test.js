@@ -735,7 +735,20 @@ describe('needsSelection', () => {
     expect(needsSelection(withImages(250 * MB, 250 * MB + 1))).toBe(true);
   });
 
-  it('is false for many or large images that are not in a BIDS dataset', () => {
+  it('has the same image limits for a folder that is not a BIDS dataset', () => {
+    const MB = 1024 * 1024;
+    const withImages = (...sizes) =>
+      indexBidsFiles([
+        item('patient/eeg/rest.edf'),
+        ...sizes.map((size, i) => item(`patient/anat/atlas${i}.nii`, size)),
+      ]);
+    expect(needsSelection(withImages(1, 1, 1, 1))).toBe(false);
+    expect(needsSelection(withImages(1, 1, 1, 1, 1))).toBe(true);
+    expect(needsSelection(withImages(500 * MB))).toBe(false);
+    expect(needsSelection(withImages(500 * MB, 1))).toBe(true);
+  });
+
+  it('is false for many or large loose images: those were picked one by one', () => {
     const loose = [
       ...items('a.edf', '1.nii', '2.nii', '3.nii', '4.nii'),
       item('5.nii', 3 * 1024 ** 3),
