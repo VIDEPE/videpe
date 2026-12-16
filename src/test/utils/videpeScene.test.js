@@ -257,6 +257,31 @@ describe('getSceneDefaults', () => {
     }
   });
 
+  it('notes a path that several files fit, when nothing tells which one is meant', () => {
+    const copies = indexBidsFiles(
+      items(
+        'study/dataset_description.json',
+        'study/derivatives/prep/sub-02/eeg/sub-02_electrodes.tsv',
+        'study/sub-02/eeg/sub-02_electrodes.tsv',
+        'study/sub-02/eeg/sub-02_task-rest_eeg.edf'
+      )
+    );
+    const defaultsWith = (electrodes, scenePath) =>
+      getSceneDefaults(
+        copies,
+        parseScene(scene({ recording: 'sub-02/eeg/sub-02_task-rest_eeg.edf', electrodes })),
+        copies.sessions[0],
+        scenePath
+      );
+    // Only the name, as it's saved for a file that was dropped on its own
+    const defaults = defaultsWith('sub-02_electrodes.tsv');
+    expect(defaults.ambiguous).toEqual([{ path: 'sub-02_electrodes.tsv', count: 2 }]);
+    expect(defaults.companions.electrodes.selected).not.toBeNull();
+    // Clear which one: its full path, or the one next to the scene
+    expect(defaultsWith('sub-02/eeg/sub-02_electrodes.tsv').ambiguous).toEqual([]);
+    expect(defaultsWith('sub-02_electrodes.tsv', 'sub-02/eeg/x.videpe.json').ambiguous).toEqual([]);
+  });
+
   it('lists the paths the drop does not hold as missing, and loads the rest', () => {
     const defaults = defaultsFor({
       recording: 'sub-01/ses-1/eeg/sub-01_ses-1_task-sleep_eeg.vhdr',

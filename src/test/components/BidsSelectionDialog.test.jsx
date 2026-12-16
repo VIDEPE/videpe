@@ -226,6 +226,29 @@ describe('BidsSelectionDialog — scenes', () => {
     ]);
   });
 
+  it('warns when several files fit a path in the scene', async () => {
+    const copies = [
+      item('study/derivatives/prep/sub-02/eeg/sub-02_electrodes.tsv'),
+      item('study/sub-02/eeg/sub-02_electrodes.tsv'),
+      item('study/sub-02/eeg/sub-02_task-rest_eeg.edf'),
+      sceneItem(
+        'study/derivatives/videpe/sub-02/sub-02_short.videpe.json',
+        scene('Short path', {
+          recording: 'sub-02/eeg/sub-02_task-rest_eeg.edf',
+          electrodes: 'sub-02_electrodes.tsv', // only its name, as for a file dropped on its own
+        })
+      ),
+    ];
+    setup(null, await readScenes(indexBidsFiles(copies)));
+    expect(screen.queryByTestId('bids-scene-ambiguous')).not.toBeInTheDocument();
+    chooseScene(/Short path/);
+    expect(screen.getByTestId('bids-scene-ambiguous')).toHaveTextContent(
+      'sub-02_electrodes.tsv (2 files)'
+    );
+    chooseSession('sub-02');
+    expect(screen.queryByTestId('bids-scene-ambiguous')).not.toBeInTheDocument();
+  });
+
   it('shows an error instead of files for a scene that cannot be read', async () => {
     await setupScenes();
     chooseScene('sub-02_desc-broken');

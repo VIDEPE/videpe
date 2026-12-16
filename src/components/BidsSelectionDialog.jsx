@@ -115,6 +115,7 @@ function getSessionSelection(index, session) {
     companions: getCompanionDefaults(index, recording.selected, session),
     imaging,
     missing: [], // paths of the scene's files that weren't dropped
+    ambiguous: [], // { path, count }: paths in the scene that several files fit
     openFolders: getOpenFolders(recording.selected, imaging),
   };
 }
@@ -130,10 +131,11 @@ function getSceneSelection(index, scene, session) {
       companions: getCompanionDefaults(index, null),
       imaging: [],
       missing: [],
+      ambiguous: [],
       openFolders: getOpenFolders(null, []),
     };
   }
-  const { recording, companions, imaging, missing } = getSceneDefaults(
+  const { recording, companions, imaging, missing, ambiguous } = getSceneDefaults(
     index,
     scene.content,
     session,
@@ -147,6 +149,7 @@ function getSceneSelection(index, scene, session) {
     companions,
     imaging,
     missing,
+    ambiguous,
     openFolders: getOpenFolders(recording.selected, imaging),
   };
 }
@@ -277,8 +280,8 @@ export function BidsSelectionDialog({ index, initialSelection = null, onLoad, on
       ? getSessionSelection(index, index.sessions[0])
       : getSceneSelection(index, index.scenes[0], index.sessions[0]);
   });
-  const { session, scene, recordings, recording, companions, imaging, missing, openFolders } =
-    selection;
+  const { session, scene, recordings, recording, companions, imaging, openFolders } = selection;
+  const { missing, ambiguous } = selection; // what to warn about in a scene
   const isBrokenScene = scene !== null && !scene.content;
   // The scene's name after the subject and session, or on its own without a subject
   const filesHeading = [
@@ -587,6 +590,20 @@ export function BidsSelectionDialog({ index, initialSelection = null, onLoad, on
                       {missing.map((path) => (
                         <li key={path} className="break-all">
                           {path}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {/* The scene's paths that fit several files, e.g. only a file name: the first one is
+                  selected, which can be the wrong one */}
+                {ambiguous.length > 0 && (
+                  <div data-testid="bids-scene-ambiguous" className="text-xs text-alert">
+                    Several files fit, verify if the correct one is selected:
+                    <ul className="ml-4 list-disc">
+                      {ambiguous.map(({ path, count }) => (
+                        <li key={path} className="break-all">
+                          {path} ({count} files)
                         </li>
                       ))}
                     </ul>
