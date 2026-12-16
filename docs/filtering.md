@@ -202,6 +202,9 @@ Two consequences to be aware of:
 | Filter row in the topography window                                       | `src/components/EegTopoViewer.jsx`                                      |
 | `TYPE_LIST`, `DEFAULT_GLOBAL_FILTERS`, `countChannelsByType`              | `src/utils/channelTypes.js`                                             |
 | `buildMontageDisplayRows`, `filterMontageRows`                            | `src/utils/eegViewerUtils.js`                                           |
+| Worker pool: `filterRowsInWorkers`, `getWorkerCount`                      | `src/utils/eegFilterWorkerPool.js`                                      |
+| Filtering one row in a worker: `filterRowSamples`                         | `src/utils/eegFilterWorkerUtils.js`                                     |
+| The worker itself and its messages                                        | `src/workers/eegFilter.worker.js`                                       |
 | Global Filters window                                                     | `src/components/EegGlobalFiltersEditor.jsx`                             |
 | Per-row filters, placeholders, AnyWave save                               | `src/components/EegMontageEditor.jsx`                                   |
 | AnyWave read/write                                                        | `src/loaders/parseMontageAnywave.js`, `src/loaders/toMontageAnyWave.js` |
