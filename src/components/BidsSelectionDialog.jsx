@@ -2,6 +2,8 @@ import { Activity, Bookmark, Brain, ChevronRight, Folder, FolderOpen, User } fro
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { COLUMN_BREAKPOINT } from '@/components/SplitPane';
 import { TrafficLightButtons } from '@/components/TrafficLightButtons';
+import { WindowResizeHandles } from '@/components/WindowResizeHandles';
+import { useFloatingWindow } from '@/hooks/useFloatingWindow';
 import { MONTAGE_TEMPLATES } from '@/hooks/useMontageTemplates';
 import { usePointerDrag } from '@/hooks/usePointerDrag';
 import { useDoubleClickToDefault } from '@/hooks/useSingleAndDoubleClick';
@@ -15,6 +17,23 @@ import { findSceneSession, getSceneDefaults } from '@/utils/videpeScene';
 // changeable.
 // A drop that isn't a BIDS dataset has one group, "All files", instead of subjects.
 // Load hands the picked { file, path } items back, to go through the usual routing.
+
+// The window opens in the middle of the screen, with at least this margin around it (all in px)
+const DEFAULT_SIZE = { width: 800, height: 704 };
+const MIN_SIZE = { width: 500, height: 350 };
+const SCREEN_MARGIN = 16;
+function getWindowLayout() {
+  const width = Math.min(DEFAULT_SIZE.width, window.innerWidth - 2 * SCREEN_MARGIN);
+  const height = Math.min(DEFAULT_SIZE.height, window.innerHeight - 2 * SCREEN_MARGIN);
+  return {
+    defaultPosition: {
+      x: Math.round((window.innerWidth - width) / 2),
+      y: Math.round((window.innerHeight - height) / 2),
+    },
+    defaultSize: { width, height },
+    minSize: MIN_SIZE,
+  };
+}
 
 // The companions of a recording, in the order they're shown
 const COMPANIONS = [
@@ -247,6 +266,9 @@ function groupBy(items, getHeading) {
  */
 export function BidsSelectionDialog({ index, initialSelection = null, onLoad, onCancel }) {
   const titleId = useId();
+  const [windowLayout] = useState(getWindowLayout);
+  const { isMaximized, toggleMaximize, windowProps, handleDragStart, handleResizeStart } =
+    useFloatingWindow(windowLayout);
   // One state object, so a new session replaces the recording, companions and images at once
   // A folder that isn't BIDS starts with its scene, if it has one: that's likely why it was dropped
   const [selection, setSelection] = useState(() => {
@@ -398,30 +420,44 @@ export function BidsSelectionDialog({ index, initialSelection = null, onLoad, on
           .join(' · ');
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-background/70">
+    <div className="fixed inset-0 z-[70] bg-background/70">
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        // A fixed height, so the window doesn't jump when another session has more or fewer files.
-        // svh: on a phone, the height without the browser's bars, so Load is never behind them
-        className="flex flex-col w-[50rem] max-w-[calc(100vw-2rem)] max-sm:max-w-[calc(100vw-1rem)] h-[min(44rem,calc(100svh-2rem))] max-sm:h-[calc(100svh-1rem)] rounded-lg border border-border bg-surface shadow-lg overflow-hidden"
+        {...windowProps}
+        className={`${windowProps.className} overflow-hidden`}
       >
-        {/* Title bar, like the editor windows; the dataset folder on the right */}
-        <div className="flex items-center gap-2 px-2 py-1 border-b border-border bg-surface shrink-0 select-none">
+        {/* Title bar, like the editor windows (drag to move); the dataset folder on the right */}
+        <div
+          className="flex items-center gap-2 px-2 py-1 border-b border-border bg-surface shrink-0 select-none cursor-grab touch-none"
+          onMouseDown={handleDragStart}
+          onTouchStart={handleDragStart}
+        >
           <span id={titleId} className="shrink-0 text-sm font-medium text-heading">
             Choose what to load
           </span>
           <span className="ml-auto text-xs text-foreground truncate">{index.root}</span>
-          <TrafficLightButtons onClose={onCancel} />
+          <TrafficLightButtons
+            onMaximize={toggleMaximize}
+            isMaximized={isMaximized}
+            onClose={onCancel}
+          />
         </div>
+
+        {/* Hidden while maximized, as the window fills the screen then */}
+        {!isMaximized && (
+          <WindowResizeHandles testIdPrefix="bids-selection" onResizeStart={handleResizeStart} />
+        )}
 
         {/* Body, like the montage and filter editors: the window is surface grey, and each
             scrollable list is a background-coloured block inset by grey padding (the padding is
             its border), with a sticky header row at its top. Side by side, so the selected
             subject sits right next to its files, and a long subject list gets the full height.
-            On a narrow screen (below sm) the panes are stacked, like the montage editor's */}
-        <div className="flex-1 min-h-0 flex max-sm:flex-col p-2">
+            On a narrow screen (below sm) the panes are stacked, like the montage editor's.
+            pointer-coarse:px-3: as wide as the side handles on touchscreens, so those don't cover
+            the lists */}
+        <div className="flex-1 min-h-0 flex max-sm:flex-col p-2 pointer-coarse:px-3">
           {/* Left: the scenes (if any) above the subjects, one radio choice across both. However far
               the divider is dragged, each pane keeps about a quarter of the space. Stacked, the two
               lists scroll as one, as they'd be too low to scroll each on their own.

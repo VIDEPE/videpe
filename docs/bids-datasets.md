@@ -41,6 +41,8 @@ One subject and session at a time. On the left the scenes (if any), and below th
 
 Files without a session (e.g. an `anat/` shared by all sessions) belong to every session of their subject. The footer sums up what Load will load: the number of EEG and imaging files and their total size.
 
+The window can be moved, resized and maximized like the editor windows (`useFloatingWindow`), for long file names. It opens at its default size each time.
+
 Left out of the screen: montages saved with a scene (only that scene uses them), dataset-level files (`README`, `participants.tsv`, `code/`), and every file that isn't a known EEG or imaging format (see [Imaging files are a whitelist](#imaging-files-are-a-whitelist)).
 
 ### What's pre-selected

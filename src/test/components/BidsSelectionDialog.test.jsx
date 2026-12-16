@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, within } from '@testing-library/react';
+import { cleanup, render, screen, fireEvent, within } from '@testing-library/react';
 import { BidsSelectionDialog } from '@/components/BidsSelectionDialog';
 import { indexBidsFiles } from '@/utils/indexBidsFiles';
 import { readScenes } from '@/utils/videpeScene';
@@ -637,6 +637,58 @@ describe('BidsSelectionDialog — competing files outside a BIDS dataset', () =>
   it('offers loose files', () => {
     setup([item('rest.edf'), item('sleep.edf')]);
     expect(folderButton('Loose files')).toHaveTextContent('(2)');
+  });
+});
+
+describe('BidsSelectionDialog — the window', () => {
+  const { innerWidth, innerHeight } = window; // 1024 × 768 in jsdom
+  const setScreen = (width, height) =>
+    Object.assign(window, { innerWidth: width, innerHeight: height });
+  afterEach(() => setScreen(innerWidth, innerHeight));
+  const place = () => {
+    const { left, top, width, height } = screen.getByRole('dialog').style;
+    return { left, top, width, height };
+  };
+
+  it('opens in the middle of the screen, with a margin on a small one', () => {
+    setScreen(1600, 1000);
+    setup();
+    expect(place()).toEqual({ left: '400px', top: '148px', width: '800px', height: '704px' });
+    cleanup();
+    setScreen(700, 600);
+    setup();
+    expect(place()).toEqual({ left: '16px', top: '16px', width: '668px', height: '568px' });
+  });
+
+  it('can be resized by its edges and corners, and moved by its title bar', () => {
+    setScreen(1600, 1000);
+    setup();
+    fireEvent.mouseDown(screen.getByTestId('bids-selection-resize-se'), { clientX: 0, clientY: 0 });
+    fireEvent.mouseMove(window, { clientX: 200, clientY: 50 });
+    fireEvent.mouseUp(window);
+    expect(place()).toMatchObject({ width: '1000px', height: '754px' });
+
+    fireEvent.mouseDown(screen.getByText('Choose what to load'), { clientX: 0, clientY: 0 });
+    fireEvent.mouseMove(window, { clientX: -100, clientY: 20 });
+    fireEvent.mouseUp(window);
+    expect(place()).toMatchObject({ left: '300px', top: '168px' });
+  });
+
+  it('can be maximized and restored, keeping the selection', () => {
+    setup();
+    chooseSession('sub-02');
+    fireEvent.click(screen.getByRole('button', { name: 'Maximize' }));
+    expect(screen.getByRole('dialog')).toHaveClass('inset-0');
+    expect(screen.queryByTestId('bids-selection-resize-se')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Restore' }));
+    expect(screen.getByTestId('bids-selection-resize-se')).toBeInTheDocument();
+    expect(within(subjects()).getByRole('radio', { name: 'sub-02' })).toBeChecked();
+  });
+
+  it('opens maximized on a phone', () => {
+    setScreen(390, 800);
+    setup();
+    expect(screen.getByRole('button', { name: 'Restore' })).toBeInTheDocument();
   });
 });
 
