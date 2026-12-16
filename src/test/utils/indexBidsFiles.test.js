@@ -151,7 +151,7 @@ describe('indexBidsFiles — paths, subjects and sources', () => {
   });
 
   it('does not take loose files with BIDS names for a BIDS drop (no sub-* folder)', () => {
-    const loose = items('sub-19_inversefilters.mat', 'sub-20_inversefilters.mat');
+    const loose = items('sub-19_T1w.nii', 'sub-20_T1w.nii');
     expect(indexBidsFiles(loose).isBids).toBe(false);
     expect(needsSelection(indexBidsFiles(loose))).toBe(false);
   });
@@ -238,6 +238,73 @@ describe('getCompanionDefaults', () => {
     expect(electrodes.selected).toBe(electrodes.candidates[0]);
   });
 
+  it("doesn't mix up eeg/ and seeg/, though seeg/ isn't an official BIDS folder", () => {
+    const subject = indexBidsFiles(
+      items(
+        'sub-01/eeg/rest.edf',
+        'sub-01/eeg/cap.elc',
+        'sub-01/seeg/night.edf',
+        'sub-01/seeg/shafts.elc'
+      )
+    );
+    const { electrodes } = getCompanionDefaults(
+      subject,
+      findRecording(subject, 'sub-01/seeg/night')
+    );
+    expect(paths(electrodes.candidates)).toEqual(['sub-01/seeg/shafts.elc']);
+  });
+
+  // E.g. two inverse solutions for the recording that's already loaded
+  it("offers a session's files for a drop without any recordings", () => {
+    const loose = indexBidsFiles(items('a_inversefilters.mat', 'b_inversefilters.mat'));
+    const { inverseSolution } = getCompanionDefaults(loose, null, loose.sessions[0]);
+    expect(paths(inverseSolution.candidates)).toEqual([
+      'a_inversefilters.mat',
+      'b_inversefilters.mat',
+    ]);
+    expect(inverseSolution.selected.path).toBe('a_inversefilters.mat');
+  });
+
+  it('offers nothing without a recording when the drop does have recordings', () => {
+    const { electrodes } = getCompanionDefaults(index, null, index.sessions[0]);
+    expect(electrodes).toEqual({ candidates: [], selected: null });
+  });
+
+  describe('in a folder that is not BIDS', () => {
+    const electrodesFor = (recordingId, ...filePaths) => {
+      const folder = indexBidsFiles(items(...filePaths));
+      const { electrodes } = getCompanionDefaults(folder, findRecording(folder, recordingId));
+      return { candidates: paths(electrodes.candidates), selected: electrodes.selected?.path };
+    };
+
+    it('puts the files next to the recording first, and selects one of those', () => {
+      expect(
+        electrodesFor(
+          'p1/seeg/night',
+          'p1/eeg/rest.edf',
+          'p1/eeg/cap.elc',
+          'p1/seeg/night.edf',
+          'p1/seeg/shafts.elc'
+        )
+      ).toEqual({
+        candidates: ['p1/seeg/shafts.elc', 'p1/eeg/cap.elc'],
+        selected: 'p1/seeg/shafts.elc',
+      });
+    });
+
+    it("offers the files next to another recording, but doesn't select them", () => {
+      expect(
+        electrodesFor('p1/seeg/night', 'p1/eeg/rest.edf', 'p1/eeg/cap.elc', 'p1/seeg/night.edf')
+      ).toEqual({ candidates: ['p1/eeg/cap.elc'], selected: undefined });
+    });
+
+    it('selects a file from a folder without recordings', () => {
+      expect(
+        electrodesFor('p1/eeg/rest', 'p1/eeg/rest.edf', 'p1/electrodes/cap.elc').selected
+      ).toBe('p1/electrodes/cap.elc');
+    });
+  });
+
   it('offers a file without a modality folder, or without a session, to every matching recording', () => {
     const { montage } = getCompanionDefaults(index, rest);
     expect(paths(montage.candidates)).toEqual(['derivatives/videpe/sub-01/sub-01_bipolar.mtg']);
@@ -312,6 +379,81 @@ describe('indexBidsFiles — photos', () => {
       )
     );
     expect(paths(index.files)).toEqual(['sub-01/anat/sub-01_T1w.nii.gz']);
+  });
+});
+
+describe('indexBidsFiles — which files are images', () => {
+  const imageNames = (...filePaths) =>
+    indexBidsFiles(items(...filePaths)).images.map((image) => image.id.split('/').pop());
+
+  it.each([
+    'sub-01_T1w.nii',
+    'sub-01_T1w.nii.gz',
+    'T1.mgz',
+    'ct.nrrd',
+    'ct.MHA',
+    'fod.mif',
+    'lh.pial',
+    'rh.white',
+    'sub-01_hemi-L_pial.surf.gii',
+    'cortex.stl',
+    'cortex.vtk',
+    'tracts.trk',
+    'tracts.tck',
+    'network.jcon',
+    // less common
+    'fod.mif.gz',
+    'tracts.trk.gz',
+    'bundles.tt',
+    'bundles.tract',
+    'brain.vmr',
+    'brain.v16',
+    'brain.srf',
+    'pet.v',
+    'cortex.dfs',
+    'cortex.nv',
+    'cortex.off',
+    'cortex.byu',
+    'cortex.wrl',
+    'cortex.x3d',
+    'cortex.fsm',
+  ])('offers %s', (name) => {
+    expect(imageNames(`derivatives/prep/sub-01/anat/${name}`)).toEqual([name]);
+  });
+
+  it.each([
+    // FreeSurfer and fMRIPrep files that only make sense with another file, or aren't images
+    'lh.aparc.annot',
+    'lh.cortex.label',
+    'lh.curv',
+    'aseg.stats',
+    'talairach.xfm',
+    'sub-01_from-T1w_to-MNI_xfm.h5',
+    'recon-all.log',
+    // values per vertex, without a surface
+    'sub-01_hemi-L_thickness.shape.gii',
+    'sub-01_hemi-L_aparc.label.gii',
+    'sub-01_hemi-L_bold.func.gii',
+    // CIFTI: ends in .nii, but isn't a volume
+    'sub-01_bold.dtseries.nii',
+    'sub-01_aparc.dlabel.nii',
+    // the header of an image in a second file, while VIDEPE loads one file per image
+    'ct.hdr',
+    'ct.mhd',
+    'epi+orig.HEAD',
+    // NiiVue reads these, but they're often something else
+    'eyetracking.asc',
+    'features.npy',
+    // a file without extension is only DICOM in the original data
+    'build-stamp',
+  ])('leaves out %s', (name) => {
+    expect(imageNames(`derivatives/prep/sub-01/anat/${name}`)).toEqual([]);
+  });
+
+  it('leaves out a README next to the images', () => {
+    expect(imageNames('sub-01/anat/sub-01_T1w.nii', 'sub-01/anat/README')).toEqual([
+      'sub-01_T1w.nii',
+    ]);
   });
 });
 
@@ -435,21 +577,19 @@ describe('getSessionDefaults — recordings', () => {
     expect(recording.selected).toBe(recording.candidates[0]);
   });
 
-  it('offers no recording for a subject with only images, and checks its anat/ images', () => {
+  it('offers no recording for a subject with only images', () => {
     const index = indexBidsFiles(
       items('sub-01/eeg/sub-01_task-rest_eeg.edf', 'sub-02/anat/sub-02_T1w.nii.gz')
     );
     const { recording, imaging } = getSessionDefaults(index, findSession(index, '02', null));
     expect(recording).toEqual({ candidates: [], selected: null });
-    expect(imaging).toEqual([expect.objectContaining({ checked: true })]);
-    expect(imaging[0].image.id).toBe('sub-02/anat/sub-02_T1w.nii.gz');
+    expect(imaging.map((i) => i.image.id)).toEqual(['sub-02/anat/sub-02_T1w.nii.gz']);
   });
 });
 
 describe('getSessionDefaults — imaging', () => {
   const index = indexBidsFiles(STUDY);
   const ses1 = findSession(index, '01', '1');
-  const checkedPaths = (imaging) => imaging.filter((i) => i.checked).map((i) => i.image.id);
 
   it('offers the images of the same subject and session (or without a session), derivatives first', () => {
     const { imaging } = getSessionDefaults(index, ses1);
@@ -462,28 +602,13 @@ describe('getSessionDefaults — imaging', () => {
     ]);
   });
 
-  it('checks the derivative anat/ images, and not the raw ones when derivatives exist', () => {
+  // An anat/ folder often holds more than you want to load at once, e.g. several atlases
+  it('checks no images', () => {
     const { imaging } = getSessionDefaults(index, ses1);
-    expect(checkedPaths(imaging)).toEqual([
-      'derivatives/freesurfer/sub-01/anat/T1.mgz',
-      'derivatives/freesurfer/sub-01/anat/lh.pial',
-      'derivatives/loc/sub-01/ses-1/anat/sub-01_ses-1_space-T1w_CT.nii.gz',
-    ]);
+    expect(imaging.filter((i) => i.checked)).toEqual([]);
   });
 
-  it('checks the raw anat/ images when the subject has no derivative ones, never other folders', () => {
-    const raw = indexBidsFiles(
-      items(
-        'sub-01/eeg/sub-01_task-rest_eeg.edf',
-        'sub-01/anat/sub-01_T1w.nii.gz',
-        'sub-01/func/sub-01_task-rest_bold.nii.gz'
-      )
-    );
-    const { imaging } = getSessionDefaults(raw, findSession(raw, '01', null));
-    expect(checkedPaths(imaging)).toEqual(['sub-01/anat/sub-01_T1w.nii.gz']);
-  });
-
-  it('offers the sourcedata/ images after the raw ones, and never checks them', () => {
+  it('offers the sourcedata/ images after the raw ones', () => {
     const withSource = indexBidsFiles(
       items(
         'sourcedata/sub-01/anat/T1_MPRAGE/IM0001.dcm',
@@ -497,17 +622,6 @@ describe('getSessionDefaults — imaging', () => {
       'sub-01/anat/sub-01_T1w.nii.gz',
       'sourcedata/sub-01/anat/T1_MPRAGE',
     ]);
-    expect(checkedPaths(imaging)).toEqual(['derivatives/fs/sub-01/anat/T1.mgz']);
-
-    // Also without derivatives: the raw image is checked, the sourcedata one still isn't
-    const noDerivatives = indexBidsFiles(
-      items('sourcedata/sub-01/anat/T1_MPRAGE/IM0001.dcm', 'sub-01/anat/sub-01_T1w.nii.gz')
-    );
-    const { imaging: rawOnly } = getSessionDefaults(
-      noDerivatives,
-      findSession(noDerivatives, '01', null)
-    );
-    expect(checkedPaths(rawOnly)).toEqual(['sub-01/anat/sub-01_T1w.nii.gz']);
   });
 
   it('does not offer images of another subject or session', () => {
@@ -529,14 +643,41 @@ describe('needsSelection', () => {
     expect(needsSelection(indexBidsFiles(items(...SIMPLE)))).toBe(false);
   });
 
-  it('is false for two electrode files of one recording (the last one wins, as before)', () => {
-    const index = indexBidsFiles(items(...SIMPLE, 'sub-01/eeg/sub-01_space-MNI_electrodes.tsv'));
-    expect(needsSelection(index)).toBe(false);
+  // Only one of each can be loaded, so the user picks: in a dataset, in any other folder, and for
+  // loose files
+  describe.each([
+    ['a BIDS dataset', 'sub-01/eeg/', 'sub-01/ieeg/'],
+    ['another folder', 'patient/eeg/', 'patient/seeg/'],
+    ['loose files', '', ''],
+  ])('with competing files in %s', (_, folder, otherFolder) => {
+    const isOpenedFor = (...names) =>
+      needsSelection(
+        indexBidsFiles(items(`${folder}rest.edf`, ...names.map((name) => `${otherFolder}${name}`)))
+      );
+
+    it.each([
+      ['two recordings', ['sleep.edf']],
+      ['two recordings of different formats', ['sleep.vhdr', 'sleep.eeg']],
+      ['two electrode files', ['cap.elc', 'rest_electrodes.tsv']],
+      ['two inverse solutions', ['a_inversefilters.mat', 'leadfield.mat']],
+      ['two montages', ['bipolar.mtg', 'average.mtg']],
+    ])('is true for %s', (__, names) => {
+      expect(isOpenedFor(...names)).toBe(true);
+    });
+
+    it('is false for one of each, with an image', () => {
+      expect(isOpenedFor('cap.elc', 'filters.mat', 'bipolar.mtg', 'T1.nii')).toBe(false);
+    });
+
+    it('does not count other tables as electrode files', () => {
+      expect(isOpenedFor('cap.elc', 'rest_events.tsv', 'rest_channels.tsv')).toBe(false);
+    });
   });
 
-  it('is true for more than one recording', () => {
-    const index = indexBidsFiles(items(...SIMPLE, 'sub-01/eeg/sub-01_task-sleep_eeg.edf'));
-    expect(needsSelection(index)).toBe(true);
+  it('is false for the two files of one BrainVision recording, also when their names differ', () => {
+    expect(needsSelection(indexBidsFiles(items('rest.vhdr', 'rest.eeg')))).toBe(false);
+    expect(needsSelection(indexBidsFiles(items('rest.vhdr', 'data.eeg')))).toBe(false);
+    expect(needsSelection(indexBidsFiles(items('a.vhdr', 'a.eeg', 'b.vhdr', 'b.eeg')))).toBe(true);
   });
 
   it('is true for more than one subject, even when only one has a recording', () => {
@@ -594,9 +735,22 @@ describe('needsSelection', () => {
     expect(needsSelection(withImages(250 * MB, 250 * MB + 1))).toBe(true);
   });
 
-  it('is false for a drop that is not BIDS, whatever it holds', () => {
+  it('has the same image limits for a folder that is not a BIDS dataset', () => {
+    const MB = 1024 * 1024;
+    const withImages = (...sizes) =>
+      indexBidsFiles([
+        item('patient/eeg/rest.edf'),
+        ...sizes.map((size, i) => item(`patient/anat/atlas${i}.nii`, size)),
+      ]);
+    expect(needsSelection(withImages(1, 1, 1, 1))).toBe(false);
+    expect(needsSelection(withImages(1, 1, 1, 1, 1))).toBe(true);
+    expect(needsSelection(withImages(500 * MB))).toBe(false);
+    expect(needsSelection(withImages(500 * MB, 1))).toBe(true);
+  });
+
+  it('is false for many or large loose images: those were picked one by one', () => {
     const loose = [
-      ...items('a.edf', 'b.edf', '1.nii', '2.nii', '3.nii', '4.nii'),
+      ...items('a.edf', '1.nii', '2.nii', '3.nii', '4.nii'),
       item('5.nii', 3 * 1024 ** 3),
     ];
     expect(needsSelection(indexBidsFiles(loose))).toBe(false);
@@ -636,10 +790,9 @@ describe('indexBidsFiles — a folder with a scene that is not a BIDS dataset', 
     const { recording, imaging } = getSessionDefaults(index, index.sessions[0]);
     expect(recording.selected.label).toBe('night 1');
     expect(recording.selected.source).toBe('case');
-    // all checked, as without a scene they'd all load
     expect(imaging.map(({ image, checked }) => [image.label, checked])).toEqual([
-      ['sub-01_T1w.nii', true],
-      ['sub-02_T1w.nii', true],
+      ['sub-01_T1w.nii', false],
+      ['sub-02_T1w.nii', false],
     ]);
   });
 

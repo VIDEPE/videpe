@@ -44,3 +44,35 @@ export const LAUNCH_IMAGING_EXTENSIONS = [
   ...LISTED_MESH_EXTENSIONS,
   ...CONNECTOME_EXTENSIONS.filter((ext) => ext !== '.json'),
 ];
+
+// The imaging files offered from a dataset folder (the selection screen). A whitelist too, as
+// pipelines leave all kinds of files in there (transforms, logs, statistics). Wider than the one for
+// launches: the other formats NiiVue reads (its isMeshExt and NVIMAGE_TYPE), except those that
+//   - need a second file, as VIDEPE loads one file per image: .hdr, .mhd, .nhdr, .mih, AFNI's .head
+//   - are often something else: .asc, .ico, .npy, .npz, .g, .geo, .tri, .json, photos
+//   - aren't a ready-made image: DSI Studio's .src and .fib, .zarr (a folder)
+const DATASET_IMAGING_EXTENSIONS = [
+  ...LAUNCH_IMAGING_EXTENSIONS,
+  ...['.nrrd', '.mha', '.mif', '.mif.gz'], // volumes
+  ...['.v', '.v16', '.vmr'], // volumes: ECAT (PET) and BrainVoyager
+  ...['.stl', '.vtk', '.mz3', '.off', '.byu', '.wrl', '.x3d'], // meshes
+  ...['.srf', '.dfs', '.nv', '.fsm'], // meshes: BrainVoyager, BrainSuite, BrainNet, FreeSurfer
+  ...['.pial', '.white', '.inflated', '.smoothwm', '.orig', '.sphere'], // FreeSurfer surfaces (lh.pial)
+  ...['.trk', '.trk.gz', '.tck', '.trx', '.tt', '.tract'], // tracts
+];
+// Names that end in .gii or .nii, but hold values for a surface that's in another file
+const SURFACE_VALUE_FILE =
+  /\.((shape|label|func)\.gii|(dscalar|dtseries|dlabel|dconn|pscalar|ptseries|pconn)\.nii)$/;
+
+/**
+ * Whether a file in a dataset folder is an image VIDEPE can show, by its extension.
+ *
+ * @param {string} fileName - e.g. 'sub-01_T1w.nii.gz' (case-insensitive).
+ * @returns {boolean} false for a file without an extension, though it can be DICOM.
+ */
+export function isDatasetImagingFile(fileName) {
+  const name = fileName.toLowerCase();
+  return (
+    DATASET_IMAGING_EXTENSIONS.some((ext) => name.endsWith(ext)) && !SURFACE_VALUE_FILE.test(name)
+  );
+}

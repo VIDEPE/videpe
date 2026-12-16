@@ -27,7 +27,7 @@ describe('SaveSceneDialog', () => {
 
   it('shows the name of the file', async () => {
     const { input } = setup();
-    expect(screen.getByText('Saved files:')).toBeInTheDocument();
+    expect(screen.getByText('Saved file:')).toBeInTheDocument();
     expect(screen.getAllByRole('listitem')).toHaveLength(1); // no montage
     expect(screen.getByText('sub-01_task-rest.videpe.json')).toBeInTheDocument();
     await userEvent.type(input, ' 2');
@@ -36,6 +36,7 @@ describe('SaveSceneDialog', () => {
 
   it('shows the montage file too, when one is saved', () => {
     setup({ hasMontageFile: true });
+    expect(screen.getByText('Saved files:')).toBeInTheDocument();
     expect(screen.getByText('sub-01_task-rest.mtg')).toBeInTheDocument();
     expect(screen.getByText(/in the same folder/)).toBeInTheDocument();
   });

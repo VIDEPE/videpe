@@ -103,7 +103,7 @@ Just `.videpe` was considered too. It survives two cases that `.videpe.json` doe
 
 ### Paths match on their ending
 
-`isSamePath` also accepts a path that ends the same. So a scene still finds its files when only a part of the dataset is dropped, or when the root is found at another level. If several files fit, the exact path goes first, then the file next to the scene.
+`isSamePath` also accepts a path that ends the same. So a scene still finds its files when only a part of the dataset is dropped, or when the root is found at another level. If several files fit, the exact path goes first, then the file next to the scene. Otherwise the first one is taken, and the screen warns about it (`ambiguous` in `getSceneDefaults`). First means in the order the browser listed the dropped files, which is usually alphabetical, so `derivatives/` comes before `sub-01/`.
 
 ### The montage is its own file
 

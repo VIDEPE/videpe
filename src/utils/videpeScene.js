@@ -195,28 +195,33 @@ export function findSceneSession(index, scene) {
  * @param {Object} session - one of index.sessions, whose other files are offered next to the
  *   scene's.
  * @param {string} [scenePath] - the scene file's own path in the dataset (its id). When several
- *   files fit a path in the scene, the one in the scene's folder is taken.
- * @returns {{ recording, companions, imaging, missing }}
+ *   files fit a path in the scene, the one in the scene's folder is taken, else the first.
+ * @returns {{ recording, companions, imaging, missing, ambiguous }}
  *   - `recording`, `companions`, `imaging`: as getSessionDefaults and getCompanionDefaults
  *     return them, with the scene's choices selected. A scene file outside the session's
  *     candidates is added to them. A montage template is one of the montage candidates too:
  *     { path, source, template }, with its id as `template` and no `item`, as it has no file.
  *   - `missing`: the scene's paths the drop doesn't hold, in the scene's order.
+ *   - `ambiguous`: each { path, count }, the scene's paths that several files fit (`count`), where
+ *     the first was taken. E.g. a file that was dropped on its own, as only its name is saved.
  */
 export function getSceneDefaults(index, scene, session, scenePath = '') {
   const { files } = scene;
   const missing = [];
-  // Looks a scene path up in a list of indexed entries, and notes it as missing if it isn't there
+  const ambiguous = [];
+  // Looks a scene path up in a list of indexed entries, and notes it as missing if it isn't there,
+  // or as ambiguous if several fit
   const find = (filePath, entries, getPath) => {
     if (!filePath) return null;
     const matches = entries.filter((entry) => isSamePath(getPath(entry), filePath));
     const found =
       matches.find((entry) => getPath(entry) === filePath) ??
-      matches.find((entry) => folderOf(getPath(entry)) === folderOf(scenePath)) ??
-      matches[0] ??
-      null;
-    if (!found) missing.push(filePath);
-    return found;
+      matches.find((entry) => folderOf(getPath(entry)) === folderOf(scenePath));
+    if (found) return found;
+    // Nothing tells which one is meant: the first is taken, but the user should check it
+    if (matches.length > 1) ambiguous.push({ path: filePath, count: matches.length });
+    if (matches.length === 0) missing.push(filePath);
+    return matches[0] ?? null;
   };
   const withCandidate = (candidates, entry) =>
     !entry || candidates.includes(entry) ? candidates : [...candidates, entry];
@@ -271,6 +276,7 @@ export function getSceneDefaults(index, scene, session, scenePath = '') {
     companions,
     imaging,
     missing,
+    ambiguous,
   };
 }
 

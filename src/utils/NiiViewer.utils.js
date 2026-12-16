@@ -86,7 +86,10 @@ export const COLORMAP_OPTIONS = [
 
 // Mesh X-ray default — the starting value for a scene's first mesh/connectome. Exported for the
 // same reason as the scale defaults above: ImagingControls' double-click reset uses it.
-export const DEFAULT_MESH_XRAY = 0.75;
+export const DEFAULT_MESH_XRAY = 0.3;
+
+// The ESI's lower threshold default, as a fraction of its range. Never 0 (see getInitialLayerSettings)
+export const DEFAULT_ESI_CAL_MIN = 0.4;
 
 /**
  * Whether a file is a connectome file (.jcon/.json), by its name's extension.
@@ -221,11 +224,12 @@ export const getInitialLayerSettings = (
     ...(layer.url === ESI_LAYER_URL ? { isEsiVolume: isEsiVolumeMode } : {}), // ESI layer's Connectome/Volume mode toggle
     // The Threshold slider's floor always allows dragging down to 0 (so users can always
     // see every power value, however low — see getCalBounds in NiiViewer.jsx), but the
-    // ESI layer starts at a small positive default instead of 0: NiiVue's transparent-
-    // below-threshold shader ramp only kicks in when cal_min > 0, so a literal 0 would
-    // leave the whole ESI volume opaque on first render. Other volumes have no such
-    // shader quirk, so they default to showing everything (0) with no thresholding.
-    cal_min: layer.url === ESI_LAYER_URL ? 0.01 : 0,
+    // ESI layer starts higher, to show only the strongest sources. It can't default to 0
+    // either: NiiVue's transparent-below-threshold shader ramp only kicks in when
+    // cal_min > 0, so a literal 0 would leave the whole ESI volume opaque on first render.
+    // Other volumes have no such shader quirk, so they default to showing everything (0)
+    // with no thresholding.
+    cal_min: layer.url === ESI_LAYER_URL ? DEFAULT_ESI_CAL_MIN : 0,
     cal_max: 1,
     ...(layer.url === ELECTRODE_LAYER_URL ? { electrodeDisplayMode: 'none' } : {}), // Electrodes layer's display-mode dropdown
   }));

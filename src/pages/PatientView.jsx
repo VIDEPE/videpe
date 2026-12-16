@@ -1,5 +1,5 @@
 import { Niivue, DRAG_MODE } from '@niivue/niivue';
-import { ArrowLeft, ChevronDown, ChevronUp, Info, Save } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ChevronUp, FolderOpen, Info, Save } from 'lucide-react';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import toast from 'react-hot-toast';
 import { Link } from 'react-router-dom';
@@ -45,6 +45,7 @@ import { useDemoData } from '@/hooks/useDemoData';
 import { useEegFileIntake } from '@/hooks/useEegFileIntake';
 import { useElectricalSourceImaging } from '@/hooks/useElectricalSourceImaging';
 import { useFileIntake } from '@/hooks/useFileIntake';
+import { DEFAULT_CAMERA_ANGLE } from '@/hooks/useSceneImagingView';
 import { useHostAppSession } from '@/hostApp/HostAppSessionContext';
 import { useHostAppData } from '@/hostApp/useHostAppData';
 import { useShanoirSession } from '@/shanoir/ShanoirSessionContext';
@@ -325,7 +326,9 @@ export const PatientView = () => {
 
   const {
     handleFiles,
-    selectionIndex,
+    selectionScreen,
+    hasFolder,
+    reopenFolder,
     recordingView,
     clearRecordingView,
     imagingView,
@@ -446,24 +449,6 @@ export const PatientView = () => {
     setSceneToSave(null);
   };
 
-  // Top-bar "Reset" button — clears both panels back to their empty drop zone state, as
-  // if the page had just loaded. Superset of handleEegReset + handleNiiReset below, plus
-  // the EEG-side state that only this full reset needs to touch (layers/niiHasOwnContent
-  // are the Neuroimaging side, which handleEegReset deliberately leaves alone).
-  const handleReset = () => {
-    setEeg(null);
-    setLayers([]);
-    setNiiHasOwnContent(false);
-    resetIntake();
-    clearRecordingView();
-    clearImagingView();
-    setElectrodeSnapshot(null);
-    resetInverseSolution();
-    setChannelSnapshot(null);
-    setElectrodeRenderEnabled(false);
-    setEsiEnabled(false);
-  };
-
   // SplitPane's left (EEG) panel reset button — clears only the EEG side (recording,
   // pending files, electrode positions, inverse solution/ESI).
   // Leaves `layers`/`niiHasOwnContent` untouched, so any imaging data already loaded in
@@ -479,16 +464,34 @@ export const PatientView = () => {
     setElectrodeRenderEnabled(false);
     setEsiEnabled(false);
     setEegSourceName(null);
+    setClickedEegChannelPos({ pos: null, clickId: null });
+    // The topography's NiiVue instance is reused for the next recording (its zoom is set on opening)
+    const { azimuth, elevation } = DEFAULT_CAMERA_ANGLE;
+    nvRef_eegtopo.current.setRenderAzimuthElevation(azimuth, elevation);
   };
 
   // SplitPane's right (Neuroimaging) panel reset button — clears only the imaging volumes
   // dropped via PatientView's `layers` state and NiiViewer's own internal dropzone flag.
   // Leaves the EEG side, and therefore the intracranial/ESI connectome layers derived
   // from it, untouched — NiiViewer stays mounted and simply re-renders without `layers`.
-  const handleNiiReset = () => {
+  const handleImagingReset = () => {
     clearImagingView();
     setLayers([]);
     setNiiHasOwnContent(false);
+  };
+
+  // Top-bar "Reset" button — clears both panels back to their empty drop zone state, as
+  // if the page had just loaded. State to clear belongs in one of the two panel resets above.
+  // The last dropped folder is kept, so Navigate folder still works.
+  const handleReset = () => {
+    handleEegReset();
+    handleImagingReset();
+  };
+
+  // The selection screen's Load. Opened with Navigate folder, it replaces what's loaded
+  const handleDialogLoad = (...args) => {
+    if (selectionScreen.isReopened) handleReset();
+    return handleSelectionLoad(...args);
   };
 
   // Called by NiiViewer/useLayerLoader when one or more layers passed via `layers` failed to
@@ -559,12 +562,26 @@ export const PatientView = () => {
                     <Info size={16} /> About VIDEPE
                   </a>
                 ) : (
-                  <Link
-                    to="/"
-                    className="button button-neutral flex items-center gap-2 whitespace-nowrap"
-                  >
-                    <ArrowLeft size={16} /> Back
-                  </Link>
+                  // flex-wrap: on a narrow screen they go below each other
+                  <div className="flex flex-wrap gap-2">
+                    <Link
+                      to="/"
+                      className="button button-neutral flex items-center gap-2 whitespace-nowrap"
+                    >
+                      <ArrowLeft size={16} /> Back
+                    </Link>
+                    {hasFolder && (
+                      <button
+                        type="button"
+                        className="button button-neutral flex items-center gap-2 whitespace-nowrap"
+                        onClick={reopenFolder}
+                        disabled={isLoading}
+                        title="Load something else from the last dropped folder"
+                      >
+                        <FolderOpen size={16} /> Navigate folder
+                      </button>
+                    )}
+                  </div>
                 )}
                 {/* Normal VIDEPE Top button layout (Back + Demo buttons) */}
                 {shanoirSession ? (
@@ -723,7 +740,7 @@ export const PatientView = () => {
         }
         rightLabel={<span className={PANEL_TITLE_CLASS}>Neuroimaging</span>}
         onLeftReset={eeg || pendingEegFiles.length > 0 ? handleEegReset : undefined}
-        onRightReset={niiViewerHasContent ? handleNiiReset : undefined}
+        onRightReset={niiViewerHasContent ? handleImagingReset : undefined}
         left={
           eeg ? (
             <EegViewer
@@ -824,10 +841,12 @@ export const PatientView = () => {
       />
 
       {/* BIDS selection screen, for a dropped dataset that offers a choice (see useFileIntake) */}
-      {selectionIndex && (
+      {selectionScreen && (
         <BidsSelectionDialog
-          index={selectionIndex}
-          onLoad={handleSelectionLoad}
+          key={selectionScreen.id} // a new drop while it's open starts over
+          index={selectionScreen.index}
+          initialSelection={selectionScreen.initialSelection}
+          onLoad={handleDialogLoad}
           onCancel={handleSelectionCancel}
         />
       )}

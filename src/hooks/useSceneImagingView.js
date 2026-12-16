@@ -13,6 +13,23 @@ const SLICE_TYPES = {
 const CLIP_PLANE_OFF = [2, 0, 0]; // depth 2 is NiiVue's "disabled" value
 const CLIP_PLANE_MAX_DEPTH = 1.8; // NiiVue doesn't clip from this depth on
 
+// NiiVue's own starting angle for a 3D view
+export const DEFAULT_CAMERA_ANGLE = { azimuth: 110, elevation: 10 };
+
+/**
+ * Puts the canvas back in NiiVue's default view: 3D camera, slice pan and zoom, crosshair in the
+ * middle and no clip plane. The left/right convention stays, as that's the user's preference.
+ *
+ * @param {Niivue} nv - attached to its canvas.
+ */
+export function showDefaultView(nv) {
+  nv.setRenderAzimuthElevation(DEFAULT_CAMERA_ANGLE.azimuth, DEFAULT_CAMERA_ANGLE.elevation);
+  nv.setScale(1);
+  nv.setPan2Dxyzmm([0, 0, 0, 1]);
+  nv.setClipPlane(CLIP_PLANE_OFF);
+  nv.scene.crosshairPos = [0.5, 0.5, 0.5]; // as a fraction of the first volume
+}
+
 // To 3 decimals: more isn't visible, and NiiVue's 32-bit numbers would fill the scene with digits
 const round = (value) => Math.round(value * 1000) / 1000;
 

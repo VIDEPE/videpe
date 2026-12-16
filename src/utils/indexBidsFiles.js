@@ -1,3 +1,5 @@
+import { getEegFormatName } from '@/loaders/eegFormatRegistry';
+import { isDatasetImagingFile } from '@/utils/imagingFormats';
 import {
   isEegRecordingFile,
   isElectrodePositionFile,
@@ -16,14 +18,15 @@ import { isKnownNonImage } from '@/utils/sortDroppedFiles';
 //     recording comes with (electrodes, inverse solution, montage). Both say what's pre-selected.
 //     Derivatives come first: they're usually the processed version (e.g. coregistered
 //     electrodes), but the user sees and can change the choice.
-//   - needsSelection: whether the drop offers a choice at all, else everything loads as today.
-// A folder that isn't a BIDS dataset can hold a scene too. Its files are then one group, without
-// subjects, sessions or derivatives.
+//   - needsSelection: whether the drop offers a choice at all, else everything loads directly.
+// A folder that isn't a BIDS dataset, or loose files, can offer a choice too (e.g. two recordings, or
+// a scene). Their files are then one group, without subjects, sessions or derivatives.
 // Sorting is by name only: no file is read.
 
 // BIDS datatype folders (the folder right above the files), from the spec's schema:
 // https://github.com/bids-standard/bids-specification/blob/master/src/schema/objects/datatypes.yaml
-// ('phenotype' is left out: it's a dataset-level folder, never under sub-*)
+// ('phenotype' is left out: it's a dataset-level folder, never under sub-*). Plus 'seeg', which isn't
+// in the spec (it should be ieeg) but is often used.
 const DATATYPES = [
   'anat',
   'beh',
@@ -40,15 +43,13 @@ const DATATYPES = [
   'nirs',
   'perf',
   'pet',
+  'seeg',
 ];
-
-// Photo formats, left out of the selection screen (lowercase)
-const PHOTO_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.heif', '.heic', '.tif', '.tiff', '.webp'];
 
 // A VIDEPE scene file: which files to load and how to show them (lowercase)
 export const SCENE_EXTENSION = '.videpe.json';
 
-// Above these, a BIDS drop opens the selection screen rather than loading all images at once
+// Above these, a folder opens the selection screen rather than loading all its images at once
 const MAX_DIRECT_IMAGES = 4;
 const MAX_DIRECT_IMAGING_BYTES = 500 * 1024 * 1024; // e.g. 4 × 2 GB would likely crash the tab
 
@@ -69,21 +70,15 @@ export function parseEntities(name) {
 }
 
 // What a file is for, by name: 'recording', 'electrodes', 'inverseSolution', 'montage', 'imaging',
-// or null for files that aren't offered (sidecars, tables, text)
+// or null for files that aren't offered (sidecars, tables, text, photos, transforms, ...)
 function getKind(name) {
   if (isEegRecordingFile(name)) return 'recording';
   if (isElectrodePositionFile(name)) return 'electrodes';
   if (isInverseSolutionFile(name)) return 'inverseSolution';
   if (isMontageFile(name)) return 'montage';
-  const lowerName = name.toLowerCase();
-  // .tsv/.json are BIDS tables and sidecars here: reading each to find the odd connectome or
-  // position file isn't worth it for a whole dataset
-  if (lowerName.endsWith('.tsv') || lowerName.endsWith('.json')) return null;
-  if (isKnownNonImage(lowerName)) return null;
-  // Photos: NiiVue shows them (a loose drop loads them), but in a dataset they're figures
-  // (topo plots, leadfield pictures) that don't interact with the other layers
-  if (PHOTO_EXTENSIONS.some((ext) => lowerName.endsWith(ext))) return null;
-  return 'imaging';
+  if (isDatasetImagingFile(name)) return 'imaging';
+  // Without an extension: DICOM (see isDicomName), unless it's a README or the like
+  return isDicomName(name) && !isKnownNonImage(name) ? 'imaging' : null;
 }
 
 // The dataset root inside the drop: the folder of the top-most dataset_description.json, else
@@ -114,8 +109,6 @@ function getSource(folders) {
   return folders[1] && !folders[1].startsWith('sub-') ? `derivatives/${folders[1]}` : 'derivatives';
 }
 
-const isDerivative = (file) => file.source.startsWith('derivatives');
-
 // DICOM by name: .dcm, or no extension at all (scanner exports like IM000001). The loader
 // checks an extensionless file's contents before converting it.
 export const isDicomName = (name) => /\.dcm$/i.test(name) || !name.includes('.');
@@ -124,6 +117,37 @@ export const isDicomName = (name) => /\.dcm$/i.test(name) || !name.includes('.')
 function findFolderEntity(folders, key) {
   const folder = folders.findLast((f) => f.startsWith(`${key}-`));
   return folder ? folder.slice(key.length + 1) : null;
+}
+
+/**
+ * Leaves out the files of a large dataset that the selection screen never uses (sidecars, tables,
+ * FreeSurfer labels, ...) and the zips inside it, so they don't have to be read. Only with files of
+ * more than one subject: the screen always opens then. Anything else can load directly, where every
+ * file counts.
+ *
+ * @template {{ path: string }} T
+ * @param {T[]} files - by their path in the drop.
+ * @returns {T[]}
+ */
+export function skipUnusedFiles(files) {
+  const used = [];
+  const subjects = new Set();
+  for (const file of files) {
+    const folders = file.path.split('/');
+    const name = folders.pop().toLowerCase();
+    const kind = getKind(name);
+    const subject = findFolderEntity(folders, 'sub');
+    if (kind && subject) subjects.add(subject);
+    const isUsed =
+      kind ||
+      name.endsWith(SCENE_EXTENSION) ||
+      // A zip dropped next to the dataset. Those inside are usually archived results, and all of
+      // them would have to be unpacked to see what they hold
+      (name.endsWith('.zip') && folders.length === 0) ||
+      name === 'dataset_description.json'; // marks the dataset's root (see findRoot)
+    if (isUsed) used.push(file);
+  }
+  return subjects.size > 1 ? used : files;
 }
 
 // Plain string order (not localeCompare), so the order doesn't depend on the browser's locale
@@ -227,6 +251,8 @@ export function indexBidsFiles(items) {
     const isOtherTsv = !isBids && name.toLowerCase().endsWith('.tsv');
     const kind = getKind(name) ?? (isOtherTsv ? 'electrodes' : null);
     if ((isBids && !subject) || !kind) continue;
+    // DICOM is only found in the original data: elsewhere a file without extension is a pipeline's
+    if (kind === 'imaging' && !name.includes('.') && source.startsWith('derivatives')) continue;
     files.push({
       path,
       item,
@@ -335,20 +361,6 @@ function belongsTo(target, file, { matchModality }) {
   );
 }
 
-// Pre-checks the anat/ images: the derivative ones, or the raw ones when there are no
-// derivative images. Other folders (func/, dwi/...) and sourcedata/ are offered unchecked.
-// Without BIDS folders (no subject) all are checked: that's what loads without a scene too.
-function withDefaultChecks(images) {
-  const hasDerivatives = images.some(isDerivative);
-  return images.map((image) => ({
-    image,
-    checked:
-      image.subject === null ||
-      (image.modality === 'anat' &&
-        (isDerivative(image) || (image.source === 'raw' && !hasDerivatives))),
-  }));
-}
-
 /**
  * What the selection screen offers for one subject and session, and what it pre-selects.
  *
@@ -358,8 +370,8 @@ function withDefaultChecks(images) {
  *   - `recording`: { candidates, selected }: the session's recordings (and the subject's
  *     session-less ones), derivatives first, the first one selected (null without recordings).
  *   - `imaging`: [{ image, checked }]: the session's images (and the subject's session-less
- *     ones), derivatives first and sourcedata last, the anat/ ones checked (see
- *     withDefaultChecks).
+ *     ones), derivatives first and sourcedata last. None is checked: a folder often holds more
+ *     than you want to load at once (e.g. several atlases), so only a scene checks images.
  */
 export function getSessionDefaults(index, session) {
   const candidates = index.recordings
@@ -372,7 +384,7 @@ export function getSessionDefaults(index, session) {
 
   return {
     recording: { candidates, selected: candidates[0] ?? null },
-    imaging: withDefaultChecks(images),
+    imaging: images.map((image) => ({ image, checked: false })),
   };
 }
 
@@ -381,23 +393,45 @@ export function getSessionDefaults(index, session) {
  *
  * @param {ReturnType<typeof indexBidsFiles>} index
  * @param {Object|null} recording - one of index.recordings, or null for none (no companions).
+ * @param {Object|null} [session] - one of index.sessions, for a drop without any recordings (e.g.
+ *   two inverse solutions for the recording that's already loaded): its files are offered then.
  * @returns {{ electrodes, inverseSolution, montage }} each as { candidates, selected }: the files
  *   of the recording's subject, session and datatype folder, derivatives first, the first one
  *   selected (or null). For the inverse solution *_inversefilters.mat first, and only such a
- *   file selected; for electrodes likewise .elc and *_electrodes.tsv.
+ *   file selected; for electrodes likewise .elc and *_electrodes.tsv. In a folder that isn't BIDS
+ *   nothing tells which files belong together but their folder: the files next to the recording come
+ *   first, and those next to another recording aren't selected.
  */
-export function getCompanionDefaults(index, recording) {
+export function getCompanionDefaults(index, recording, session = null) {
+  // What the files should belong to. A session has no datatype folder, so all its files fit
+  const target =
+    recording ??
+    (session && index.recordings.length === 0
+      ? { ...session, modality: null, source: null }
+      : null);
+  const isNextTo = (other, file) => file.source === other.source; // source = folder here
+  const isNextToOther = (file) =>
+    !index.isBids &&
+    !isNextTo(target, file) &&
+    index.recordings.some((other) => isNextTo(other, file));
+  // False (0) sorts before true (1)
+  const compareNextToFirst = (a, b) =>
+    index.isBids ? 0 : Number(!isNextTo(target, a)) - Number(!isNextTo(target, b));
+
   // Preferred files come first and only they are pre-selected; the others can still be picked
   const companion = (kind, { isPreferred = () => true } = {}) => {
-    const candidates = recording
+    const candidates = target
       ? index.files
-          .filter((f) => f.kind === kind && belongsTo(recording, f, { matchModality: true }))
+          .filter((f) => f.kind === kind && belongsTo(target, f, { matchModality: true }))
           .sort(
             (a, b) =>
-              Number(!isPreferred(a)) - Number(!isPreferred(b)) || compareDerivativesFirst(a, b)
+              Number(!isPreferred(a)) - Number(!isPreferred(b)) ||
+              compareNextToFirst(a, b) ||
+              compareDerivativesFirst(a, b)
           )
       : [];
-    return { candidates, selected: candidates.find(isPreferred) ?? null };
+    const selected = candidates.find((file) => isPreferred(file) && !isNextToOther(file)) ?? null;
+    return { candidates, selected };
   };
 
   return {
@@ -410,19 +444,47 @@ export function getCompanionDefaults(index, recording) {
   };
 }
 
+// Whether there's more than one file of a kind that only one can be loaded of: recordings, electrode
+// positions, inverse solutions or montages
+function hasCompetingFiles({ files }) {
+  const namesOf = (kind) => files.filter((f) => f.kind === kind).map((f) => f.item.file.name);
+
+  // By extension, as a BrainVision recording has two files (.vhdr + .eeg), whose names can differ
+  const recordingNames = namesOf('recording');
+  const formats = new Set(recordingNames.map(getEegFormatName));
+  const extensions = new Set(recordingNames.map((name) => name.split('.').pop().toLowerCase()));
+  if (formats.size > 1 || extensions.size < recordingNames.length) return true;
+
+  // Outside BIDS any .tsv can hold positions, but most are other tables: only those named as such
+  return (
+    namesOf('electrodes').filter(isElectrodePositionFile).length > 1 ||
+    namesOf('inverseSolution').length > 1 ||
+    namesOf('montage').length > 1
+  );
+}
+
+// Whether a folder holds more images (in number or size) than are sensible to load at once. A DICOM
+// series counts as one image. Loose images don't count: those were picked one by one
+function hasTooManyImages({ images }) {
+  const folderImages = images.filter((image) => image.items[0].path.includes('/'));
+  const bytes = folderImages
+    .flatMap((image) => image.items)
+    .reduce((sum, item) => sum + item.file.size, 0);
+  return folderImages.length > MAX_DIRECT_IMAGES || bytes > MAX_DIRECT_IMAGING_BYTES;
+}
+
 /**
- * Whether a drop offers a choice, so the selection screen opens instead of loading everything.
- * Only BIDS drops do, when they hold more than one recording, subject or session, files under
- * derivatives/ or sourcedata/, or more images (in number or size) than are sensible to load at
- * once. A DICOM series counts as one image. A scene file always opens it, to be picked there, also
- * in a folder that isn't BIDS.
- * Two electrode files for one recording don't count: the last one wins, as for loose drops.
+ * Whether a drop offers a choice, so the selection screen opens instead of loading everything. Any
+ * drop does when it holds competing files (see hasCompetingFiles), a scene and data, or a folder
+ * with too many images (see hasTooManyImages). A BIDS drop also does when it holds more than one
+ * subject or session, or files under derivatives/ or sourcedata/.
  *
  * @param {ReturnType<typeof indexBidsFiles>} index
  * @returns {boolean}
  */
 export function needsSelection(index) {
-  const { files, recordings, images, scenes } = index;
+  const { files, scenes } = index;
+  if (hasCompetingFiles(index) || hasTooManyImages(index)) return true;
   if (!index.isBids) return scenes.length > 0 && files.length > 0;
 
   const subjects = new Set(files.map((f) => f.subject));
@@ -430,17 +492,11 @@ export function needsSelection(index) {
   const sessions = new Set(
     files.filter((f) => f.session !== null).map((f) => `${f.subject}/${f.session}`)
   );
-  const imagingBytes = images
-    .flatMap((image) => image.items)
-    .reduce((sum, item) => sum + item.file.size, 0);
 
   return (
     scenes.length > 0 ||
-    recordings.length > 1 ||
     subjects.size > 1 ||
     sessions.size > 1 ||
-    files.some((f) => f.source !== 'raw') ||
-    images.length > MAX_DIRECT_IMAGES ||
-    imagingBytes > MAX_DIRECT_IMAGING_BYTES
+    files.some((f) => f.source !== 'raw')
   );
 }

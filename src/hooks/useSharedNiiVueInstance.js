@@ -11,11 +11,12 @@ import {
   EEG_NODE_NEG_COLORBLIND,
 } from '@/utils/eegColormaps';
 import { revokeLayerUrls } from '@/utils/NiiViewer.utils';
+import { showDefaultView } from '@/hooks/useSceneImagingView';
 
 /**
- * Attaches the shared, long-lived NiiVue instance to the canvas once on mount, and clears its
- * volumes/meshes on unmount so they don't silently reappear (as ghost layers with no
- * ImagingControls card) the next time this component mounts.
+ * Attaches the shared, long-lived NiiVue instance to the canvas once on mount, in its default
+ * view, and clears its volumes/meshes on unmount so they don't silently reappear (as ghost layers
+ * with no ImagingControls card) the next time this component mounts.
  *
  * @param {Object} params
  * @param {React.RefObject} params.nvRef - the shared, long-lived NiiVue instance ref; both
@@ -68,6 +69,8 @@ export function useSharedNiiVueInstance({
     // Sync slice type on mount — nv is long-lived and may have been left in RENDER from
     // a previous connectome-only phase. Later changes go through handleSliceTypeChange.
     nv.setSliceType(hasImageVolumes ? activeSliceType : SLICE_TYPE.RENDER);
+    // Likewise, it still has the zoom, pan, crosshair, … of what was shown before a reset
+    showDefaultView(nv);
     onNiiNvReady?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
