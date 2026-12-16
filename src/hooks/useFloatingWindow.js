@@ -91,7 +91,8 @@ export function useFloatingWindow({ defaultPosition, defaultSize, minSize, openi
 
   // Resize the floating window by dragging an edge or corner. direction is a combination of
   // 'n'/'s'/'e'/'w' identifying which edges move; dragging n/w also shifts position so the
-  // opposite edge stays anchored in place, matching how OS window resizing behaves.
+  // opposite edge stays anchored in place, matching how OS window resizing behaves. Stops at the
+  // edges of the screen, like dragging.
   const startResize = useCallback(
     ({ clientX: startX, clientY: startY }, direction) => {
       const startWidth = size.width;
@@ -105,14 +106,22 @@ export function useFloatingWindow({ defaultPosition, defaultSize, minSize, openi
           const nextSize = { width: startWidth, height: startHeight };
           const nextPosition = { ...startPosition };
 
-          if (direction.includes('e')) nextSize.width = Math.max(minSize.width, startWidth + dx);
-          if (direction.includes('s')) nextSize.height = Math.max(minSize.height, startHeight + dy);
+          // `room`: the size at which the dragged edge reaches the edge of the screen
+          const fitWidth = (width, room) => Math.max(minSize.width, Math.min(width, room));
+          const fitHeight = (height, room) => Math.max(minSize.height, Math.min(height, room));
+
+          if (direction.includes('e')) {
+            nextSize.width = fitWidth(startWidth + dx, window.innerWidth - startPosition.x);
+          }
+          if (direction.includes('s')) {
+            nextSize.height = fitHeight(startHeight + dy, window.innerHeight - startPosition.y);
+          }
           if (direction.includes('w')) {
-            nextSize.width = Math.max(minSize.width, startWidth - dx);
+            nextSize.width = fitWidth(startWidth - dx, startPosition.x + startWidth);
             nextPosition.x = startPosition.x + (startWidth - nextSize.width);
           }
           if (direction.includes('n')) {
-            nextSize.height = Math.max(minSize.height, startHeight - dy);
+            nextSize.height = fitHeight(startHeight - dy, startPosition.y + startHeight);
             nextPosition.y = startPosition.y + (startHeight - nextSize.height);
           }
 
