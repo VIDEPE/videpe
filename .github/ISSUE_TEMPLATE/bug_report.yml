@@ -1,0 +1,84 @@
+# The form people fill in when they report a problem. GitHub only uses the version on `main`.
+# Keep the file formats in line with "Supported formats" in README.md.
+name: Report a problem
+description: Something in VIDEPE doesn't work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > [!CAUTION]
+        > **Don't share patient data here.** This page is public: anyone can read what you write and download what you attach.
+        >
+        > - Don't attach recordings, scans or other files from a patient, even if they are pseudonymised.
+        > - Check screenshots and error messages for names, dates of birth, patient IDs, and file or folder names that identify someone.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What goes wrong?
+      description: What happens, and what did you expect instead? Copy any error message you see, without patient details.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we make it happen?
+      description: If you can, try it with the EEG Demo or iEEG Demo too, and tell us if it also goes wrong there. We can then look into it without your data.
+      placeholder: |
+        1. Open the EEG Demo
+        2. Click …
+        3. …
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: VIDEPE version
+      description: Shown at the bottom of VIDEPE. If you opened VIDEPE from Shanoir or another app, please mention that too.
+      placeholder: e.g. 1.0.0
+    validations:
+      required: true
+
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and device
+      placeholder: e.g. Chrome 143 on Windows 11
+    validations:
+      required: true
+
+  - type: dropdown
+    id: format
+    attributes:
+      label: File format
+      description: Which files were open? You can choose more than one.
+      multiple: true
+      options:
+        - No files, or only the demo
+        - EEG - BrainVision (.vhdr + .eeg)
+        - EEG - EDF/EDF+ (.edf)
+        - EEG - Micromed TRC (.trc)
+        - EEG - XDF (.xdf)
+        - Electrode positions (.elc, _electrodes.tsv)
+        - Inverse solution (_inversefilters.mat)
+        - Montage (AnyWave, Cartool)
+        - Imaging - NIfTI (.nii, .nii.gz)
+        - Imaging - MGH/MGZ
+        - Imaging - DICOM (.dcm)
+        - Mesh (GIFTI, PLY, OBJ)
+        - Connectome (.jcon, .json)
+        - Scene (.videpe.json)
+        - Other (please name it above)
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: no-patient-data
+    attributes:
+      label: Patient data
+      options:
+        - label: I checked that my text, screenshots and attachments contain no patient data.
+          required: true
