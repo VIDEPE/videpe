@@ -47,6 +47,8 @@ Left out of the screen: montages saved with a scene (only that scene uses them),
 
 ### What's pre-selected
 
+The screen starts with the first scene, with that scene's files. Without scenes, it starts with the first subject and session:
+
 - **Derivatives before raw**, in every list: they're usually the processed version (e.g. preprocessed EEG, coregistered electrodes). `sourcedata/` (the original data before conversion to BIDS, e.g. DICOM) comes last.
 - **Recording**: the first one.
 - **Companions**: the first of each. For the inverse solution, every `.mat` is offered, but only a `*_inversefilters.mat` is pre-selected.

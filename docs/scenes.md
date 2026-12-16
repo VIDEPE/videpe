@@ -15,7 +15,7 @@ You usually get one file. If you built or edited a montage, you get a second one
 
 ## Opening a scene
 
-Drop the whole dataset folder (or a zip of it) on VIDEPE. A window opens with your scenes at the top left. Pick one, check the files on the right and click **Load**. You can still leave files out or choose others before loading.
+Drop the whole dataset folder (or a zip of it) on VIDEPE. A window opens with your scenes at the top left, the first one already selected. Pick the one you want, check the files on the right and click **Load**. You can still leave files out or choose others before loading.
 
 Dropping only the scene file doesn't work, as the data isn't in it. VIDEPE reminds you to drop the folder.
 

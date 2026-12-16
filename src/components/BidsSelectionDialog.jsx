@@ -260,7 +260,7 @@ function groupBy(items, getHeading) {
  *     recording, electrodes, imaging; only used through getSessionDefaults and
  *     getCompanionDefaults.
  * @param {Object | null} [props.initialSelection] - what to start with: the selection that onLoad got
- *   for this same index. Default: the first session or scene.
+ *   for this same index. Default: the first scene, else the first session.
  * @param {(items: { file: File, path: string }[], scene: Object | null,
  *   montageTemplate: string | null, selection: Object) => void} props.onLoad - the picked items, the selected scene's
  *   content (see parseScene) for its view and imaging settings, and the id of its montage
@@ -273,12 +273,14 @@ export function BidsSelectionDialog({ index, initialSelection = null, onLoad, on
   const { isMaximized, toggleMaximize, windowProps, handleDragStart, handleResizeStart } =
     useFloatingWindow(windowLayout);
   // One state object, so a new session replaces the recording, companions and images at once
-  // A folder that isn't BIDS starts with its scene, if it has one: that's likely why it was dropped
+  // Starts with the first scene, if there is one: that's likely why the folder was dropped
   const [selection, setSelection] = useState(() => {
     if (initialSelection) return initialSelection;
-    return index.isBids || index.scenes.length === 0
-      ? getSessionSelection(index, index.sessions[0])
-      : getSceneSelection(index, index.scenes[0], index.sessions[0]);
+    const [firstScene] = index.scenes;
+    const [firstSession] = index.sessions;
+    return firstScene
+      ? getSceneSelection(index, firstScene, findSceneSession(index, firstScene) ?? firstSession)
+      : getSessionSelection(index, firstSession);
   });
   const { session, scene, recordings, recording, companions, imaging, openFolders } = selection;
   const { missing, ambiguous } = selection; // what to warn about in a scene

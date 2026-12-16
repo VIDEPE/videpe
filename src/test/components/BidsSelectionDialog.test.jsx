@@ -183,6 +183,14 @@ describe('BidsSelectionDialog — scenes', () => {
     expect(screen.queryByRole('radiogroup', { name: /scenes/i })).not.toBeInTheDocument();
   });
 
+  it('starts with the first scene selected, not with a subject', async () => {
+    await setupScenes();
+    expect(sceneRadio(/Dataset overview/)).toBeChecked();
+    expect(within(subjects()).queryAllByRole('radio', { checked: true })).toEqual([]);
+    // The scene is about sub-02, so that's shown instead of the first subject
+    expect(screen.getByTestId('bids-files-heading')).toHaveTextContent('sub-02 · Dataset overview');
+  });
+
   it("selects a scene instead of a subject, with the scene's files selected", async () => {
     await setupScenes();
     chooseSession('sub-02');
@@ -207,7 +215,8 @@ describe('BidsSelectionDialog — scenes', () => {
   });
 
   it("shows the subject of a dataset-wide scene's files", async () => {
-    await setupScenes(); // starts at sub-01 · ses-1
+    await setupScenes();
+    chooseSession('sub-01 · ses-1');
     chooseScene(/Dataset overview/);
     expect(screen.getByTestId('bids-files-heading')).toHaveTextContent('sub-02 · Dataset overview');
     expect(within(recordings()).getByRole('radio', { name: /sub-02|task-rest/ })).toBeChecked();
@@ -240,8 +249,6 @@ describe('BidsSelectionDialog — scenes', () => {
       ),
     ];
     setup(null, await readScenes(indexBidsFiles(copies)));
-    expect(screen.queryByTestId('bids-scene-ambiguous')).not.toBeInTheDocument();
-    chooseScene(/Short path/);
     expect(screen.getByTestId('bids-scene-ambiguous')).toHaveTextContent(
       'sub-02_electrodes.tsv (2 files)'
     );
@@ -270,6 +277,7 @@ describe('BidsSelectionDialog — scenes', () => {
 
   it('hands the scene and montage template on with the files, and null without a scene', async () => {
     const { onLoad } = await setupScenes();
+    chooseSession('sub-01 · ses-1');
     load();
     chooseScene(/Seizure onset/);
     load();
