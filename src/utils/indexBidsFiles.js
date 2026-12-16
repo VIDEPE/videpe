@@ -119,6 +119,34 @@ function findFolderEntity(folders, key) {
   return folder ? folder.slice(key.length + 1) : null;
 }
 
+/**
+ * Leaves out the files of a large dataset that the selection screen never uses (sidecars, tables,
+ * FreeSurfer labels, ...), so they don't have to be read. Only with files of more than one subject:
+ * the screen always opens then. Anything else can load directly, where every file counts.
+ *
+ * @template {{ path: string }} T
+ * @param {T[]} files - by their path in the drop.
+ * @returns {T[]}
+ */
+export function skipUnusedFiles(files) {
+  const used = [];
+  const subjects = new Set();
+  for (const file of files) {
+    const folders = file.path.split('/');
+    const name = folders.pop().toLowerCase();
+    const kind = getKind(name);
+    const subject = findFolderEntity(folders, 'sub');
+    if (kind && subject) subjects.add(subject);
+    const isUsed =
+      kind ||
+      name.endsWith(SCENE_EXTENSION) ||
+      name.endsWith('.zip') || // can hold anything
+      name === 'dataset_description.json'; // marks the dataset's root (see findRoot)
+    if (isUsed) used.push(file);
+  }
+  return subjects.size > 1 ? used : files;
+}
+
 // Plain string order (not localeCompare), so the order doesn't depend on the browser's locale
 const compareText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 

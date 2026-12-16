@@ -83,6 +83,18 @@ Pipelines such as FreeSurfer and fMRIPrep leave many files next to their images 
 
 A loose drop is wider: those files were put there on purpose, so anything NiiVue might read is tried, photos included.
 
+### Large folders
+
+A dataset on a network drive can take a minute to read, as the browser makes a request per folder (to list it) and per file (to get its size and a handle to it). `expandDroppedFiles` therefore leaves out what it can:
+
+- **Hidden files and folders** inside a dropped folder, e.g. `.git`.
+- **FreeSurfer's `label`, `scripts`, `stats`, `tmp`, `touch` and `trash` folders**, only next to `mri` and `surf`. They often hold most of a dataset's files, but no results to show. Connectome Mapper leaves images there too, but those are working files: the final atlases are in its own derivatives folder.
+- **Files the screen never uses** (`skipUnusedFiles`), such as sidecars and tables: they're listed, but not requested. Only with files of more than one subject, as the screen always opens then. Anything else can load directly, where every file counts.
+
+On a dataset of 26,000 files on a network drive, this took reading from about 50 to 15 seconds. Sending many requests at the same time was tried as well, but wasn't faster.
+
+With "choose a folder" the browser reads the whole folder itself before VIDEPE gets the files, so this doesn't make that faster.
+
 ### The image limits
 
 Loading many or large images at once can crash the browser tab (e.g. 4 × 2 GB). Above 4 images or 500 MB, the screen opens so the user picks. The limits are for folders and zips, as those often hold more than the user wants to see. A user who drops 6 loose NIfTI files picked them on purpose, so they all load.
