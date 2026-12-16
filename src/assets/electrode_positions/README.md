@@ -70,3 +70,18 @@ All files:
 If you use one of these files in your work, please cite Brainstorm:
 
 > Tadel F, Baillet S, Mosher JC, Pantazis D, Leahy RM. Brainstorm: A User-Friendly Application for MEG/EEG Analysis. Comput Intell Neurosci. 2011;2011:879716. [doi:10.1155/2011/879716](https://doi.org/10.1155/2011/879716)
+
+## template_ANT_Waveguard_net128.tsv
+
+This file is for the 128-channel equidistant saline net from ANT (Waveguard Net, NA-271). It is not one of Brainstorm's default caps. Positions are in mm, with x to the right ear and y to the nose, like the other templates here.
+
+- **Source:** 3D electrode positions provided by the engineers at Campus Biotech (original file: `NA_271_ath.xyz`).
+- **Licence:** N/A
+
+The electrodes differ slightly from template_ANT_Waveguard128.tsv: the net has `LL14` and `RR14`, which that template doesn't, and has no `Z14`. `Z7` is on the physical net but not in this file, because it isn't in the net's recorded channels. It may be the reference electrode, but this hasn't been confirmed.
+
+### Changes from the original
+
+- **Format:** Converted from xyz to tsv.
+- **Axes swapped:** The original has x to the nose and y to the left ear, so the file uses −y as x and x as y, like the Brainstorm files above.
+- **Moved:** Turned by about 2° and shifted about 43 mm down and 12 mm back. The shape of the net is unchanged.
