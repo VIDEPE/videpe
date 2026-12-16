@@ -52,6 +52,12 @@ const load = () => fireEvent.click(screen.getByRole('button', { name: 'Load' }))
 const folderButton = (heading) =>
   within(recordings()).getByRole('button', { name: new RegExp(`^${heading}`) });
 const openFolder = (heading) => fireEvent.click(folderButton(heading));
+// The same for the imaging folders, e.g. 'raw · anat'
+const imagingFolderButton = (heading) =>
+  within(screen.getByTestId('bids-imaging')).getByRole('button', {
+    name: new RegExp(`^${heading}`),
+  });
+const openImagingFolder = (heading) => fireEvent.click(imagingFolderButton(heading));
 
 describe('BidsSelectionDialog — subjects and sessions', () => {
   it('is a dialog titled with the dataset folder', () => {
@@ -182,8 +188,14 @@ describe('BidsSelectionDialog — scenes', () => {
     );
     const montage = screen.getByRole('combobox', { name: /montage/i });
     expect(montage.selectedOptions[0]).toHaveTextContent('Long. Bipolar (10-20)');
+    // The folder of the scene's image is open, the session's other images are still on offer
     expect(imageBox('sub-01_ses-1_T1w')).toBeChecked();
-    expect(imageBox('T1.mgz')).not.toBeChecked(); // the session's default, still on offer
+    expect(imagingFolderButton('derivatives/freesurfer · anat')).toHaveAttribute(
+      'aria-expanded',
+      'false'
+    );
+    openImagingFolder('derivatives/freesurfer · anat');
+    expect(imageBox('T1.mgz')).not.toBeChecked();
     expect(screen.queryByTestId('bids-scene-missing')).not.toBeInTheDocument();
   });
 
@@ -343,18 +355,48 @@ describe('BidsSelectionDialog — companions', () => {
 });
 
 describe('BidsSelectionDialog — imaging', () => {
-  it('lists the images with their sizes, the derivative anat/ ones checked', () => {
+  it('lists the image folders closed, with their count', () => {
     setup();
-    expect(imageBox('T1.mgz')).toBeChecked();
-    expect(imageBox('lh.pial')).toBeChecked();
-    expect(imageBox('sub-01_ses-1_T1w')).not.toBeChecked();
-    expect(screen.getByText('21 MB')).toBeInTheDocument();
-    expect(screen.getByTitle('derivatives/freesurfer · anat')).toBeInTheDocument();
-    expect(screen.getByTitle('raw · anat')).toBeInTheDocument();
+    expect(imagingFolderButton('derivatives/freesurfer · anat')).toHaveTextContent('(2)');
+    expect(imagingFolderButton('raw · anat')).toHaveTextContent('(1)');
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+  });
+
+  it('opens and closes an image folder on click, with the images and their sizes, none checked', () => {
+    setup();
+    openImagingFolder('derivatives/freesurfer · anat');
+    expect(imageBox('T1.mgz')).not.toBeChecked();
+    expect(imageBox('lh.pial')).not.toBeChecked();
+    expect(screen.getByText('16 MB')).toBeInTheDocument();
+    openImagingFolder('derivatives/freesurfer · anat');
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+  });
+
+  it('keeps the checked images of a closed folder, and highlights that folder', () => {
+    const { onLoad } = setup();
+    const folder = imagingFolderButton('raw · anat');
+    expect(folder).not.toHaveClass('text-primary');
+    openImagingFolder('raw · anat');
+    fireEvent.click(imageBox('sub-01_ses-1_T1w'));
+    openImagingFolder('raw · anat'); // closes it
+    expect(folder).toHaveClass('text-primary');
+    load();
+    expect(loadedNames(onLoad)).toContain('sub-01_ses-1_T1w.nii.gz');
+  });
+
+  it('opens a folder with both recordings and images per list', () => {
+    setup([item('study/sub-01/eeg/sub-01_eeg.edf'), item('study/sub-01/eeg/sub-01_T1w.nii.gz')]);
+    expect(folderButton('raw · eeg')).toHaveAttribute('aria-expanded', 'true');
+    expect(imagingFolderButton('raw · eeg')).toHaveAttribute('aria-expanded', 'false');
+    openImagingFolder('raw · eeg');
+    expect(folderButton('raw · eeg')).toHaveAttribute('aria-expanded', 'true');
   });
 
   it('sums up in the footer what Load will load: EEG and imaging files, and their total size', () => {
     setup();
+    openImagingFolder('derivatives/freesurfer · anat');
+    fireEvent.click(imageBox('T1.mgz'));
+    fireEvent.click(imageBox('lh.pial'));
     // EEG: the cleaned recording (30 MB) + electrodes + montage (1 MB each); imaging: 16 + 9 MB
     expect(screen.getByTestId('bids-load-summary')).toHaveTextContent(
       'EEG: 3 files · Imaging: 2 files · 57 MB'
@@ -379,31 +421,29 @@ describe('BidsSelectionDialog — imaging', () => {
         item(`study/sourcedata/sub-01/anat/T1_MPRAGE/${name}`, 2 * MB)
       ),
     ]);
-    expect(screen.getAllByRole('checkbox')).toHaveLength(2);
+    openImagingFolder('sourcedata · anat');
+    expect(screen.getAllByRole('checkbox')).toHaveLength(1);
     const series = imageBox('T1_MPRAGE \\(DICOM, 3 files\\)');
-    expect(series).not.toBeChecked();
     expect(screen.getByText('6 MB')).toBeInTheDocument();
     fireEvent.click(series);
     load();
-    expect(loadedNames(onLoad)).toEqual([
-      'IM0001.dcm',
-      'IM0002.dcm',
-      'IM0003.dcm',
-      'sub-01_T1w.nii.gz',
-    ]);
+    expect(loadedNames(onLoad)).toEqual(['IM0001.dcm', 'IM0002.dcm', 'IM0003.dcm']);
   });
 
   it("shows only the chosen subject's images", () => {
     setup();
     chooseSession('sub-03');
+    openImagingFolder('raw · anat');
     expect(screen.getAllByRole('checkbox')).toHaveLength(1);
-    expect(imageBox('sub-03_T1w')).toBeChecked();
+    expect(imageBox('sub-03_T1w')).toBeInTheDocument();
   });
 });
 
 describe('BidsSelectionDialog — loading and cancelling', () => {
   it('loads the recording, the selected companions and the checked images', () => {
     const { onLoad } = setup();
+    openImagingFolder('derivatives/freesurfer · anat');
+    fireEvent.click(imageBox('T1.mgz'));
     load();
     expect(loadedNames(onLoad)).toEqual(
       [
@@ -411,7 +451,6 @@ describe('BidsSelectionDialog — loading and cancelling', () => {
         'sub-01_ses-1_space-T1w_electrodes.tsv',
         'sub-01_bipolar.mtg',
         'T1.mgz',
-        'lh.pial',
       ].sort()
     );
     // the paths go along, for the scenes later
@@ -431,26 +470,30 @@ describe('BidsSelectionDialog — loading and cancelling', () => {
     );
   });
 
-  it('follows the changes: another electrode file, no montage, images (un)checked', () => {
+  it('follows the changes: another electrode file, no montage, an image (un)checked', () => {
     const { onLoad } = setup();
     fireEvent.change(screen.getByRole('combobox', { name: /electrodes/i }), {
       target: { value: 'sub-01/ses-1/ieeg/sub-01_ses-1_electrodes.tsv' },
     });
     fireEvent.change(screen.getByRole('combobox', { name: /montage/i }), { target: { value: '' } });
+    openImagingFolder('derivatives/freesurfer · anat');
+    fireEvent.click(imageBox('T1.mgz'));
     fireEvent.click(imageBox('lh.pial'));
-    fireEvent.click(imageBox('sub-01_ses-1_T1w'));
+    fireEvent.click(imageBox('lh.pial'));
     load();
     const names = loadedNames(onLoad);
     expect(names).toContain('sub-01_ses-1_electrodes.tsv');
     expect(names).not.toContain('sub-01_ses-1_space-T1w_electrodes.tsv');
     expect(names).not.toContain('sub-01_bipolar.mtg');
     expect(names).not.toContain('lh.pial');
-    expect(names).toContain('sub-01_ses-1_T1w.nii.gz');
+    expect(names).toContain('T1.mgz');
   });
 
   it('loads only images for a subject without recordings', () => {
     const { onLoad } = setup();
     chooseSession('sub-03');
+    openImagingFolder('raw · anat');
+    fireEvent.click(imageBox('sub-03_T1w'));
     load();
     expect(loadedNames(onLoad)).toEqual(['sub-03_T1w.nii.gz']);
   });
@@ -501,8 +544,10 @@ describe('BidsSelectionDialog — a folder with a scene that is not a BIDS datas
     const { onLoad } = await setupFolder();
     expect(screen.queryByRole('radiogroup', { name: /subjects/i })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('radio', { name: 'All files' }));
+    openImagingFolder('case');
+    fireEvent.click(imageBox('T2.nii'));
     load();
-    expect(loadedNames(onLoad)).toEqual(['T1.nii', 'T2.nii', 'night.edf']);
+    expect(loadedNames(onLoad)).toEqual(['T2.nii', 'night.edf']);
   });
 });
 

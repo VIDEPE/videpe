@@ -510,21 +510,19 @@ describe('getSessionDefaults — recordings', () => {
     expect(recording.selected).toBe(recording.candidates[0]);
   });
 
-  it('offers no recording for a subject with only images, and checks its anat/ images', () => {
+  it('offers no recording for a subject with only images', () => {
     const index = indexBidsFiles(
       items('sub-01/eeg/sub-01_task-rest_eeg.edf', 'sub-02/anat/sub-02_T1w.nii.gz')
     );
     const { recording, imaging } = getSessionDefaults(index, findSession(index, '02', null));
     expect(recording).toEqual({ candidates: [], selected: null });
-    expect(imaging).toEqual([expect.objectContaining({ checked: true })]);
-    expect(imaging[0].image.id).toBe('sub-02/anat/sub-02_T1w.nii.gz');
+    expect(imaging.map((i) => i.image.id)).toEqual(['sub-02/anat/sub-02_T1w.nii.gz']);
   });
 });
 
 describe('getSessionDefaults — imaging', () => {
   const index = indexBidsFiles(STUDY);
   const ses1 = findSession(index, '01', '1');
-  const checkedPaths = (imaging) => imaging.filter((i) => i.checked).map((i) => i.image.id);
 
   it('offers the images of the same subject and session (or without a session), derivatives first', () => {
     const { imaging } = getSessionDefaults(index, ses1);
@@ -537,28 +535,13 @@ describe('getSessionDefaults — imaging', () => {
     ]);
   });
 
-  it('checks the derivative anat/ images, and not the raw ones when derivatives exist', () => {
+  // An anat/ folder often holds more than you want to load at once, e.g. several atlases
+  it('checks no images', () => {
     const { imaging } = getSessionDefaults(index, ses1);
-    expect(checkedPaths(imaging)).toEqual([
-      'derivatives/freesurfer/sub-01/anat/T1.mgz',
-      'derivatives/freesurfer/sub-01/anat/lh.pial',
-      'derivatives/loc/sub-01/ses-1/anat/sub-01_ses-1_space-T1w_CT.nii.gz',
-    ]);
+    expect(imaging.filter((i) => i.checked)).toEqual([]);
   });
 
-  it('checks the raw anat/ images when the subject has no derivative ones, never other folders', () => {
-    const raw = indexBidsFiles(
-      items(
-        'sub-01/eeg/sub-01_task-rest_eeg.edf',
-        'sub-01/anat/sub-01_T1w.nii.gz',
-        'sub-01/func/sub-01_task-rest_bold.nii.gz'
-      )
-    );
-    const { imaging } = getSessionDefaults(raw, findSession(raw, '01', null));
-    expect(checkedPaths(imaging)).toEqual(['sub-01/anat/sub-01_T1w.nii.gz']);
-  });
-
-  it('offers the sourcedata/ images after the raw ones, and never checks them', () => {
+  it('offers the sourcedata/ images after the raw ones', () => {
     const withSource = indexBidsFiles(
       items(
         'sourcedata/sub-01/anat/T1_MPRAGE/IM0001.dcm',
@@ -572,17 +555,6 @@ describe('getSessionDefaults — imaging', () => {
       'sub-01/anat/sub-01_T1w.nii.gz',
       'sourcedata/sub-01/anat/T1_MPRAGE',
     ]);
-    expect(checkedPaths(imaging)).toEqual(['derivatives/fs/sub-01/anat/T1.mgz']);
-
-    // Also without derivatives: the raw image is checked, the sourcedata one still isn't
-    const noDerivatives = indexBidsFiles(
-      items('sourcedata/sub-01/anat/T1_MPRAGE/IM0001.dcm', 'sub-01/anat/sub-01_T1w.nii.gz')
-    );
-    const { imaging: rawOnly } = getSessionDefaults(
-      noDerivatives,
-      findSession(noDerivatives, '01', null)
-    );
-    expect(checkedPaths(rawOnly)).toEqual(['sub-01/anat/sub-01_T1w.nii.gz']);
   });
 
   it('does not offer images of another subject or session', () => {
@@ -711,10 +683,9 @@ describe('indexBidsFiles — a folder with a scene that is not a BIDS dataset', 
     const { recording, imaging } = getSessionDefaults(index, index.sessions[0]);
     expect(recording.selected.label).toBe('night 1');
     expect(recording.selected.source).toBe('case');
-    // all checked, as without a scene they'd all load
     expect(imaging.map(({ image, checked }) => [image.label, checked])).toEqual([
-      ['sub-01_T1w.nii', true],
-      ['sub-02_T1w.nii', true],
+      ['sub-01_T1w.nii', false],
+      ['sub-02_T1w.nii', false],
     ]);
   });
 

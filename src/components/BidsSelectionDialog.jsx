@@ -10,8 +10,9 @@ import { findSceneSession, getSceneDefaults } from '@/utils/videpeScene';
 
 // The selection screen for a dropped BIDS dataset that offers a choice (see needsSelection).
 // Left: a saved scene, or which subject and session (one patient at a time). Right: the files (a
-// recording or none, its companions, the images), pre-selected by getSessionDefaults and
-// getCompanionDefaults (derivatives first), or by getSceneDefaults for a scene, and changeable.
+// recording or none, its companions, the images), the EEG files pre-selected by getSessionDefaults
+// and getCompanionDefaults (derivatives first), or all by getSceneDefaults for a scene, and
+// changeable.
 // A folder with a scene that isn't a BIDS dataset has one group, "All files", instead of subjects.
 // Load hands the picked { file, path } items back, to go through the usual routing.
 
@@ -71,9 +72,17 @@ function sceneShortLabel(scene) {
   return rest || scene.label;
 }
 
-// Only the folder of the pre-selected recording starts open, so long folders (e.g. many spike
-// runs) stay out of the way
-const getOpenFolders = (recording) => new Set(recording ? [sourceLabel(recording)] : []);
+// A folder in the recordings or the imaging list. With the list's name in it, as one folder can hold
+// both recordings and images
+const folderKey = (list, heading) => `${list}/${heading}`;
+
+// Only the folders of pre-selected files start open, so long folders (e.g. many spike runs) stay
+// out of the way
+const getOpenFolders = (recording, imaging) =>
+  new Set([
+    ...(recording ? [folderKey('recording', sourceLabel(recording))] : []),
+    ...imaging.filter((i) => i.checked).map((i) => folderKey('imaging', sourceLabel(i.image))),
+  ]);
 
 // The right pane's defaults for a session: its recordings (the first selected), that
 // recording's companions, and its images
@@ -87,7 +96,7 @@ function getSessionSelection(index, session) {
     companions: getCompanionDefaults(index, recording.selected),
     imaging,
     missing: [], // paths of the scene's files that weren't dropped
-    openFolders: getOpenFolders(recording.selected),
+    openFolders: getOpenFolders(recording.selected, imaging),
   };
 }
 
@@ -102,7 +111,7 @@ function getSceneSelection(index, scene, session) {
       companions: getCompanionDefaults(index, null),
       imaging: [],
       missing: [],
-      openFolders: getOpenFolders(null),
+      openFolders: getOpenFolders(null, []),
     };
   }
   const { recording, companions, imaging, missing } = getSceneDefaults(
@@ -119,7 +128,7 @@ function getSceneSelection(index, scene, session) {
     companions,
     imaging,
     missing,
-    openFolders: getOpenFolders(recording.selected),
+    openFolders: getOpenFolders(recording.selected, imaging),
   };
 }
 
@@ -165,6 +174,32 @@ function FolderLabel({ source, modality }) {
       <span className="min-w-0 font-medium wrap-anywhere">{name}</span>
       {rest && <span className="text-foreground/50">{rest}</span>}
     </>
+  );
+}
+
+// A folder's heading with its number of files; a click opens or closes it. It lights up when it holds
+// a selected file, so it's still clear where the selection is when the folder is closed
+function FolderButton({ heading, folder, count, isOpen, hasSelection, onToggle }) {
+  const FolderIcon = isOpen ? FolderOpen : Folder;
+  return (
+    <button
+      type="button"
+      aria-expanded={isOpen}
+      aria-label={`${heading} (${count})`}
+      title={heading}
+      className={`flex items-center gap-1 px-1 pointer-coarse:py-1.5 text-xs text-left cursor-pointer hover:text-heading ${
+        hasSelection ? 'text-primary' : 'text-foreground/80'
+      } ${isOpen ? 'mb-1' : ''}`}
+      onClick={onToggle}
+    >
+      <ChevronRight
+        size={12}
+        className={`shrink-0 transition-transform ${isOpen ? 'rotate-90' : ''}`}
+      />
+      <FolderIcon size={14} className="shrink-0" />
+      <FolderLabel source={folder.source} modality={folder.modality} />
+      <span className="text-foreground/50">({count})</span>
+    </button>
   );
 }
 
@@ -284,12 +319,12 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
       },
     }));
 
-  // Opens or closes one recording folder (e.g. 'raw · ieeg')
-  const toggleFolder = (heading) =>
+  // Opens or closes one folder (a folderKey)
+  const toggleFolder = (key) =>
     setSelection((current) => {
       const open = new Set(current.openFolders);
-      if (open.has(heading)) open.delete(heading);
-      else open.add(heading);
+      if (open.has(key)) open.delete(key);
+      else open.add(key);
       return { ...current, openFolders: open };
     });
 
@@ -524,30 +559,18 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
                       </label>
                       {/* One collapsible folder per source and datatype folder, with its count */}
                       {groupBy(recordings, sourceLabel).map(([heading, group]) => {
-                        const isOpen = openFolders.has(heading);
-                        const FolderIcon = isOpen ? FolderOpen : Folder;
+                        const key = folderKey('recording', heading);
+                        const isOpen = openFolders.has(key);
                         return (
                           <div key={heading} className="mt-1">
-                            <button
-                              type="button"
-                              aria-expanded={isOpen}
-                              aria-label={`${heading} (${group.length})`}
-                              title={heading}
-                              // The folder with the selected recording lights up, so it's still
-                              // clear where the selection is when that folder is closed
-                              className={`flex items-center gap-1 px-1 pointer-coarse:py-1.5 text-xs text-left cursor-pointer hover:text-heading ${
-                                group.includes(recording) ? 'text-primary' : 'text-foreground/80'
-                              } ${isOpen ? 'mb-1' : ''}`}
-                              onClick={() => toggleFolder(heading)}
-                            >
-                              <ChevronRight
-                                size={12}
-                                className={`shrink-0 transition-transform ${isOpen ? 'rotate-90' : ''}`}
-                              />
-                              <FolderIcon size={14} className="shrink-0" />
-                              <FolderLabel source={group[0].source} modality={group[0].modality} />
-                              <span className="text-foreground/50">({group.length})</span>
-                            </button>
+                            <FolderButton
+                              heading={heading}
+                              folder={group[0]}
+                              count={group.length}
+                              isOpen={isOpen}
+                              hasSelection={group.includes(recording)}
+                              onToggle={() => toggleFolder(key)}
+                            />
                             {/* Indented past the chevron and folder icon; the format and size are
                               muted, so the recording names stand out */}
                             {isOpen &&
@@ -624,44 +647,45 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
                   )}
                 </div>
 
-                {/* Imaging: checkboxes grouped by source and datatype folder */}
+                {/* Imaging: checkboxes in the same collapsible folders */}
                 {imaging.length > 0 && (
-                  <div className="mt-3">
+                  <div data-testid="bids-imaging" className="mt-3">
                     <SectionHeader icon={Brain}>Imaging</SectionHeader>
-                    {groupBy(imaging, ({ image }) => sourceLabel(image)).map(([heading, group]) => (
-                      <div key={heading} className="mt-1">
-                        {/* Same folder heading as the recordings, without the chevron (not
-                          collapsible), so the image rows line up with the recording rows */}
-                        <p
-                          className="flex items-center gap-1 pl-5 pr-1 text-xs text-foreground/80"
-                          title={heading}
-                        >
-                          <FolderOpen size={14} className="shrink-0" />
-                          <FolderLabel
-                            source={group[0].image.source}
-                            modality={group[0].image.modality}
+                    {groupBy(imaging, ({ image }) => sourceLabel(image)).map(([heading, group]) => {
+                      const key = folderKey('imaging', heading);
+                      const isOpen = openFolders.has(key);
+                      return (
+                        <div key={heading} className="mt-1">
+                          <FolderButton
+                            heading={heading}
+                            folder={group[0].image}
+                            count={group.length}
+                            isOpen={isOpen}
+                            hasSelection={group.some((i) => i.checked)}
+                            onToggle={() => toggleFolder(key)}
                           />
-                        </p>
-                        {/* One row per image; a DICOM series is one row for all its files */}
-                        {group.map(({ image, checked }) => (
-                          <label
-                            key={image.id}
-                            className={`ml-8 @max-md:ml-4 ${rowClass(checked)}`}
-                            title={image.id}
-                          >
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              onChange={() => toggleImage(image)}
-                            />
-                            <span className={FILE_NAME_CLASS}>{image.label}</span>{' '}
-                            <span className="w-12 shrink-0 text-xs text-right text-foreground/50">
-                              {formatFileSize(totalSize(image.items))}
-                            </span>
-                          </label>
-                        ))}
-                      </div>
-                    ))}
+                          {/* One row per image; a DICOM series is one row for all its files */}
+                          {isOpen &&
+                            group.map(({ image, checked }) => (
+                              <label
+                                key={image.id}
+                                className={`ml-8 @max-md:ml-4 ${rowClass(checked)}`}
+                                title={image.id}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() => toggleImage(image)}
+                                />
+                                <span className={FILE_NAME_CLASS}>{image.label}</span>{' '}
+                                <span className="w-12 shrink-0 text-xs text-right text-foreground/50">
+                                  {formatFileSize(totalSize(image.items))}
+                                </span>
+                              </label>
+                            ))}
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </div>

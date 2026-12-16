@@ -33,9 +33,9 @@ Otherwise everything loads at once. Two electrode files for one recording don't 
 
 One subject and session at a time. On the left the scenes (if any), and below them the subjects, each with its sessions. Picking a scene selects its files (see [scenes-development.md](scenes-development.md)). On the right that session's files:
 
-- **EEG Recording**: one at most, or None. Grouped in folders per source and datatype folder (e.g. `prep · derivatives · eeg`, `raw · ieeg`); only the folder of the selected recording starts open.
+- **Recording**: one at most, or None. Grouped in folders per source and datatype folder (e.g. `prep · derivatives · eeg`, `raw · ieeg`); only the folder of the selected recording starts open.
 - **Companions** of the chosen recording: electrodes, inverse solution and montage, each a dropdown with None. Only files of the recording's subject, session and datatype folder are offered.
-- **Imaging**: a checkbox per image. A folder of DICOM files (`.dcm`, or no extension) is one series and gets one checkbox, e.g. `T1_MPRAGE (DICOM, 176 files)`.
+- **Imaging**: a checkbox per image, in the same kind of folders. They start closed, except those with a scene's images. A folder of DICOM files (`.dcm`, or no extension) is one series and gets one checkbox, e.g. `T1_MPRAGE (DICOM, 176 files)`.
 
 Files without a session (e.g. an `anat/` shared by all sessions) belong to every session of their subject. The footer sums up what Load will load: the number of EEG and imaging files and their total size.
 
@@ -43,10 +43,10 @@ Left out of the screen: montages saved with a scene (only that scene uses them),
 
 ### What's pre-selected
 
-- **Derivatives before raw**, in every list: they're usually the processed version (e.g. preprocessed EEG, coregistered electrodes). `sourcedata/` (the original data before conversion to BIDS, e.g. DICOM) comes last, and its images are never pre-checked.
+- **Derivatives before raw**, in every list: they're usually the processed version (e.g. preprocessed EEG, coregistered electrodes). `sourcedata/` (the original data before conversion to BIDS, e.g. DICOM) comes last.
 - **Recording**: the first one.
 - **Companions**: the first of each. For the inverse solution, every `.mat` is offered, but only a `*_inversefilters.mat` is pre-selected.
-- **Images**: the `anat/` ones; only the derivative ones when there are any. Other folders (`func/`, `dwi/`, …) are offered unchecked.
+- **Images**: none, unless a scene lists them.
 
 Choosing another session resets all of this to that session's defaults. Choosing another recording resets the companions, and keeps the images as set.
 
@@ -59,6 +59,10 @@ Recordings could have led, with everything else following from the chosen record
 ### Derivatives first, but visible
 
 Derivatives are usually what a user wants, but not always. The screen pre-selects them and shows the raw files next to them, so the choice is never hidden.
+
+### No images are pre-selected
+
+An `anat/` folder often holds far more than a user wants to load at once, such as atlases at several levels or masks, and nothing in the names tells which ones matter. So the user picks the images, and a scene remembers that choice.
 
 ### Only `*_inversefilters.mat` is pre-selected
 

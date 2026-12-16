@@ -788,7 +788,9 @@ describe('PatientView — BIDS selection screen', () => {
     expect(screen.getByRole('dialog', { name: /choose what to load/i })).toBeInTheDocument();
     expect(NiiViewer).not.toHaveBeenCalled();
 
-    // sub-01 is selected first, with its anat/ image checked
+    // sub-01 is selected first
+    fireEvent.click(screen.getByRole('button', { name: /raw · anat/ }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /sub-01_T1w/ }));
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Load' }));
     });

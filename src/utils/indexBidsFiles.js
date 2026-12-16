@@ -106,8 +106,6 @@ function getSource(folders) {
   return folders[1] && !folders[1].startsWith('sub-') ? `derivatives/${folders[1]}` : 'derivatives';
 }
 
-const isDerivative = (file) => file.source.startsWith('derivatives');
-
 // DICOM by name: .dcm, or no extension at all (scanner exports like IM000001). The loader
 // checks an extensionless file's contents before converting it.
 export const isDicomName = (name) => /\.dcm$/i.test(name) || !name.includes('.');
@@ -329,20 +327,6 @@ function belongsTo(target, file, { matchModality }) {
   );
 }
 
-// Pre-checks the anat/ images: the derivative ones, or the raw ones when there are no
-// derivative images. Other folders (func/, dwi/...) and sourcedata/ are offered unchecked.
-// Without BIDS folders (no subject) all are checked: that's what loads without a scene too.
-function withDefaultChecks(images) {
-  const hasDerivatives = images.some(isDerivative);
-  return images.map((image) => ({
-    image,
-    checked:
-      image.subject === null ||
-      (image.modality === 'anat' &&
-        (isDerivative(image) || (image.source === 'raw' && !hasDerivatives))),
-  }));
-}
-
 /**
  * What the selection screen offers for one subject and session, and what it pre-selects.
  *
@@ -352,8 +336,8 @@ function withDefaultChecks(images) {
  *   - `recording`: { candidates, selected }: the session's recordings (and the subject's
  *     session-less ones), derivatives first, the first one selected (null without recordings).
  *   - `imaging`: [{ image, checked }]: the session's images (and the subject's session-less
- *     ones), derivatives first and sourcedata last, the anat/ ones checked (see
- *     withDefaultChecks).
+ *     ones), derivatives first and sourcedata last. None is checked: a folder often holds more
+ *     than you want to load at once (e.g. several atlases), so only a scene checks images.
  */
 export function getSessionDefaults(index, session) {
   const candidates = index.recordings
@@ -366,7 +350,7 @@ export function getSessionDefaults(index, session) {
 
   return {
     recording: { candidates, selected: candidates[0] ?? null },
-    imaging: withDefaultChecks(images),
+    imaging: images.map((image) => ({ image, checked: false })),
   };
 }
 
