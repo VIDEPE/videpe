@@ -65,7 +65,7 @@ export function SaveSceneDialog({ defaultName, hasMontageFile = false, onSave, o
             />
           </div>
           <div>
-            <p>Saved files:</p>
+            <p>{hasMontageFile ? 'Saved files:' : 'Saved file:'}</p>
             <ul className="ml-4 list-disc">
               {/* Labels of the same width, so the file names line up */}
               <li>
