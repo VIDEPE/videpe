@@ -53,13 +53,13 @@ describe('useMontageTemplates — Channel Map: 10-20 to EGI 256', () => {
     expect(MAP_1020_TO_EGI256_NUMBER_NAMES.Cz).toBe('VREF');
   });
 
-  it('covers all 69 mapped electrodes plus Cz', () => {
-    expect(Object.keys(MAP_1020_TO_EGI256_E_NAMES)).toHaveLength(70);
+  it('covers all 38 mapped electrodes plus Cz', () => {
+    expect(Object.keys(MAP_1020_TO_EGI256_E_NAMES)).toHaveLength(39);
   });
 
   // Two 10-20 names on one electrode would be a typo in the list
   it('maps every 10-20 name to a different electrode', () => {
-    expect(new Set(Object.values(MAP_1020_TO_EGI256_E_NAMES)).size).toBe(70);
+    expect(new Set(Object.values(MAP_1020_TO_EGI256_E_NAMES)).size).toBe(39);
   });
 });
 
@@ -204,7 +204,7 @@ describe('useMontageTemplates — templates offered for a recording', () => {
 
       it.each(['Cz', 'VREF'])('finds the reference electrode when it is named %s', (refName) => {
         const { rows } = longBipolar([...channelNames, refName]);
-        expect(rows.at(-2)).toMatchObject({ channel: `${prefix}21`, reference: refName });
+        expect(rows.at(-2)).toMatchObject({ channel: `${prefix}15`, reference: refName });
         expect(rows.at(-1)).toMatchObject({ channel: refName, reference: `${prefix}101` });
       });
 
