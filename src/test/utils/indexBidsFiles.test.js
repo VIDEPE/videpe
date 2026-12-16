@@ -315,6 +315,81 @@ describe('indexBidsFiles — photos', () => {
   });
 });
 
+describe('indexBidsFiles — which files are images', () => {
+  const imageNames = (...filePaths) =>
+    indexBidsFiles(items(...filePaths)).images.map((image) => image.id.split('/').pop());
+
+  it.each([
+    'sub-01_T1w.nii',
+    'sub-01_T1w.nii.gz',
+    'T1.mgz',
+    'ct.nrrd',
+    'ct.MHA',
+    'fod.mif',
+    'lh.pial',
+    'rh.white',
+    'sub-01_hemi-L_pial.surf.gii',
+    'cortex.stl',
+    'cortex.vtk',
+    'tracts.trk',
+    'tracts.tck',
+    'network.jcon',
+    // less common
+    'fod.mif.gz',
+    'tracts.trk.gz',
+    'bundles.tt',
+    'bundles.tract',
+    'brain.vmr',
+    'brain.v16',
+    'brain.srf',
+    'pet.v',
+    'cortex.dfs',
+    'cortex.nv',
+    'cortex.off',
+    'cortex.byu',
+    'cortex.wrl',
+    'cortex.x3d',
+    'cortex.fsm',
+  ])('offers %s', (name) => {
+    expect(imageNames(`derivatives/prep/sub-01/anat/${name}`)).toEqual([name]);
+  });
+
+  it.each([
+    // FreeSurfer and fMRIPrep files that only make sense with another file, or aren't images
+    'lh.aparc.annot',
+    'lh.cortex.label',
+    'lh.curv',
+    'aseg.stats',
+    'talairach.xfm',
+    'sub-01_from-T1w_to-MNI_xfm.h5',
+    'recon-all.log',
+    // values per vertex, without a surface
+    'sub-01_hemi-L_thickness.shape.gii',
+    'sub-01_hemi-L_aparc.label.gii',
+    'sub-01_hemi-L_bold.func.gii',
+    // CIFTI: ends in .nii, but isn't a volume
+    'sub-01_bold.dtseries.nii',
+    'sub-01_aparc.dlabel.nii',
+    // the header of an image in a second file, while VIDEPE loads one file per image
+    'ct.hdr',
+    'ct.mhd',
+    'epi+orig.HEAD',
+    // NiiVue reads these, but they're often something else
+    'eyetracking.asc',
+    'features.npy',
+    // a file without extension is only DICOM in the original data
+    'build-stamp',
+  ])('leaves out %s', (name) => {
+    expect(imageNames(`derivatives/prep/sub-01/anat/${name}`)).toEqual([]);
+  });
+
+  it('leaves out a README next to the images', () => {
+    expect(imageNames('sub-01/anat/sub-01_T1w.nii', 'sub-01/anat/README')).toEqual([
+      'sub-01_T1w.nii',
+    ]);
+  });
+});
+
 describe('indexBidsFiles — images', () => {
   it('lists each image file as one image, labelled by its file name', () => {
     const index = indexBidsFiles(items('sub-01/anat/sub-01_T1w.nii.gz'));

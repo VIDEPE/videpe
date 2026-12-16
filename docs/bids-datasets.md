@@ -39,7 +39,7 @@ One subject and session at a time. On the left the scenes (if any), and below th
 
 Files without a session (e.g. an `anat/` shared by all sessions) belong to every session of their subject. The footer sums up what Load will load: the number of EEG and imaging files and their total size.
 
-Left out of the screen: montages saved with a scene (only that scene uses them), dataset-level files (`README`, `participants.tsv`, `code/`), `.tsv` and `.json` files (sidecars and tables) and photos (`.jpg`, `.png`, …). A loose drop does load photos, since NiiVue shows them.
+Left out of the screen: montages saved with a scene (only that scene uses them), dataset-level files (`README`, `participants.tsv`, `code/`), and every file that isn't a known EEG or imaging format (see [Imaging files are a whitelist](#imaging-files-are-a-whitelist)).
 
 ### What's pre-selected
 
@@ -64,9 +64,18 @@ Derivatives are usually what a user wants, but not always. The screen pre-select
 
 Derivatives also hold other `.mat` files, such as leadfields or ICA mixing matrices. Pre-selecting any `.mat` would often load the wrong one as an inverse solution, so only the conventional name is pre-selected and the rest can be picked.
 
-### Photos are hidden in datasets only
+### Imaging files are a whitelist
 
-In a dataset, photos typically are figures (topo plots, leadfield pictures) that don't line up with the other layers, so are therefor hidden in the BIDS Selection Window. NiiVue does support loading them, so when combined in a loose drop, it is assumed they were put there on purpose, so they load.
+Pipelines such as FreeSurfer and fMRIPrep leave many files next to their images (transforms, labels, statistics, logs), so the screen only offers formats VIDEPE can show as a layer. `isDatasetImagingFile` in `imagingFormats.js` holds the list: volumes, surface meshes, tracts and `.jcon` connectomes. Left out, although their names look like images:
+
+- **`.shape.gii`, `.label.gii`, `.func.gii` and CIFTI (`.dscalar.nii`, `.dtseries.nii`, …)**: values for a surface that's in another file.
+- **Files without an extension in `derivatives/`**: in raw data and `sourcedata/` these count as DICOM, but pipelines write other files without one.
+- **Headers of an image in a second file** (`.hdr`, `.mhd`, `.nhdr`, AFNI's `.HEAD`): VIDEPE loads one file per image.
+- **Formats that are often something else** (`.asc`, `.npy`, `.npz`, `.ico`, …), though NiiVue reads them.
+- **`.json`**: could be a connectome, but in a dataset nearly all of them are sidecars, and checking would mean reading each one.
+- **Photos (`.jpg`, `.png`, …)**: typically figures (topo plots, leadfield pictures) that don't line up with the other layers.
+
+A loose drop is wider: those files were put there on purpose, so anything NiiVue might read is tried, photos included.
 
 ### The image limits
 
@@ -79,5 +88,6 @@ Loading many or large images at once can crash the browser tab (e.g. 4 × 2 GB).
 | `src/utils/indexBidsFiles.js`            | Indexes a drop as a BIDS dataset, the defaults per session and recording, and `needsSelection` |
 | `src/components/BidsSelectionDialog.jsx` | The selection screen                                                                           |
 | `src/hooks/useFileIntake.js`             | The shared intake of all drop zones: opens the screen or loads the drop directly               |
+| `src/utils/imagingFormats.js`            | The imaging formats, with the whitelist for datasets                                           |
 | `src/utils/sortDroppedFiles.js`          | Which dropped files go to the neuroimaging viewer, the EEG panel, or are skipped               |
 | `src/loaders/expandDroppedFiles.js`      | Reads dropped folders and zips into plain files                                                |

@@ -1,3 +1,4 @@
+import { isDatasetImagingFile } from '@/utils/imagingFormats';
 import {
   isEegRecordingFile,
   isElectrodePositionFile,
@@ -42,9 +43,6 @@ const DATATYPES = [
   'pet',
 ];
 
-// Photo formats, left out of the selection screen (lowercase)
-const PHOTO_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.heif', '.heic', '.tif', '.tiff', '.webp'];
-
 // A VIDEPE scene file: which files to load and how to show them (lowercase)
 export const SCENE_EXTENSION = '.videpe.json';
 
@@ -69,21 +67,15 @@ export function parseEntities(name) {
 }
 
 // What a file is for, by name: 'recording', 'electrodes', 'inverseSolution', 'montage', 'imaging',
-// or null for files that aren't offered (sidecars, tables, text)
+// or null for files that aren't offered (sidecars, tables, text, photos, transforms, ...)
 function getKind(name) {
   if (isEegRecordingFile(name)) return 'recording';
   if (isElectrodePositionFile(name)) return 'electrodes';
   if (isInverseSolutionFile(name)) return 'inverseSolution';
   if (isMontageFile(name)) return 'montage';
-  const lowerName = name.toLowerCase();
-  // .tsv/.json are BIDS tables and sidecars here: reading each to find the odd connectome or
-  // position file isn't worth it for a whole dataset
-  if (lowerName.endsWith('.tsv') || lowerName.endsWith('.json')) return null;
-  if (isKnownNonImage(lowerName)) return null;
-  // Photos: NiiVue shows them (a loose drop loads them), but in a dataset they're figures
-  // (topo plots, leadfield pictures) that don't interact with the other layers
-  if (PHOTO_EXTENSIONS.some((ext) => lowerName.endsWith(ext))) return null;
-  return 'imaging';
+  if (isDatasetImagingFile(name)) return 'imaging';
+  // Without an extension: DICOM (see isDicomName), unless it's a README or the like
+  return isDicomName(name) && !isKnownNonImage(name) ? 'imaging' : null;
 }
 
 // The dataset root inside the drop: the folder of the top-most dataset_description.json, else
@@ -227,6 +219,8 @@ export function indexBidsFiles(items) {
     const isOtherTsv = !isBids && name.toLowerCase().endsWith('.tsv');
     const kind = getKind(name) ?? (isOtherTsv ? 'electrodes' : null);
     if ((isBids && !subject) || !kind) continue;
+    // DICOM is only found in the original data: elsewhere a file without extension is a pipeline's
+    if (kind === 'imaging' && !name.includes('.') && source.startsWith('derivatives')) continue;
     files.push({
       path,
       item,
