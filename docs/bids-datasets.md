@@ -90,6 +90,7 @@ A dataset on a network drive can take a minute to read, as the browser makes a r
 - **Hidden files and folders** inside a dropped folder, e.g. `.git`.
 - **FreeSurfer's `label`, `scripts`, `stats`, `tmp`, `touch` and `trash` folders**, only next to `mri` and `surf`. They often hold most of a dataset's files, but no results to show. Connectome Mapper leaves images there too, but those are working files: the final atlases are in its own derivatives folder.
 - **Files the screen never uses** (`skipUnusedFiles`), such as sidecars and tables: they're listed, but not requested. Only with files of more than one subject, as the screen always opens then. Anything else can load directly, where every file counts.
+- **Zips inside such a dataset**: they're usually archived results, and finding out what they hold means reading and unpacking all of them. A zip dropped on its own, or next to the dataset, is still unpacked.
 
 On a dataset of 26,000 files on a network drive, this took reading from about 50 to 15 seconds. Sending many requests at the same time was tried as well, but wasn't faster.
 

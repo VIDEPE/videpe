@@ -253,7 +253,7 @@ describe('expandDroppedFiles — large datasets', () => {
         dirEntry('study/sub-01', [
           fileEntry('study/sub-01/rest.edf'),
           fileEntry('study/sub-01/T1w.nii.gz'),
-          fileEntry('study/sub-01/electrodes.zip'),
+          unused('study/sub-01/results.zip'), // usually archived results, slow to unpack
           fileEntry('study/sub-01/sub-01_desc-onset.videpe.json'),
           fileEntry('study/sub-01/IM0001'), // DICOM without extension
           unused('study/sub-01/rest.json'),
@@ -263,8 +263,7 @@ describe('expandDroppedFiles — large datasets', () => {
       ]),
     ]);
     expect(getUnused).not.toHaveBeenCalled();
-    // (the zip isn't a real one, so it's reported)
-    expect(errors.map((error) => error.name)).toEqual(['study/sub-01/electrodes.zip']);
+    expect(errors).toEqual([]);
     expect(items.map((item) => item.path)).toEqual([
       'study/dataset_description.json',
       'study/sub-01/rest.edf',
@@ -273,6 +272,17 @@ describe('expandDroppedFiles — large datasets', () => {
       'study/sub-01/IM0001',
       'study/sub-02/rest.edf',
     ]);
+  });
+
+  it('unpacks a zip dropped next to a BIDS dataset with several subjects', async () => {
+    const { items } = await expandDroppedFiles([
+      dirEntry('study', [
+        dirEntry('study/sub-01', [fileEntry('study/sub-01/rest.edf')]),
+        dirEntry('study/sub-02', [fileEntry('study/sub-02/rest.edf')]),
+      ]),
+      makeZipFile('extra.zip', { 'sub-01/T1w.nii': 'data' }),
+    ]);
+    expect(items.map((item) => item.path)).toContain('extra.zip/sub-01/T1w.nii');
   });
 
   // Without a selection screen everything is loaded, e.g. a connectome .json

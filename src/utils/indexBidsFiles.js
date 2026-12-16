@@ -121,8 +121,9 @@ function findFolderEntity(folders, key) {
 
 /**
  * Leaves out the files of a large dataset that the selection screen never uses (sidecars, tables,
- * FreeSurfer labels, ...), so they don't have to be read. Only with files of more than one subject:
- * the screen always opens then. Anything else can load directly, where every file counts.
+ * FreeSurfer labels, ...) and the zips inside it, so they don't have to be read. Only with files of
+ * more than one subject: the screen always opens then. Anything else can load directly, where every
+ * file counts.
  *
  * @template {{ path: string }} T
  * @param {T[]} files - by their path in the drop.
@@ -140,7 +141,9 @@ export function skipUnusedFiles(files) {
     const isUsed =
       kind ||
       name.endsWith(SCENE_EXTENSION) ||
-      name.endsWith('.zip') || // can hold anything
+      // A zip dropped next to the dataset. Those inside are usually archived results, and all of
+      // them would have to be unpacked to see what they hold
+      (name.endsWith('.zip') && folders.length === 0) ||
       name === 'dataset_description.json'; // marks the dataset's root (see findRoot)
     if (isUsed) used.push(file);
   }
