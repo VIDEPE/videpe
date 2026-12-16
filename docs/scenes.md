@@ -29,7 +29,7 @@ Other folders work too. Put the scene in the folder with your data and drop that
 
 **To save a scene**, load your files by dropping the whole dataset folder. VIDEPE can't see where a file is on your computer, only where it is inside the folder you dropped, and that's the path it saves. If you drop loose files, only their names are saved. If you drop only a pipeline's folder, `derivatives/<pipeline>` is missing from the path.
 
-A scene with such a short path usually still works, as VIDEPE looks for a file whose path ends the same. Only when several files fit, such as FreeSurfer's `T1.mgz` for every subject, it can select the wrong one. The selection screen then warns that several files fit: check the selected ones before you click **Load**.
+A scene with such a short path usually still works, as VIDEPE looks for a file whose path ends the same. Only when several files fit, such as FreeSurfer's `T1.mgz` for every subject, it can select the wrong one. VIDEPE takes the one in the scene's own folder. If there's none, it takes the first one it finds, usually in alphabetical order, so `derivatives` comes before `sub-01`. The selection screen then warns that several files fit: check the selected ones before you click **Load**.
 
 **To open a scene**, the scene and all its files have to be in the same drop. If it uses both raw data and derivatives, drop the dataset folder, not only `derivatives`. Files you add afterwards don't get the scene's settings.
 
