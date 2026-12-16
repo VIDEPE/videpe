@@ -237,21 +237,24 @@ function groupBy(items, getHeading) {
  *   - `files`: [{ path, item, subject, session, modality, source, entities, kind }], kind e.g.
  *     recording, electrodes, imaging; only used through getSessionDefaults and
  *     getCompanionDefaults.
+ * @param {Object | null} [props.initialSelection] - what to start with: the selection that onLoad got
+ *   for this same index. Default: the first session or scene.
  * @param {(items: { file: File, path: string }[], scene: Object | null,
- *   montageTemplate: string | null) => void} props.onLoad - the picked items, the selected scene's
+ *   montageTemplate: string | null, selection: Object) => void} props.onLoad - the picked items, the selected scene's
  *   content (see parseScene) for its view and imaging settings, and the id of its montage
- *   template, while that's selected.
+ *   template, while that's selected. And the whole selection, for initialSelection later.
  * @param {() => void} props.onCancel - closes without loading anything.
  */
-export function BidsSelectionDialog({ index, onLoad, onCancel }) {
+export function BidsSelectionDialog({ index, initialSelection = null, onLoad, onCancel }) {
   const titleId = useId();
   // One state object, so a new session replaces the recording, companions and images at once
   // A folder that isn't BIDS starts with its scene, if it has one: that's likely why it was dropped
-  const [selection, setSelection] = useState(() =>
-    index.isBids || index.scenes.length === 0
+  const [selection, setSelection] = useState(() => {
+    if (initialSelection) return initialSelection;
+    return index.isBids || index.scenes.length === 0
       ? getSessionSelection(index, index.sessions[0])
-      : getSceneSelection(index, index.scenes[0], index.sessions[0])
-  );
+      : getSceneSelection(index, index.scenes[0], index.sessions[0]);
+  });
   const { session, scene, recordings, recording, companions, imaging, missing, openFolders } =
     selection;
   const isBrokenScene = scene !== null && !scene.content;
@@ -277,6 +280,10 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
   // one takes the rest. Writes to the DOM directly, so a long file list isn't re-rendered on every
   // move
   const leftPaneRef = useRef(null);
+  // The selected scene or session can be far down the list when the screen is opened again
+  useEffect(() => {
+    leftPaneRef.current.querySelector('input:checked')?.scrollIntoView?.({ block: 'center' });
+  }, []);
   const startPaneDrag = useCallback(({ clientX: startX, clientY: startY }) => {
     const { width, height } = leftPaneRef.current.getBoundingClientRect();
     // The same breakpoint as the sm: and max-sm: classes below
@@ -747,7 +754,8 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
               onLoad(
                 pickedItems,
                 scene?.content ?? null,
-                companions.montage.selected?.template ?? null
+                companions.montage.selected?.template ?? null,
+                selection
               )
             }
           >

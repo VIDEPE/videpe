@@ -1027,6 +1027,75 @@ describe('PatientView — BIDS selection screen', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(NiiViewer).not.toHaveBeenCalled();
   });
+
+  describe('Navigate folder button', () => {
+    const queryButton = () => screen.queryByRole('button', { name: 'Navigate folder' });
+    const load = () =>
+      act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Load' }));
+      });
+    const shownLayers = () => NiiViewer.mock.lastCall[0].layers.map((layer) => layer.name);
+
+    // Drops the folder and loads the image of sub-01
+    const loadSub01 = async () => {
+      renderPatientView();
+      expect(queryButton()).not.toBeInTheDocument(); // no folder yet
+      await act(async () => {
+        await getRawImagingOnFiles()(TWO_SUBJECTS);
+      });
+      fireEvent.click(screen.getByRole('button', { name: /raw · anat/ }));
+      fireEvent.click(screen.getByRole('checkbox', { name: /sub-01_T1w/ }));
+      await load();
+    };
+
+    it('replaces what is loaded by the new selection', async () => {
+      await loadSub01();
+      fireEvent.click(queryButton());
+      expect(screen.getByRole('checkbox', { name: /sub-01_T1w/ })).toBeChecked();
+
+      fireEvent.click(screen.getByRole('radio', { name: /sub-02/ }));
+      fireEvent.click(screen.getByRole('button', { name: /raw · anat/ }));
+      fireEvent.click(screen.getByRole('checkbox', { name: /sub-02_T1w/ }));
+      await load();
+      await waitFor(() => expect(shownLayers()).toEqual(['sub-02_T1w.nii']));
+    });
+
+    it('also loads a recording while one is loaded', async () => {
+      checkEegFiles.mockReturnValue({ formatName: 'EDF', complete: true, missing: [] });
+      const provider = { fs: 1, tMax: 1, getChunk: vi.fn() };
+      detectAndLoadEEG.mockClear();
+      detectAndLoadEEG.mockResolvedValue({ ...provider, channelNames: ['Ch1'] });
+      const inStudy = (name) => ({ file: makeFile(name), path: `study/sub-01/eeg/${name}` });
+      renderPatientView();
+      await act(async () => {
+        await getRawImagingOnFiles()([inStudy('rest.edf'), inStudy('sleep.edf')]);
+      });
+      await load();
+      expect(screen.getByTestId('eeg-viewer')).toBeInTheDocument();
+
+      fireEvent.click(queryButton());
+      fireEvent.click(screen.getByRole('radio', { name: /sleep/ }));
+      await load();
+      await waitFor(() => expect(detectAndLoadEEG).toHaveBeenCalledTimes(2));
+      expect(detectAndLoadEEG.mock.lastCall[0].map((file) => file.name)).toEqual(['sleep.edf']);
+      expect(await screen.findByTestId('eeg-viewer')).toBeInTheDocument();
+    });
+
+    it('keeps what is loaded on Cancel', async () => {
+      await loadSub01();
+      fireEvent.click(queryButton());
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(shownLayers()).toEqual(['sub-01_T1w.nii']);
+      expect(screen.getByTestId('nii-viewer')).toBeInTheDocument();
+    });
+
+    it('stays after Reset', async () => {
+      await loadSub01();
+      fireEvent.click(getResetButton());
+      expect(screen.queryByTestId('nii-viewer')).not.toBeInTheDocument();
+      expect(queryButton()).toBeInTheDocument();
+    });
+  });
 });
 
 describe('PatientView — demo loading', () => {

@@ -1,5 +1,5 @@
 import { Niivue, DRAG_MODE } from '@niivue/niivue';
-import { ArrowLeft, ChevronDown, ChevronUp, Info, Save } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ChevronUp, FolderOpen, Info, Save } from 'lucide-react';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import toast from 'react-hot-toast';
 import { Link } from 'react-router-dom';
@@ -323,9 +323,24 @@ export const PatientView = () => {
     }
   };
 
+  // Empties both viewers: everything but a scene's views, which useFileIntake owns
+  const resetViewers = () => {
+    setEeg(null);
+    setLayers([]);
+    setNiiHasOwnContent(false);
+    resetIntake();
+    setElectrodeSnapshot(null);
+    resetInverseSolution();
+    setChannelSnapshot(null);
+    setElectrodeRenderEnabled(false);
+    setEsiEnabled(false);
+  };
+
   const {
     handleFiles,
-    selectionIndex,
+    selectionScreen,
+    hasFolder,
+    reopenFolder,
     recordingView,
     clearRecordingView,
     imagingView,
@@ -341,6 +356,7 @@ export const PatientView = () => {
     loadImagingFiles,
     appendImagingFilesRef,
     isImagingLoaded: niiViewerHasContent,
+    resetViewers,
   });
 
   // A scene's electrodes and ESI layers: turned on with its recording, and its settings for them
@@ -450,18 +466,11 @@ export const PatientView = () => {
   // if the page had just loaded. Superset of handleEegReset + handleNiiReset below, plus
   // the EEG-side state that only this full reset needs to touch (layers/niiHasOwnContent
   // are the Neuroimaging side, which handleEegReset deliberately leaves alone).
+  // The last dropped folder is kept, so Navigate folder still works.
   const handleReset = () => {
-    setEeg(null);
-    setLayers([]);
-    setNiiHasOwnContent(false);
-    resetIntake();
+    resetViewers();
     clearRecordingView();
     clearImagingView();
-    setElectrodeSnapshot(null);
-    resetInverseSolution();
-    setChannelSnapshot(null);
-    setElectrodeRenderEnabled(false);
-    setEsiEnabled(false);
   };
 
   // SplitPane's left (EEG) panel reset button — clears only the EEG side (recording,
@@ -559,12 +568,26 @@ export const PatientView = () => {
                     <Info size={16} /> About VIDEPE
                   </a>
                 ) : (
-                  <Link
-                    to="/"
-                    className="button button-neutral flex items-center gap-2 whitespace-nowrap"
-                  >
-                    <ArrowLeft size={16} /> Back
-                  </Link>
+                  // flex-wrap: on a narrow screen they go below each other
+                  <div className="flex flex-wrap gap-2">
+                    <Link
+                      to="/"
+                      className="button button-neutral flex items-center gap-2 whitespace-nowrap"
+                    >
+                      <ArrowLeft size={16} /> Back
+                    </Link>
+                    {hasFolder && (
+                      <button
+                        type="button"
+                        className="button button-neutral flex items-center gap-2 whitespace-nowrap"
+                        onClick={reopenFolder}
+                        disabled={isLoading}
+                        title="Load something else from the last dropped folder"
+                      >
+                        <FolderOpen size={16} /> Navigate folder
+                      </button>
+                    )}
+                  </div>
                 )}
                 {/* Normal VIDEPE Top button layout (Back + Demo buttons) */}
                 {shanoirSession ? (
@@ -824,9 +847,11 @@ export const PatientView = () => {
       />
 
       {/* BIDS selection screen, for a dropped dataset that offers a choice (see useFileIntake) */}
-      {selectionIndex && (
+      {selectionScreen && (
         <BidsSelectionDialog
-          index={selectionIndex}
+          key={selectionScreen.id} // a new drop while it's open starts over
+          index={selectionScreen.index}
+          initialSelection={selectionScreen.initialSelection}
           onLoad={handleSelectionLoad}
           onCancel={handleSelectionCancel}
         />

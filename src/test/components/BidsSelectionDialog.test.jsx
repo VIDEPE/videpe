@@ -250,7 +250,7 @@ describe('BidsSelectionDialog — scenes', () => {
     load();
     chooseScene(/Seizure onset/);
     load();
-    expect(onLoad.mock.calls[0].slice(1)).toEqual([null, null]);
+    expect(onLoad.mock.calls[0].slice(1, 3)).toEqual([null, null]);
     const [, scene, montageTemplate] = onLoad.mock.calls[1];
     expect(scene.view).toEqual({ recording: { startTime: 12 } });
     expect(montageTemplate).toBe('LongBipolar_10-20');
@@ -262,6 +262,33 @@ describe('BidsSelectionDialog — scenes', () => {
     fireEvent.change(screen.getByRole('combobox', { name: /montage/i }), { target: { value: '' } });
     load();
     expect(onLoad.mock.calls[0][2]).toBeNull();
+  });
+});
+
+describe('BidsSelectionDialog — opened again', () => {
+  it('starts with the selection it handed over on Load', () => {
+    const index = indexBidsFiles(STUDY);
+    const onLoad = vi.fn();
+    const { unmount } = render(
+      <BidsSelectionDialog index={index} onLoad={onLoad} onCancel={vi.fn()} />
+    );
+    chooseSession(/sub-03/);
+    fireEvent.click(imagingFolderButton('raw · anat'));
+    fireEvent.click(imageBox('sub-03_T1w'));
+    load();
+    unmount();
+
+    const selection = onLoad.mock.calls[0][3];
+    render(
+      <BidsSelectionDialog
+        index={index}
+        initialSelection={selection}
+        onLoad={onLoad}
+        onCancel={vi.fn()}
+      />
+    );
+    expect(within(subjects()).getByRole('radio', { name: /sub-03/ })).toBeChecked();
+    expect(imageBox('sub-03_T1w')).toBeChecked();
   });
 });
 

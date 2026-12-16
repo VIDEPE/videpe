@@ -21,6 +21,7 @@ function setup(options = {}) {
   const appendImagingFiles = vi.fn().mockResolvedValue(undefined);
   const appendImagingFilesRef = { current: appendImagingFiles };
   const handleMontageTemplate = vi.fn();
+  const resetViewers = vi.fn();
   const { result } = renderHook(() =>
     useFileIntake({
       isEegLoaded: false,
@@ -29,6 +30,7 @@ function setup(options = {}) {
       handleMontageTemplate,
       loadImagingFiles,
       appendImagingFilesRef,
+      resetViewers,
       ...options,
     })
   );
@@ -39,6 +41,7 @@ function setup(options = {}) {
     handleMontageTemplate,
     loadImagingFiles,
     appendImagingFiles,
+    resetViewers,
   };
 }
 
@@ -144,7 +147,7 @@ describe('useFileIntake — BIDS selection screen', () => {
   it('holds a BIDS drop that offers a choice for the selection screen, loading nothing yet', async () => {
     const { result, handleEegFiles, loadImagingFiles } = setup();
     await act(() => result.current.handleFiles(TWO_RECORDINGS));
-    expect(result.current.selectionIndex.recordings).toHaveLength(2);
+    expect(result.current.selectionScreen.index.recordings).toHaveLength(2);
     expect(handleEegFiles).not.toHaveBeenCalled();
     expect(loadImagingFiles).not.toHaveBeenCalled();
   });
@@ -152,7 +155,7 @@ describe('useFileIntake — BIDS selection screen', () => {
   it('also opens it for loose files that compete, such as two recordings', async () => {
     const { result, handleEegFiles } = setup();
     await act(() => result.current.handleFiles([item('rest.edf'), item('sleep.edf')]));
-    expect(result.current.selectionIndex.recordings).toHaveLength(2);
+    expect(result.current.selectionScreen.index.recordings).toHaveLength(2);
     expect(handleEegFiles).not.toHaveBeenCalled();
   });
 
@@ -166,13 +169,13 @@ describe('useFileIntake — BIDS selection screen', () => {
         item('sub-01_desc-onset.videpe.json', text, path),
       ])
     );
-    expect(result.current.selectionIndex.scenes[0].content.name).toBe('Onset');
+    expect(result.current.selectionScreen.index.scenes[0].content.name).toBe('Onset');
   });
 
   it('loads a BIDS drop without a choice straight away', async () => {
     const { result, handleEegFiles } = setup();
     await act(() => result.current.handleFiles(TWO_RECORDINGS.slice(1)));
-    expect(result.current.selectionIndex).toBeNull();
+    expect(result.current.selectionScreen).toBeNull();
     expect(names(handleEegFiles.mock.calls[0][0])).toEqual(['sub-01_task-sleep_eeg.edf']);
   });
 
@@ -180,7 +183,7 @@ describe('useFileIntake — BIDS selection screen', () => {
     const { result, handleEegFiles, loadImagingFiles } = setup();
     await act(() => result.current.handleFiles(TWO_RECORDINGS));
     await act(() => result.current.handleSelectionLoad([TWO_RECORDINGS[1], TWO_RECORDINGS[2]]));
-    expect(result.current.selectionIndex).toBeNull();
+    expect(result.current.selectionScreen).toBeNull();
     expect(names(handleEegFiles.mock.calls[0][0])).toEqual(['sub-01_task-sleep_eeg.edf']);
     expect(names(loadImagingFiles.mock.calls[0][0])).toEqual(['sub-01_T1w.nii.gz']);
   });
@@ -278,8 +281,83 @@ describe('useFileIntake — BIDS selection screen', () => {
     const { result, handleEegFiles } = setup();
     await act(() => result.current.handleFiles(TWO_RECORDINGS));
     act(() => result.current.handleSelectionCancel());
-    expect(result.current.selectionIndex).toBeNull();
+    expect(result.current.selectionScreen).toBeNull();
     expect(handleEegFiles).not.toHaveBeenCalled();
+  });
+});
+
+describe('useFileIntake — the last dropped folder', () => {
+  const inStudy = (name, folder) => item(name, 'x', `study/sub-01/${folder}/${name}`);
+  const FOLDER = [inStudy('rest.edf', 'eeg'), inStudy('sleep.edf', 'eeg')];
+  // A selection as the screen hands it over; only passed back to the screen
+  const SELECTION = { recording: 'rest' };
+
+  it('can be opened again, with the selection that was loaded last', async () => {
+    const { result } = setup();
+    expect(result.current.hasFolder).toBe(false);
+    await act(() => result.current.handleFiles(FOLDER));
+    expect(result.current.hasFolder).toBe(true);
+    expect(result.current.selectionScreen.initialSelection).toBeNull();
+    const { index } = result.current.selectionScreen;
+
+    await act(() => result.current.handleSelectionLoad(FOLDER.slice(0, 1), null, null, SELECTION));
+    act(() => result.current.reopenFolder());
+    expect(result.current.selectionScreen.index).toBe(index);
+    expect(result.current.selectionScreen.initialSelection).toBe(SELECTION);
+  });
+
+  it('keeps what is loaded on cancel, and can be opened again', async () => {
+    const { result, resetViewers, handleEegFiles } = setup();
+    await act(() => result.current.handleFiles(FOLDER));
+    act(() => result.current.handleSelectionCancel());
+    act(() => result.current.reopenFolder());
+    act(() => result.current.handleSelectionCancel());
+    expect(result.current.selectionScreen).toBeNull();
+    expect(result.current.hasFolder).toBe(true);
+    expect(resetViewers).not.toHaveBeenCalled();
+    expect(handleEegFiles).not.toHaveBeenCalled();
+  });
+
+  it('resets the viewers before loading from it, but not when it was just dropped', async () => {
+    const { result, resetViewers, handleEegFiles } = setup();
+    await act(() => result.current.handleFiles(FOLDER));
+    await act(() => result.current.handleSelectionLoad(FOLDER.slice(0, 1), null, null, SELECTION));
+    expect(resetViewers).not.toHaveBeenCalled();
+
+    act(() => result.current.reopenFolder());
+    await act(() => result.current.handleSelectionLoad(FOLDER.slice(1), null, null, SELECTION));
+    expect(resetViewers).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(handleEegFiles).toHaveBeenCalledTimes(2));
+    expect(names(handleEegFiles.mock.calls[1][0])).toEqual(['sleep.edf']);
+    expect(resetViewers.mock.invocationCallOrder[0]).toBeLessThan(
+      handleEegFiles.mock.invocationCallOrder[1]
+    );
+  });
+
+  it('is replaced by another folder, and forgotten for one without a choice', async () => {
+    const { result } = setup();
+    const inOther = (name) => item(name, 'x', `other/${name}`);
+    await act(() => result.current.handleFiles(FOLDER));
+    await act(() => result.current.handleFiles([inOther('a.edf'), inOther('b.edf')]));
+    act(() => result.current.handleSelectionCancel());
+    act(() => result.current.reopenFolder());
+    expect(result.current.selectionScreen.index.recordings[0].items[0].path).toBe('other/a.edf');
+    act(() => result.current.handleSelectionCancel());
+
+    await act(() => result.current.handleFiles([inOther('a.edf')]));
+    expect(result.current.hasFolder).toBe(false);
+  });
+
+  it('is kept when loose files are dropped, also when those open the screen', async () => {
+    const { result } = setup();
+    await act(() => result.current.handleFiles(FOLDER));
+    const { index } = result.current.selectionScreen;
+    await act(() => result.current.handleFiles([item('T1w.nii')]));
+    await act(() => result.current.handleFiles([item('a.edf'), item('b.edf')]));
+    await act(() => result.current.handleSelectionLoad([item('a.edf')], null, null, SELECTION));
+    act(() => result.current.reopenFolder());
+    expect(result.current.selectionScreen.index).toBe(index);
+    expect(result.current.selectionScreen.initialSelection).toBeNull();
   });
 });
 
@@ -338,7 +416,7 @@ describe('useFileIntake — a scene file without its data', () => {
       expect.stringMatching(/folder/i),
       expect.anything()
     );
-    expect(result.current.selectionIndex).toBeNull();
+    expect(result.current.selectionScreen).toBeNull();
     expect(handleEegFiles).not.toHaveBeenCalled();
     expect(loadImagingFiles).not.toHaveBeenCalled();
   });

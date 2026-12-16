@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { indexBidsFiles, needsSelection } from '@/utils/indexBidsFiles';
 import {
@@ -28,12 +28,15 @@ import { sortDroppedFiles } from '@/utils/sortDroppedFiles';
  *   NiiViewer to its own handler, which adds layers to the ones already shown. Takes the same
  *   arguments as loadImagingFiles.
  * @param {boolean} options.isImagingLoaded - NiiViewer is shown, so imaging is appended.
+ * @param {() => void} options.resetViewers - empties both viewers, before loading something else from
+ *   the last dropped folder.
  * @returns {Object}
  *   - `handleFiles(items)`: the onFiles for every drop zone, taking the zone's { file, path }
  *     items (path = where the file was in the drop); resolves once both viewers have finished
  *     loading, or once the selection screen is opened.
- *   - `selectionIndex`: the BIDS index for the selection screen (BidsSelectionDialog), or null
- *     while it's closed.
+ *   - `selectionScreen`: what the selection screen (BidsSelectionDialog) shows, as
+ *     { id, index, initialSelection }: a number per time it opens, the BIDS index, and the selection
+ *     to start with (null: the defaults). Null while it's closed.
  *   - `recordingView`: how the scene shows the recording it loaded (see getRecordingView), or null
  *     for a recording loaded without a scene; for EegViewer.
  *   - `clearRecordingView()`: for when the recording is reset.
@@ -44,7 +47,9 @@ import { sortDroppedFiles } from '@/utils/sortDroppedFiles';
  *     before any scene; for SplitPane.
  *   - `getFilePath(file)`: a dropped file's path, relative to the dataset's root, for saving a
  *     scene. Just its name for a file that wasn't dropped or picked in a drop zone.
- *   - `handleSelectionLoad(items, scene, montageTemplate)` / `handleSelectionCancel()`: the
+ *   - `hasFolder`: whether there's a last dropped folder (or zip) to choose from again.
+ *   - `reopenFolder()`: opens the selection screen for it, as it was last loaded.
+ *   - `handleSelectionLoad(items, scene, montageTemplate, selection)` / `handleSelectionCancel()`: the
  *     screen's Load (see BidsSelectionDialog's onLoad) and Cancel.
  */
 export function useFileIntake({
@@ -54,9 +59,18 @@ export function useFileIntake({
   loadImagingFiles,
   appendImagingFilesRef,
   isImagingLoaded,
+  resetViewers,
 }) {
-  // The BIDS index of a drop that offers a choice, while the selection screen shows it
-  const [selectionIndex, setSelectionIndex] = useState(null);
+  // The selection screen, while it's open. isReopened: for the last dropped folder, not a new drop
+  const [selectionScreen, setSelectionScreen] = useState(null); // { id, index, initialSelection, isReopened }
+  const screenCountRef = useRef(0);
+  const openScreen = (screen) => {
+    screenCountRef.current += 1;
+    setSelectionScreen({ id: screenCountRef.current, ...screen });
+  };
+  // The last dropped folder that offers a choice: { index, selection }, with the selection that was
+  // loaded last (null: none yet). Kept on a reset, so another recording is quickly picked
+  const [folder, setFolder] = useState(null);
   const [recordingView, setRecordingView] = useState(null);
   const [imagingView, setImagingView] = useState(null);
   const [panelLayout, setPanelLayout] = useState(null);
@@ -140,6 +154,7 @@ export function useFileIntake({
   // subjects or sessions or with derivatives. Everything else loads straight away
   const handleFiles = async (items) => {
     const index = indexBidsFiles(items);
+    const isFolder = items.some(({ path }) => path.includes('/')); // or a zip
     const prefix = index.root ? `${index.root}/` : '';
     for (const { file, path } of items) {
       const isInRoot = path.startsWith(prefix);
@@ -147,7 +162,9 @@ export function useFileIntake({
     }
     if (needsSelection(index)) {
       // The scene files are read first (they're tiny), so the screen can show their names
-      setSelectionIndex(await readScenes(index));
+      const readIndex = await readScenes(index);
+      if (isFolder) setFolder({ index: readIndex, selection: null });
+      openScreen({ index: readIndex, initialSelection: null, isReopened: false });
       return;
     }
     if (index.scenes.length > 0 && index.files.length === 0) {
@@ -156,25 +173,50 @@ export function useFileIntake({
       });
       return;
     }
+    if (isFolder) setFolder(null); // nothing to choose in this one
     await loadItems(items);
   };
 
-  // The selection screen's Load: closes it and loads the picked items
-  const handleSelectionLoad = async (items, scene, montageTemplate) => {
-    setSelectionIndex(null);
+  const reopenFolder = () =>
+    openScreen({ index: folder.index, initialSelection: folder.selection, isReopened: true });
+
+  // Items that replace what's loaded ({ items, scene }), loaded once the viewers are empty: an effect
+  // runs after the render with the reset, and an effect event sees that render's values (nothing loaded)
+  const [replacement, setReplacement] = useState(null);
+  const loadReplacement = useEffectEvent(({ items, scene }) => loadItems(items, scene));
+  useEffect(() => {
+    // loadItems sets state only after its first await, which the rule doesn't see
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (replacement) loadReplacement(replacement);
+  }, [replacement]);
+
+  // The selection screen's Load: closes it and loads the picked items. From the last dropped folder
+  // they replace what's loaded; from a new drop they're added to it, like any drop
+  const handleSelectionLoad = async (items, scene, montageTemplate, selection) => {
+    setSelectionScreen(null);
+    if (folder && folder.index === selectionScreen?.index) setFolder({ ...folder, selection });
+    const isReplacing = Boolean(selectionScreen?.isReopened);
+    if (isReplacing) {
+      resetViewers();
+      setRecordingView(null);
+      setImagingView(null);
+    }
     // Before the recording, like a montage file: EegViewer applies it once it shows the recording
     if (montageTemplate) handleMontageTemplate(montageTemplate);
-    await loadItems(items, scene);
+    if (isReplacing) setReplacement({ items, scene });
+    else await loadItems(items, scene);
   };
 
-  const handleSelectionCancel = () => setSelectionIndex(null);
+  const handleSelectionCancel = () => setSelectionScreen(null);
 
   const clearRecordingView = () => setRecordingView(null);
   const clearImagingView = () => setImagingView(null);
 
   return {
     handleFiles,
-    selectionIndex,
+    selectionScreen,
+    hasFolder: folder !== null,
+    reopenFolder,
     recordingView,
     clearRecordingView,
     imagingView,

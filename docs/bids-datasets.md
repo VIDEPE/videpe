@@ -52,6 +52,16 @@ Left out of the screen: montages saved with a scene (only that scene uses them),
 
 Choosing another session resets all of this to that session's defaults. Choosing another recording resets the companions, and keeps the images as set.
 
+### Navigate folder
+
+The "Navigate folder" button, next to Back, opens the screen again for the last dropped folder or zip, without reading it again. It starts with the selection that was loaded last.
+
+- **Load** empties both viewers first, so the new selection replaces what's loaded. After a new drop, Load adds to what's loaded, like any drop.
+- **Cancel** changes nothing.
+- The folder is kept on a reset. Dropping another folder or zip replaces it, or forgets it when that one loads directly, as there's nothing to choose then. Loose files leave it alone. It's only in memory, so a page refresh forgets it too.
+
+The button isn't there when VIDEPE is launched by Shanoir or a host app, for the same reason as Back and Reset: it would discard the data the app handed over.
+
 ## Development decisions
 
 ### Subject and session first
