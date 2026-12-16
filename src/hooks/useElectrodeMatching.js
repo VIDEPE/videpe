@@ -28,7 +28,11 @@ export const STANDARD_TEMPLATES = [
   { id: 'template_EGI256_prefix_E', name: 'GSN-HydroCel-256 (E1-E256)', text: egi256PrefixETsv },
   { id: 'template_EGI256', name: 'GSN-HydroCel-256 (1-256)', text: egi256Tsv },
   { id: 'template_ANT_Waveguard128', name: 'ANT Waveguard wet cap 128', text: antWaveguard128Tsv },
-  { id: 'template_ANT_Waveguard_net128', name: 'ANT Waveguard net 128', text: antWaveguardNet128Tsv },
+  {
+    id: 'template_ANT_Waveguard_net128',
+    name: 'ANT Waveguard net 128',
+    text: antWaveguardNet128Tsv,
+  },
   { id: 'template_ANT_Waveguard256', name: 'ANT Waveguard wet cap 256', text: antWaveguard256Tsv },
 ].map(({ id, name, text }) => ({
   id,
