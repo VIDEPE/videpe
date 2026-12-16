@@ -1,6 +1,6 @@
-# Frequency filtering
+# Filtering: how it works in the code
 
-This guide is for developers working on VIDEPE's EEG filtering. It explains how the filters are designed, where each setting comes from, how the global filters and a montage row's own filters combine, and why it works this way.
+This guide is for developers working on VIDEPE's EEG filtering. For how to use the filters, and the details a methods section needs, see [filtering.md](filtering.md). This guide explains how the filters are designed, where each setting comes from, how the global filters and a montage row's own filters combine, and why it works this way.
 
 ## Overview
 

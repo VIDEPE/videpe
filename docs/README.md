@@ -1,0 +1,21 @@
+# VIDEPE guides
+
+New to VIDEPE? Start with the [main README](../README.md), which lists the features and supported formats.
+
+## Using VIDEPE
+
+- [Scenes](scenes.md): save which files are open and how they're shown, and open the same view again later
+- [Filtering](filtering.md): set the EEG filters, and the filter details for a methods section
+- [Channel mapping](channel-mapping.md): check whether VIDEPE recognises your recording's channel names, or add a new EEG cap (the second part is for developers)
+
+## Working on the code
+
+- [Filtering](filtering-development.md): how the filters are designed, combined and run
+- [Scenes](scenes-development.md): how scenes are saved and opened
+- [BIDS datasets](bids-datasets.md): how a dropped dataset is read, and what the selection screen offers
+- [Neuroimaging viewer](neuroimaging-viewer.md): how a file becomes a layer, and how to add a format or a kind of layer
+
+## Opening VIDEPE from other software
+
+- [From your own app](host-app-integration.md): open EEG and imaging files from your app in VIDEPE
+- [From Shanoir](shanoir-integration.md): how the **View EEG** button works and is set up, for the Shanoir-ng team
