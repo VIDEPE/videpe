@@ -3,6 +3,7 @@ import { normalizeChannelName } from './eegTopographyUtils';
 import { getTukeyWindow, applyMontageRowFilter, resolveRowFilters } from './eegFilters';
 import { yieldToMain } from './yieldToMain';
 import { DEFAULT_GLOBAL_FILTERS } from './channelTypes';
+import { filterRowsInWorkers } from './eegFilterWorkerPool';
 
 // Once a filtering pass has worked this long without pausing, it yields to the browser — keeps
 // each uninterrupted block comfortably under one frame (~16ms) so the app stays responsive
@@ -423,9 +424,13 @@ export function deriveMontageRowSamples(channels, row, referenceSeries) {
 }
 
 /**
- * Derives (see deriveMontageRowSamples) and filters every display row's full buffered signal,
- * one row at a time. Filtering a big montage takes seconds, so this pauses (see yieldToMain)
- * whenever it has worked `frameBudgetMs` without a break, keeping the app responsive.
+ * Derives (see deriveMontageRowSamples) and filters every display row's full buffered signal.
+ * Filtering a big montage takes seconds, so there are two ways to keep the app responsive:
+ * - Web Workers (see filterRowsInWorkers): used whenever the environment has them, which is every
+ *   current browser. Rows are filtered a few at a time, outside the main thread.
+ * - Main thread: the fallback, used where `Worker` doesn't exist (such as the jsdom tests) or when a
+ *   worker fails (e.g. its file can't be loaded). It then filters all rows again, one at a time, and
+ *   pauses (see yieldToMain) whenever it has worked `frameBudgetMs` without a break.
  *
  * @param {Float32Array[]} channels - the raw buffered samples, one array per channel.
  * @param {{ id: string, highPass: number|null, lowPass: number|null, notch: number|null }[]} displayRows -
@@ -433,12 +438,13 @@ export function deriveMontageRowSamples(channels, row, referenceSeries) {
  * @param {{ average: number[]|null, median: number[]|null }|null} referenceSeries - from
  *   computeReferenceSeries.
  * @param {number} fs - sampling frequency in Hz.
- * @param {{ signal?: AbortSignal, frameBudgetMs?: number }} [options] - `signal` cancels the pass
- *   (checked at the start and after every pause); `frameBudgetMs` is how long to work before
- *   pausing.
- * @returns {Promise<Map<string, Float32Array|number[]>>} each row's filtered samples, keyed by row
- *   id. A row without a filter keeps its derived samples as-is (no copy).
+ * @param {{ signal?: AbortSignal, frameBudgetMs?: number }} [options] - `signal` cancels the pass:
+ *   workers stop right away, the main thread stops at its next pause. `frameBudgetMs` is how long
+ *   the main thread works before pausing, also for the unfiltered rows when workers are used.
+ * @returns {Promise<Map<string, Float32Array|Float64Array|number[]>>} each row's filtered samples,
+ *   keyed by row id. A row without a filter keeps its derived samples as-is (no copy).
  * @throws {DOMException} an AbortError when `signal` is aborted.
+ * @throws {Error} when the filtering itself fails on the main thread too.
  */
 export async function filterMontageRows(
   channels,
@@ -449,6 +455,51 @@ export async function filterMontageRows(
 ) {
   signal?.throwIfAborted();
 
+  // ── With Web Workers ──
+  if (typeof Worker !== 'undefined') {
+    const samplesByRowIndex = new Array(displayRows.length); // by index, to keep the display order
+    const jobs = []; // the rows that go to the workers
+
+    // only rows with a filter go to a worker; the others just need their reference subtracted,
+    // which is done here first. Without any filter, no worker is started at all
+    let burstStart = performance.now(); // when the current burst started, for the time budget
+    for (let index = 0; index < displayRows.length; index++) {
+      const row = displayRows[index];
+      if (row.highPass !== null || row.lowPass !== null || row.notch !== null) {
+        jobs.push({ index, row });
+      } else {
+        samplesByRowIndex[index] = deriveMontageRowSamples(channels, row, referenceSeries);
+      }
+
+      // pause after working too long without a break, same as in the main-thread loop below
+      const isLastRow = index === displayRows.length - 1;
+      if (!isLastRow && performance.now() - burstStart >= frameBudgetMs) {
+        await yieldToMain();
+        signal?.throwIfAborted();
+        burstStart = performance.now();
+      }
+    }
+
+    try {
+      const filteredByIndex = await filterRowsInWorkers(
+        jobs,
+        // the reference is subtracted on the main thread, when a worker is ready for the row
+        ({ row }) => deriveMontageRowSamples(channels, row, referenceSeries),
+        fs,
+        { signal }
+      );
+      signal?.throwIfAborted();
+
+      // put the filtered rows between the unfiltered ones, then key everything by row id
+      for (const [index, samples] of filteredByIndex) samplesByRowIndex[index] = samples;
+      return new Map(displayRows.map((row, index) => [row.id, samplesByRowIndex[index]]));
+    } catch (error) {
+      signal?.throwIfAborted(); // cancelled on purpose: stop here, don't filter on the main thread
+      console.warn('EEG filter workers failed, filtering on the main thread instead:', error);
+    }
+  }
+
+  // ── Without Web Workers, or after one failed: the original filtering, on the main thread ──
   // one Tukey window shared by every row (they all have the buffer's length), only built when
   // some row actually has a filter to apply it to
   const hasAnyFilter = displayRows.some(
@@ -485,7 +536,7 @@ export async function filterMontageRows(
  * A plain loop rather than Math.max(...samples): spreading a buffer of hundreds of thousands
  * of samples into function arguments exceeds the engine's argument limit and throws.
  *
- * @param {(number[]|Float32Array)[]} rows - one array of samples per display row.
+ * @param {(number[]|Float32Array|Float64Array)[]} rows - one array of samples per display row.
  * @returns {number|null} the y-scale, or null when there's no signal to fit (no rows, or
  *   all empty/zero), in which case the caller should keep its current scale.
  */

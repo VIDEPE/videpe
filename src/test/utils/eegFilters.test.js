@@ -1,11 +1,12 @@
 import { describe, it, expect } from 'vitest';
+import Fili from 'fili';
 
 import {
   getHighPassCoeff,
   getLowPassCoeff,
   getBandStopCoeff,
   buildFilterSections,
-  applyFilterSections,
+  filterBothDirections,
   applyMontageRowFilter,
   getTukeyWindow,
   resolveRowFilters,
@@ -32,8 +33,8 @@ const globalFilters = {
   other: { highPass: null, lowPass: null, notch: null },
 };
 
-// RMS-based amplitude estimate over the middle half of the signal, so edge transients (fili's
-// filtfilt has no padding of its own — see applyFilterSections's docstring) don't skew the reading.
+// RMS-based amplitude estimate over the middle half of the signal, so edge transients
+// (filtfilt has no padding of its own — see filterBothDirections's docstring) don't skew the reading.
 const middleAmplitude = (samples) => {
   const mid = samples.slice(Math.floor(n * 0.25), Math.floor(n * 0.75));
   return Math.sqrt(mid.reduce((sum, v) => sum + v * v, 0) / mid.length) * Math.SQRT2;
@@ -173,55 +174,55 @@ describe('applyMontageRowFilter — notch harmonics', () => {
   });
 });
 
-// ─── applyFilterSections ──────────────────────────────────────────────────────────────────
+// ─── filterBothDirections ──────────────────────────────────────────────────────────────────
 
-describe('applyFilterSections', () => {
+describe('filterBothDirections', () => {
   it('returns the input unchanged (same reference, no copy) when no filter is set', () => {
     const samples = sine(10);
-    expect(applyFilterSections(samples, [])).toBe(samples);
+    expect(filterBothDirections(samples, [])).toBe(samples);
   });
 
   it('strongly attenuates a tone well below a lowpass cutoff... below the cutoff, above the tone', () => {
     const samples = sine(30);
     const sections = buildFilterSections(fs, null, 5, null); // cutoff well below the 30Hz tone
-    expect(middleAmplitude(applyFilterSections(samples, sections))).toBeLessThan(0.01);
+    expect(middleAmplitude(filterBothDirections(samples, sections))).toBeLessThan(0.01);
   });
 
   it('passes a tone well below a lowpass cutoff close to unchanged', () => {
     const samples = sine(30);
     const sections = buildFilterSections(fs, null, 100, null); // cutoff well above the 30Hz tone
-    expect(middleAmplitude(applyFilterSections(samples, sections))).toBeGreaterThan(0.95);
+    expect(middleAmplitude(filterBothDirections(samples, sections))).toBeGreaterThan(0.95);
   });
 
   it('strongly attenuates a tone well below a highpass cutoff', () => {
     const samples = sine(30);
     const sections = buildFilterSections(fs, 60, null, null); // cutoff well above the 30Hz tone
-    expect(middleAmplitude(applyFilterSections(samples, sections))).toBeLessThan(0.01);
+    expect(middleAmplitude(filterBothDirections(samples, sections))).toBeLessThan(0.01);
   });
 
   it('passes a tone well above a highpass cutoff close to unchanged', () => {
     const samples = sine(30);
     const sections = buildFilterSections(fs, 2, null, null); // cutoff well below the 30Hz tone
-    expect(middleAmplitude(applyFilterSections(samples, sections))).toBeGreaterThan(0.95);
+    expect(middleAmplitude(filterBothDirections(samples, sections))).toBeGreaterThan(0.95);
   });
 
   it('strongly attenuates a tone at the notch frequency', () => {
     const samples = sine(50);
     const sections = buildFilterSections(fs, null, null, 50);
-    expect(middleAmplitude(applyFilterSections(samples, sections))).toBeLessThan(0.01);
+    expect(middleAmplitude(filterBothDirections(samples, sections))).toBeLessThan(0.01);
   });
 
   it('passes a tone well away from the notch frequency close to unchanged', () => {
     const samples = sine(50);
     const sections = buildFilterSections(fs, null, null, 80);
-    expect(middleAmplitude(applyFilterSections(samples, sections))).toBeGreaterThan(0.95);
+    expect(middleAmplitude(filterBothDirections(samples, sections))).toBeGreaterThan(0.95);
   });
 
   it('throws when the window is shorter than the signal', () => {
     const samples = sine(10);
     const sections = buildFilterSections(fs, null, 40, null);
     expect(() =>
-      applyFilterSections(samples, sections, new Array(samples.length - 1).fill(1))
+      filterBothDirections(samples, sections, new Array(samples.length - 1).fill(1))
     ).toThrow(/window must be at least as long as samples/);
   });
 
@@ -229,8 +230,48 @@ describe('applyFilterSections', () => {
     const samples = sine(10);
     const sections = buildFilterSections(fs, null, 40, null);
     const window = getTukeyWindow(samples.length + 200, 0.1);
-    expect(applyFilterSections(samples, sections)).toHaveLength(samples.length);
-    expect(applyFilterSections(samples, sections, window)).toHaveLength(samples.length);
+    expect(filterBothDirections(samples, sections)).toHaveLength(samples.length);
+    expect(filterBothDirections(samples, sections, window)).toHaveLength(samples.length);
+  });
+
+  it('returns a typed array, so a worker can send it back without copying', () => {
+    const sections = buildFilterSections(fs, null, 40, null);
+    expect(filterBothDirections(sine(10), sections)).toBeInstanceOf(Float64Array);
+  });
+
+  // The filter loop replaces fili's filtfilt only to be faster: the values must stay exactly the same
+  describe.each([
+    ['high-pass', [0.5, null, null]],
+    ['low-pass', [null, 40, null]],
+    ['notch', [null, null, 50]],
+    ['notch with harmonics', [null, null, 40, true]],
+    ['all filters together', [0.5, 70, 40, true]],
+  ])("gives exactly the same values as fili's filtfilt: %s", (_, settings) => {
+    const sections = buildFilterSections(fs, ...settings);
+    // an EEG-like mix of slow, in-band and mains-like waves on a large offset
+    const samples = Float32Array.from(
+      time,
+      (t) => 200 + 30 * Math.sin(2 * Math.PI * 1.3 * t) + 10 * Math.sin(2 * Math.PI * 50 * t)
+    );
+
+    it('without a window', () => {
+      const expected = new Fili.IirFilter(sections).filtfilt(Array.from(samples));
+      expect(Array.from(filterBothDirections(samples, sections))).toEqual(expected);
+    });
+
+    it('with a window, padded unevenly', () => {
+      const window = getTukeyWindow(n + 201, 0.1); // 101 samples before, 100 after
+      const padded = window.map((weight, index) => (samples[index - 101] ?? 0) * weight);
+      const expected = new Fili.IirFilter(sections).filtfilt(padded).slice(101, 101 + n);
+      expect(Array.from(filterBothDirections(samples, sections, window))).toEqual(expected);
+    });
+  });
+
+  it('does not change the input samples', () => {
+    const samples = Float64Array.from(sine(10));
+    const copy = samples.slice();
+    filterBothDirections(samples, buildFilterSections(fs, 0.5, 40, null));
+    expect(samples).toEqual(copy);
   });
 });
 
@@ -255,26 +296,26 @@ describe('applyMontageRowFilter', () => {
     expect(applyMontageRowFilter(samples, row, fs)).toHaveLength(samples.length);
   });
 
-  it('an explicit window overrides the default and matches calling applyFilterSections directly', () => {
+  it('an explicit window overrides the default and matches calling filterBothDirections directly', () => {
     const samples = sine(10);
     const row = { highPass: null, lowPass: 40, notch: null };
     const window = getTukeyWindow(samples.length + 200, 0.1);
     const sections = buildFilterSections(fs, row.highPass, row.lowPass, row.notch);
     expect(applyMontageRowFilter(samples, row, fs, window)).toEqual(
-      applyFilterSections(samples, sections, window)
+      filterBothDirections(samples, sections, window)
     );
   });
 
   it('the default window meaningfully reduces edge error compared to no padding at all', () => {
     // A low, well-separated-from-the-tone cutoff has a long settling time — exactly the case
-    // where fili's own filtfilt (no padding of its own) leaves a cold-start artifact if nothing
+    // where filtfilt (no padding of its own) leaves a cold-start artifact if nothing
     // pads the signal first. Comparing filtered output against the known-clean input at the very
     // edges (where fili's un-padded corruption concentrates) isolates that artifact.
     const samples = time.map((t) => Math.cos(2 * Math.PI * 30 * t));
     const row = { highPass: 0.5, lowPass: null, notch: null };
     const sections = buildFilterSections(fs, row.highPass, row.lowPass, row.notch);
 
-    const unpadded = applyFilterSections(samples, sections);
+    const unpadded = filterBothDirections(samples, sections);
     const autoPadded = applyMontageRowFilter(samples, row, fs);
 
     const edgeError = (out, indices) =>

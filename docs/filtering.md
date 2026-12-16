@@ -59,7 +59,7 @@ Rules that decide which global filters a row gets:
 
 ## Filter design
 
-Coefficients come from the [fili](https://github.com/markert/fili.js) library and are applied in `applyFilterSections`.
+Coefficients come from the [fili](https://github.com/markert/fili.js) library and are applied in `filterBothDirections`. That uses its own filter loop (`filterOneDirection`) instead of fili's `filtfilt`, because it's faster; the tests check that both give exactly the same values.
 
 | Filter    | Design                                    | Why                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | --------- | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -90,10 +90,31 @@ Mains noise usually also shows up at 2 and 3 times its frequency (100 and 150 Hz
 Per buffered stretch of the recording, `EegViewer` runs:
 
 1. **Reference.** Each row's signal is derived first: the channel minus its reference channel, or minus the average or median of the non-bad channels.
-2. **Filter.** `filterMontageRows` filters every display row's full buffer. This can take seconds for a large montage, so it works in pauseable steps, and a newer run cancels the previous one. Until it finishes, the previous result stays on screen.
+2. **Filter.** `filterMontageRows` filters every display row's full buffer. In browsers with Web Worker support, it sends filtered rows to a bounded worker pool and assembles results by their original display-row index, so workers finishing out of order cannot change trace order. Each worker filters a row independently; the row's reference is derived first on the main thread. A newer run cancels the previous one, and until the current run finishes, the previous result stays on screen. Without Web Worker support, or when a worker fails, the pauseable main-thread implementation filters all rows instead.
 3. **Downsample.** The filtered signal is downsampled for the current viewport. Panning, zooming and resizing only redo this step, never the filtering.
 
 Filtering re-runs when the data, the display rows or the reference series change. Because the resolved filter values are part of the display rows, changing a global filter or a row's own filter re-filters too.
+
+### Number of workers
+
+`getWorkerCount` (`src/utils/eegFilterWorkerPool.js`) starts at most 4 workers (`MAX_FILTER_WORKERS`), and never more than the number of filtered rows or the computer's cores minus one, which keeps a core free for the main thread. A computer with 1 or 2 cores therefore uses 1 worker, and one with 4 cores uses 3.
+
+The limit of 4 is based on these timings, with a high-pass, low-pass and notch on every row:
+
+| Workers | 32 channels, 256 Hz, 310 s | 128 channels, 1000 Hz, 262 s |
+| ------- | -------------------------- | ---------------------------- |
+| None    | 149 ms                     | 1725 ms                      |
+| 1       | 160 ms                     | 1230 ms                      |
+| 2       | 113 ms                     | 812 ms                       |
+| 3       | 104 ms                     | 718 ms                       |
+| 4       | 107 ms                     | 718 ms                       |
+| 6       | 120 ms                     | 743 ms                       |
+| 8       | 141 ms                     | 750 ms                       |
+| 11      | 154 ms                     | 797 ms                       |
+
+"None" is the main-thread implementation, including its pauses. Most of the gain comes from the second worker, and above 4 both recordings get slower again: every worker has to start and load the filter code on each run. More workers also take more memory: each one holds its own copy of a row and its own taper window.
+
+These are medians of 5 runs on one laptop (Intel i5-1345U, 2 fast and 8 slower cores), measured in Node with a simplified copy of the worker pool, so they show the trend rather than exact times in the browser. A computer with more fast cores may gain more from extra workers; this hasn't been measured.
 
 ## Filtering for the topography, connectome and ESI
 
@@ -181,6 +202,9 @@ Two consequences to be aware of:
 | Filter row in the topography window                                       | `src/components/EegTopoViewer.jsx`                                      |
 | `TYPE_LIST`, `DEFAULT_GLOBAL_FILTERS`, `countChannelsByType`              | `src/utils/channelTypes.js`                                             |
 | `buildMontageDisplayRows`, `filterMontageRows`                            | `src/utils/eegViewerUtils.js`                                           |
+| Worker pool: `filterRowsInWorkers`, `getWorkerCount`                      | `src/utils/eegFilterWorkerPool.js`                                      |
+| Filtering one row in a worker: `filterRowSamples`                         | `src/utils/eegFilterWorkerUtils.js`                                     |
+| The worker itself and its messages                                        | `src/workers/eegFilter.worker.js`                                       |
 | Global Filters window                                                     | `src/components/EegGlobalFiltersEditor.jsx`                             |
 | Per-row filters, placeholders, AnyWave save                               | `src/components/EegMontageEditor.jsx`                                   |
 | AnyWave read/write                                                        | `src/loaders/parseMontageAnywave.js`, `src/loaders/toMontageAnyWave.js` |
