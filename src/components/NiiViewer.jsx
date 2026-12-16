@@ -493,8 +493,8 @@ export const NiiViewer = ({
       requestAnimationFrame(() => setIsLoading(false));
       return;
     }
-    // Add the cards right away (the reducer seeds their defaults: not the first layer's full
-    // opacity, and the scene's current meshXRay), and load from the same resulting state.
+    // Add the cards right away (the reducer seeds their place and defaults), and load from the
+    // same resulting state.
     const appendAction = { type: APPEND_FILE_LAYERS, layers: newLayers };
     const nextState = layerReducer(layerState, appendAction);
     dispatchLayers(appendAction);

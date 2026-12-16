@@ -811,7 +811,7 @@ describe('ImagingControls', () => {
       expect(onSettingChange).toHaveBeenCalledWith('/mri.nii', 'cal_min', 0);
     });
 
-    it("resets the ESI layer's min threshold to 1% (0.01), not 0% — its shader needs a positive floor to render thresholding", async () => {
+    it("resets the ESI layer's min threshold to its own default of 40%, not 0%", async () => {
       const onSettingChange = vi.fn();
       renderControls(
         [{ kind: 'connectome', type: 'Electrical Source Imaging', url: '__esi-source-power__' }],
@@ -822,7 +822,7 @@ describe('ImagingControls', () => {
         screen.getByRole('button', { name: /expand.*electrical source imaging/i })
       );
       doubleClick(screen.getByLabelText('Electrical Source Imaging Threshold minimum slider'));
-      expect(onSettingChange).toHaveBeenCalledWith('__esi-source-power__', 'cal_min', 0.01);
+      expect(onSettingChange).toHaveBeenCalledWith('__esi-source-power__', 'cal_min', 0.4);
     });
 
     it('resets max threshold to 100% (1.0)', async () => {
@@ -837,9 +837,9 @@ describe('ImagingControls', () => {
       expect(onSettingChange).toHaveBeenCalledWith('/mri.nii', 'cal_max', 1);
     });
 
-    it('resets Mesh Xray to DEFAULT_MESH_XRAY (0.75)', async () => {
+    it('resets Mesh Xray to DEFAULT_MESH_XRAY (0.3)', async () => {
       const onSettingChange = vi.fn();
-      renderControls([makeIntracranialLayer()], [makeSettings({ meshXRay: 0.3 })], onSettingChange);
+      renderControls([makeIntracranialLayer()], [makeSettings({ meshXRay: 0.8 })], onSettingChange);
       await userEvent.click(
         screen.getByRole('button', { name: /expand.*intracranial - electrodes/i })
       );

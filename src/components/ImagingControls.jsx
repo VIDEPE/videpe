@@ -11,6 +11,7 @@ import {
   DEFAULT_NODE_SCALE,
   DEFAULT_EDGE_SCALE,
   DEFAULT_MESH_XRAY,
+  DEFAULT_ESI_CAL_MIN,
   NODE_SCALE_STEP,
   NODE_SCALE_MIN,
   NODE_SCALE_MAX,
@@ -275,7 +276,10 @@ function SortableSettingsCard({
 
   // Double click thumb to reset to default value handles
   const handleOpacityThumbClick = useDoubleClickToDefault(commitOpacity, 100);
-  const handleCalMinThumbClick = useDoubleClickToDefault(commitCalMin, isEsiLayer ? 1 : 0);
+  const handleCalMinThumbClick = useDoubleClickToDefault(
+    commitCalMin,
+    isEsiLayer ? DEFAULT_ESI_CAL_MIN * 100 : 0
+  );
   const handleCalMaxThumbClick = useDoubleClickToDefault(commitCalMax, 100);
   const handleMeshXRayThumbClick = useDoubleClickToDefault(commitMeshXRay, DEFAULT_MESH_XRAY * 100); // commitMeshXRay takes a percentage
   const handleNodeScaleThumbClick = useDoubleClickToDefault(

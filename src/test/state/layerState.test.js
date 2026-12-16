@@ -190,6 +190,47 @@ describe('APPEND_FILE_LAYERS', () => {
   });
 });
 
+// The first image is NiiVue's background, so a segmentation there colors everything around the head
+describe('where new layers start', () => {
+  const t1 = { url: 'blob:t1', type: 'ANAT' };
+  const t2 = { url: 'blob:t2', type: 'ANAT' };
+  const aseg = { url: 'blob:aseg', type: 'DSEG' };
+  const brain = { url: 'blob:brain', type: 'brain' }; // a name that says nothing about its type
+  const append = (state, ...layers) => layerReducer(state, { type: APPEND_FILE_LAYERS, layers });
+  const opacity = (state, layer) => selectEntry(state, layer.url).settings.opacity;
+
+  it('is anatomy first, then other images, segmentations and meshes, each in the order they came', () => {
+    const state = initLayerState([pial, pet, aseg, t1, brain, t2]);
+    expect(urls(state)).toEqual([t1, t2, pet, brain, aseg, pial].map((layer) => layer.url));
+    expect(opacity(state, t1)).toBe(1); // the first one shown, not the first one dropped
+    expect(opacity(state, pial)).toBe(0.6);
+  });
+
+  it('is below the other images for a segmentation without anatomy', () => {
+    expect(urls(initLayerState([aseg, brain, pet]))).toEqual([brain.url, pet.url, aseg.url]);
+  });
+
+  it('is on top for anatomy added later, making what was on top transparent', () => {
+    const state = append(initLayerState([aseg]), t1);
+    expect(urls(state)).toEqual([t1.url, aseg.url]);
+    expect([opacity(state, t1), opacity(state, aseg)]).toEqual([1, 0.6]);
+    expect(urls(append(initLayerState([t1, aseg]), pet))).toEqual([t1.url, pet.url, aseg.url]);
+  });
+
+  it("keeps the user's own order of the layers already there", () => {
+    const reordered = layerReducer(initLayerState([t1, aseg]), {
+      type: REORDER,
+      urls: [aseg.url, t1.url],
+    });
+    expect(urls(append(reordered, t2))).toEqual([aseg.url, t1.url, t2.url]);
+  });
+
+  it("keeps a scene's order", () => {
+    const inScene = [aseg, t1].map((layer) => ({ ...layer, initialSettings: { opacity: 0.5 } }));
+    expect(urls(initLayerState(inScene))).toEqual([aseg.url, t1.url]);
+  });
+});
+
 describe('REMOVE_LAYERS', () => {
   it('removes entries by url, layer and settings together', () => {
     const state = layerReducer(initLayerState([mri, pet]), {

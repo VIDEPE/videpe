@@ -44,7 +44,7 @@
 //   settings — how to show it: what the user changes on the card. Created by
 //              getInitialLayerSettings, e.g.
 //                { url, visible: true, expanded: false, opacity: 0.6, colormap: 'gray', invert: false,
-//                  showColorbar: false, cal_min: 0, cal_max: 1, meshXRay: 0.75,
+//                  showColorbar: false, cal_min: 0, cal_max: 1, meshXRay: 0.3,
 //                  nodeScale: 4, edgeScale: 0.5 }
 //              plus `isEsiVolume` (ESI only: Connectome/Volume toggle) and
 //              `electrodeDisplayMode` (electrodes only: 'none' / 'voltage' / a metric name).
@@ -66,7 +66,7 @@ import {
 // ─── Action types ───────────────────────────────────────────────────────────────
 // The `type` of each action passed to dispatchLayers — every way the layer state can change.
 export const LOAD_FILE_LAYERS = 'LOAD_FILE_LAYERS'; // { layers } — replace all file layers, keep electrode/ESI
-export const APPEND_FILE_LAYERS = 'APPEND_FILE_LAYERS'; // { layers } — add file layers after the existing ones
+export const APPEND_FILE_LAYERS = 'APPEND_FILE_LAYERS'; // { layers } — add file layers to the existing ones (see placeNewLayers)
 export const REMOVE_LAYERS = 'REMOVE_LAYERS'; // { urls }
 export const SYNC_GENERATED_LAYER = 'SYNC_GENERATED_LAYER'; // { url, layer, initialSettings } — make a generated layer's entry match `layer`: add (with a scene's initialSettings, if any) / replace / (layer null) remove
 export const REORDER = 'REORDER'; // { urls } — new display order
@@ -143,6 +143,34 @@ function makeEntries(layers, startIndex, state, entriesForXRay) {
     const [settings] = getInitialLayerSettings([layer], startIndex + i, isEsiVolumeMode, meshXRay);
     return { url: layer.url, layer, settings: { ...settings, ...layer.initialSettings } };
   });
+}
+
+/**
+ * Puts new layers among the ones already there: anatomy first, then the other images, then
+ * segmentations, then meshes. NiiVue draws the first image as the background, and a segmentation
+ * there gives everything around the head a color. Only where layers start: the ones already there
+ * keep their order, as the user may have changed it, and a scene's layers are in the order it saved.
+ *
+ * @param {Array} current - the layers already there, in card order.
+ * @param {Array} added - the new layers.
+ * @returns {Array} all layers, in their new order.
+ */
+function placeNewLayers(current, added) {
+  if (added.some((layer) => layer.initialSettings)) return [...current, ...added]; // from a scene
+  // A layer's place in the list, lowest number on top: 0 = anatomy, 1 = other images (PET, CT, ESI,
+  // unknown types), 2 = segmentations, 3 = meshes and connectomes
+  const rankOf = (layer) => {
+    if (!isImageVolumeLayer(layer)) return 3;
+    if (layer.type === 'DSEG') return 2;
+    return layer.type === 'ANAT' || layer.type === 'MRI' ? 0 : 1;
+  };
+  const placed = [...current];
+  for (const layer of added) {
+    // After the last one that goes before it, or on top when there's none (findLastIndex gives -1)
+    const before = placed.findLastIndex((other) => rankOf(other) <= rankOf(layer));
+    placed.splice(before + 1, 0, layer);
+  }
+  return placed;
 }
 
 /**
@@ -232,13 +260,24 @@ export function layerReducer(state, action) {
       // Electrode/ESI entries aren't part of the `layers` prop — keep them, with their settings.
       const kept = state.entries.filter((entry) => isGeneratedLayerUrl(entry.url));
       // New file layers start at index 0, so the first one is fully opaque again.
-      const fileEntries = makeEntries(action.layers, 0, state, kept);
+      const fileEntries = makeEntries(placeNewLayers([], action.layers), 0, state, kept);
       return withEntries(state, shareSceneMeshXRay([...fileEntries, ...kept], action.layers));
     }
 
     case APPEND_FILE_LAYERS: {
-      const added = makeEntries(action.layers, state.entries.length, state, state.entries);
-      return withEntries(state, shareSceneMeshXRay([...state.entries, ...added], action.layers));
+      const makeEntry = (layer, index) => makeEntries([layer], index, state, state.entries)[0];
+      const entries = placeNewLayers(selectOrderedLayers(state), action.layers).map(
+        (layer, index) => {
+          const entry = selectEntry(state, layer.url);
+          if (!entry) return makeEntry(layer, index);
+          // No longer the first image: not opaque any more, or it would cover the new one
+          const wasFirst = entry === state.entries[0] && isImageVolumeLayer(layer);
+          if (!wasFirst || index === 0 || entry.settings.opacity < 1) return entry;
+          const { opacity } = makeEntry(layer, index).settings;
+          return { ...entry, settings: { ...entry.settings, opacity } };
+        }
+      );
+      return withEntries(state, shareSceneMeshXRay(entries, action.layers));
     }
 
     case REMOVE_LAYERS: {

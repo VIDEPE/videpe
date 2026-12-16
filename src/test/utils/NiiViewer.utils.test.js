@@ -401,10 +401,10 @@ describe('getSavedLayerSettings', () => {
       { url: ESI_LAYER_URL, kind: 'connectome' },
       { isEsiVolume: false }
     );
-    expect(esiConnectome).toMatchObject({ isEsiVolume: false, cal_min: 0.01, cal_max: 1 });
+    expect(esiConnectome).toMatchObject({ isEsiVolume: false, cal_min: 0.4, cal_max: 1 });
     expect(esiConnectome).not.toHaveProperty('colormap');
     const esiVolume = settingsFor({ url: ESI_LAYER_URL, kind: 'volume' }, { isEsiVolume: true });
-    expect(esiVolume).toMatchObject({ isEsiVolume: true, cal_min: 0.01 });
+    expect(esiVolume).toMatchObject({ isEsiVolume: true, cal_min: 0.4 });
     expect(esiVolume).toHaveProperty('colormap');
   });
 
