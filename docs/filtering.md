@@ -59,7 +59,7 @@ Rules that decide which global filters a row gets:
 
 ## Filter design
 
-Coefficients come from the [fili](https://github.com/markert/fili.js) library and are applied in `applyFilterSections`.
+Coefficients come from the [fili](https://github.com/markert/fili.js) library and are applied in `filterBothDirections`. That uses its own filter loop (`filterOneDirection`) instead of fili's `filtfilt`, because it's faster; the tests check that both give exactly the same values.
 
 | Filter    | Design                                    | Why                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | --------- | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -103,17 +103,18 @@ The limit of 4 is based on these timings, with a high-pass, low-pass and notch o
 
 | Workers | 32 channels, 256 Hz, 310 s | 128 channels, 1000 Hz, 262 s |
 | ------- | -------------------------- | ---------------------------- |
-| 1       | 276 ms                     | 3101 ms                      |
-| 2       | 199 ms                     | 1797 ms                      |
-| 3       | 173 ms                     | 1640 ms                      |
-| 4       | 160 ms                     | 1739 ms                      |
-| 6       | 174 ms                     | 1423 ms                      |
-| 8       | 181 ms                     | 1440 ms                      |
-| 11      | 231 ms                     | 1354 ms                      |
+| None    | 149 ms                     | 1725 ms                      |
+| 1       | 160 ms                     | 1230 ms                      |
+| 2       | 113 ms                     | 812 ms                       |
+| 3       | 104 ms                     | 718 ms                       |
+| 4       | 107 ms                     | 718 ms                       |
+| 6       | 120 ms                     | 743 ms                       |
+| 8       | 141 ms                     | 750 ms                       |
+| 11      | 154 ms                     | 797 ms                       |
 
-Most of the gain comes from the second worker. Above 4, the large recording gets at most about 20% faster, while the small one gets slower, because every worker has to start and load the filter code on each run. More workers also take more memory: each one holds its own copy of a row and its own taper window.
+"None" is the main-thread implementation, including its pauses. Most of the gain comes from the second worker, and above 4 both recordings get slower again: every worker has to start and load the filter code on each run. More workers also take more memory: each one holds its own copy of a row and its own taper window.
 
-These are medians of 3 runs on one laptop (Intel i5-1345U, 2 fast and 8 slower cores), measured in Node with a simplified copy of the worker pool, so they show the trend rather than exact times in the browser. A computer with more fast cores may gain more from extra workers; this hasn't been measured.
+These are medians of 5 runs on one laptop (Intel i5-1345U, 2 fast and 8 slower cores), measured in Node with a simplified copy of the worker pool, so they show the trend rather than exact times in the browser. A computer with more fast cores may gain more from extra workers; this hasn't been measured.
 
 ## Filtering for the topography, connectome and ESI
 

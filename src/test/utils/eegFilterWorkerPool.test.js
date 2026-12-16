@@ -259,6 +259,6 @@ describe('filterRowSamples', () => {
       getTukeyWindow(samples.length + fs, 0.1)
     );
 
-    expect(Array.from(filterRowSamples(samples, row, fs))).toEqual(expected);
+    expect(filterRowSamples(samples, row, fs)).toEqual(expected);
   });
 });

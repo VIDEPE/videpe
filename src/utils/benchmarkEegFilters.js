@@ -1,4 +1,4 @@
-import { buildFilterSections, applyFilterSections } from './eegFilters.js';
+import { buildFilterSections, filterBothDirections } from './eegFilters.js';
 import { median } from './arrayAndMatrixMathUtils.js';
 
 // --- Benchmarks ---
@@ -42,17 +42,17 @@ const lookupMs = timeit('cache.get(key)', () => cache.get('1|40|50'), 200);
 
 console.log(`  -> building is ~${(buildMs / lookupMs).toFixed(0)}x slower than a cache hit`);
 
-// --- Test 2: applyFilterSections on a realistically-sized buffer ---
+// --- Test 2: filterBothDirections on a realistically-sized buffer ---
 // useEegBuffer keeps ~N_BUFFER_WINDOWS (15) window-sizes of margin loaded per side — this
 // approximates that total buffered length, to put Test 1's numbers in context against the
 // actual per-row cost once filtering (not just coefficient design) is included.
-console.log('\n=== Test 2: applyFilterSections on a realistic buffer (context for Test 1) ===');
+console.log('\n=== Test 2: filterBothDirections on a realistic buffer (context for Test 1) ===');
 const bufferLen = 80000;
 const samples = Array.from({ length: bufferLen }, (_, i) => Math.sin(i * 0.01));
 const sections = buildFilterSections(fs, 1, 40, 50);
 const filterMs = timeit(
-  `applyFilterSections (${bufferLen} samples, no window)`,
-  () => applyFilterSections(samples, sections),
+  `filterBothDirections (${bufferLen} samples, no window)`,
+  () => filterBothDirections(samples, sections),
   10
 );
 
@@ -105,8 +105,8 @@ console.log(
 //   cache.get(key): 0.0001ms median over 200 runs
 //   -> building is ~53x slower than a cache hit
 
-// === Test 2: applyFilterSections on a realistic buffer (context for Test 1) ===
-//   applyFilterSections (80000 samples, no window): 9.6342ms median over 10 runs
+// === Test 2: filterBothDirections on a realistic buffer (context for Test 1) ===
+//   filterBothDirections (80000 samples, no window): 9.6342ms median over 10 runs
 //   -> buildFilterSections is only ~0.055% of one row's actual filtering cost
 
 // === Test 3: total coefficient-build cost across a 200-row montage ===

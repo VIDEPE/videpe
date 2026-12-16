@@ -32,5 +32,5 @@ export function filterRowSamples(samples, row, fs) {
     window = cachedWindow;
   }
 
-  return Float64Array.from(applyMontageRowFilter(samples, row, fs, window));
+  return applyMontageRowFilter(samples, row, fs, window);
 }
