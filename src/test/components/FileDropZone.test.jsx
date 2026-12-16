@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, createEvent, fireEvent, waitFor, within } from '@testing-library/react';
 import { zipSync, strToU8 } from 'fflate';
 import toast from 'react-hot-toast';
 import { FileDropZone } from '@/components/FileDropZone';
@@ -149,6 +149,17 @@ describe('FileDropZone — drop interactions', () => {
     fireEvent.dragOver(getZone());
     expect(getZone().className).toContain('border-solid');
     expect(getZone().className).toContain('border-primary');
+  });
+
+  it('keeps the solid border while dragging over the text inside the zone', () => {
+    const zone = renderZone().container.firstChild;
+    const label = screen.getByText('Drop EEG files');
+    fireEvent.dragOver(zone);
+    // Moving onto a child: the browser sends a dragleave for the zone, naming the child
+    const leave = createEvent.dragLeave(zone);
+    Object.defineProperty(leave, 'relatedTarget', { value: label });
+    fireEvent(zone, leave);
+    expect(zone).toHaveClass('border-solid', 'border-primary');
   });
 
   it('restores dashed border and default colour when drag leaves', () => {
@@ -331,23 +342,31 @@ describe('FileDropZone — reading a large drop', () => {
   });
 
   it('shows the number of files found while the folder is still being listed', async () => {
-    // Lists one file, then never finishes the next folder
-    const stuck = { ...dirEntry('study/b', []), createReader: () => ({ readEntries: () => {} }) };
+    // Lists one file, then only finishes the next folder once finish() is called
+    let finish;
+    const readEntries = (resolve) => {
+      finish = () => resolve([]);
+    };
+    const stuck = { ...dirEntry('study/b', []), createReader: () => ({ readEntries }) };
     renderZone();
     fireEvent.drop(screen.getByText('Drop EEG files').parentElement, {
       dataTransfer: dropOf(dirEntry('study', [fileEntry('study/rec.edf'), stuck])),
     });
     await getSpinner();
     expect(screen.getByText('Looking for files: 1 found')).toBeInTheDocument();
+    finish(); // an unfinished read would block the zones of the next tests
+    await waitFor(() => expect(onFiles).toHaveBeenCalledOnce());
   });
 
   it('keeps the children (status LEDs) of the compact zone next to the spinner', async () => {
-    const { folder } = makeSlowFolder();
+    const { folder, finish } = makeSlowFolder();
     renderZone({ compact: true, children: <span>LEDs</span> });
     fireEvent.drop(screen.getByText('LEDs').parentElement, { dataTransfer: dropOf(folder) });
     await getSpinner();
     expect(screen.getByText('LEDs')).toBeInTheDocument();
     expect(screen.getByText('Reading files: 1 of 2')).toBeInTheDocument();
+    finish();
+    await waitFor(() => expect(onFiles).toHaveBeenCalledOnce());
   });
 
   it('ignores another drop and clicks while reading', async () => {
@@ -367,6 +386,77 @@ describe('FileDropZone — reading a large drop', () => {
     await settle();
     expect(onFiles).toHaveBeenCalledOnce();
     expect(receivedNames()).toEqual(['rec.eeg', 'rec.vhdr']);
+  });
+
+  it('ignores drops and clicks on the other zones too, until it is done', async () => {
+    const clickSpy = vi.spyOn(HTMLInputElement.prototype, 'click');
+    const { folder, finish } = makeSlowFolder();
+    const zone = renderZone().container.firstChild;
+    const onOtherFiles = vi.fn();
+    const other = renderZone({ onFiles: onOtherFiles }).container.firstChild;
+    const otherDrop = { dataTransfer: dropOf(fileEntry('other.edf')) };
+
+    fireEvent.drop(zone, { dataTransfer: dropOf(folder) });
+    fireEvent.dragOver(other, otherDrop);
+    expect(other.className).not.toContain('border-solid'); // not shown as a place to drop
+    fireEvent.drop(other, otherDrop);
+    fireEvent.click(other);
+    fireEvent.click(within(other).getByRole('button', { name: /choose a folder/i }));
+    expect(clickSpy).not.toHaveBeenCalled();
+    clickSpy.mockRestore();
+
+    await getSpinner();
+    finish();
+    await waitFor(() => expect(onFiles).toHaveBeenCalledOnce());
+    await settle();
+    expect(onOtherFiles).not.toHaveBeenCalled();
+
+    fireEvent.drop(other, otherDrop);
+    await waitFor(() => expect(onOtherFiles).toHaveBeenCalledOnce());
+  });
+
+  it('has a solid primary border and a busy pointer from the drop until it is done', async () => {
+    const { folder, finish } = makeSlowFolder();
+    const zone = renderZone().container.firstChild;
+    fireEvent.drop(zone, { dataTransfer: dropOf(folder) });
+    // right away, before the spinner shows, and without the fill of dragging over
+    expect(zone).toHaveClass('border-solid', 'border-primary', 'cursor-progress');
+    expect(zone).not.toHaveClass('bg-primary/10');
+    await getSpinner();
+    expect(zone).toHaveClass('border-solid', 'border-primary', 'cursor-progress');
+
+    finish();
+    await waitFor(() => expect(zone).toHaveClass('border-dashed', 'cursor-pointer'));
+  });
+
+  it('dims the other zones while the spinner shows, but not the zone with the spinner', async () => {
+    const { folder, finish } = makeSlowFolder();
+    const zone = renderZone().container.firstChild;
+    const other = renderZone().container.firstChild;
+
+    fireEvent.drop(zone, { dataTransfer: dropOf(folder) });
+    expect(other).not.toHaveClass('opacity-40'); // not yet: a small drop doesn't make it flash
+    await getSpinner();
+    expect(other).toHaveClass('opacity-40', 'cursor-not-allowed');
+    expect(zone).not.toHaveClass('opacity-40');
+
+    finish();
+    await waitFor(() => expect(other).not.toHaveClass('opacity-40'));
+    expect(other).toHaveClass('cursor-pointer');
+    expect(zone).not.toHaveClass('opacity-40');
+  });
+
+  it('keeps the children (status LEDs) of a dimmed compact zone at full strength', async () => {
+    const { folder, finish } = makeSlowFolder();
+    const zone = renderZone().container.firstChild;
+    renderZone({ compact: true, label: 'Drop more', children: <span>LEDs</span> });
+
+    fireEvent.drop(zone, { dataTransfer: dropOf(folder) });
+    await getSpinner();
+    expect(screen.getByText('Drop more').closest('.opacity-40')).not.toBeNull();
+    expect(screen.getByText('LEDs').closest('.opacity-40')).toBeNull();
+    finish();
+    await waitFor(() => expect(onFiles).toHaveBeenCalledOnce());
   });
 });
 

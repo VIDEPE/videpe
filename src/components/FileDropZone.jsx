@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, useSyncExternalStore } from 'react';
 import { Upload, FileCheck } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { LoadingSpinner } from '@/components/LoadingSpinner';
@@ -9,6 +9,32 @@ import { cn } from '@/utils/utils';
 const SPINNER_DELAY = 200;
 // How often the progress is updated on screen, in ms
 const PROGRESS_INTERVAL = 100;
+
+// --- State shared by all drop zones ---
+// The variables below are outside the component, so all zones share them, like a noticeboard.
+// Example with zones A, B, C and D, and a large folder dropped on A:
+// 1. Zone A sets isReadingDrop: all zones now ignore drops and clicks.
+// 2. Zone A shows its spinner and puts its id on the board: spinnerZoneId = A.
+// 3. Zone A calls all listeners, so every zone looks at the board again. B, C and D see an id that
+//    isn't theirs and dim; A sees its own id and doesn't.
+// 4. Zone A is done and clears both: all zones are back to normal.
+
+// true while any zone reads a drop
+let isReadingDrop = false;
+
+// The id of the zone that shows the spinner, or null
+let spinnerZoneId = null;
+// One per zone: React doesn't notice when a variable changes, so calling these makes it look again
+const spinnerListeners = new Set();
+const getSpinnerZoneId = () => spinnerZoneId;
+const setSpinnerZoneId = (id) => {
+  spinnerZoneId = id;
+  spinnerListeners.forEach((listener) => listener());
+};
+const subscribeToSpinner = (listener) => {
+  spinnerListeners.add(listener);
+  return () => spinnerListeners.delete(listener); // called by React when the zone is removed
+};
 
 // What the zone says while a drop is read (see expandDroppedFiles' onProgress)
 function getProgressText({ step, count, total, name }) {
@@ -33,33 +59,51 @@ export const FileDropZone = ({
   const folderInputRef = useRef(null); // hidden folder input: opened by the "choose a folder" button
 
   const [isDraggingOver, setIsDraggingOver] = useState(false);
-  const [progress, setProgress] = useState(null); // of the drop being read, or null
-  const isReadingRef = useRef(false); // a drop is being read: other drops and clicks are ignored
+  const [isReading, setIsReading] = useState(false); // this zone is reading a drop
+  const [progress, setProgress] = useState(null); // of that drop, or null until the spinner shows
+
+  // Dimmed while another zone shows the spinner (see the shared state at the top)
+  const [zoneId] = useState(() => Symbol('drop zone')); // unique for each zone, made once
+  const currentSpinnerZoneId = useSyncExternalStore(subscribeToSpinner, getSpinnerZoneId);
+  const isDimmed = currentSpinnerZoneId !== null && currentSpinnerZoneId !== zoneId;
 
   const handleDragOver = (e) => {
     e.preventDefault();
+    if (isReadingDrop) {
+      e.dataTransfer.dropEffect = 'none'; // the "can't drop here" cursor
+      return;
+    }
     setIsDraggingOver(true);
   };
 
-  const handleDragLeave = () => setIsDraggingOver(false);
+  const handleDragLeave = (e) => {
+    // Also fires when moving onto the text or icon inside the zone, which isn't leaving it
+    if (e.currentTarget.contains(e.relatedTarget)) return;
+    setIsDraggingOver(false);
+  };
 
   // Expands dropped/picked files, folders and zips, then hands them to onFiles in one call
   const handleSources = async (sources) => {
-    if (isReadingRef.current) return;
-    isReadingRef.current = true;
+    if (isReadingDrop) return;
+    isReadingDrop = true; // blocks all zones
+    setIsReading(true); // this zone's own look
     // Progress comes in per file, thousands for a dataset: only the latest is shown now and then
     let latest = { step: 'finding', count: 0 };
     const startTime = performance.now();
     const timer = setInterval(() => {
-      if (performance.now() - startTime >= SPINNER_DELAY) setProgress(latest);
+      if (performance.now() - startTime < SPINNER_DELAY) return;
+      setProgress(latest);
+      setSpinnerZoneId(zoneId); // dims the other zones
     }, PROGRESS_INTERVAL);
     const onProgress = (newProgress) => {
       latest = newProgress;
     };
     const { items, errors } = await expandDroppedFiles(sources, { onProgress }).finally(() => {
       clearInterval(timer);
+      setIsReading(false);
       setProgress(null);
-      isReadingRef.current = false;
+      setSpinnerZoneId(null);
+      isReadingDrop = false;
     });
     // one toast.error per error, naming it (test: the message contains e.g. 'broken.zip')
     errors.forEach((err) => {
@@ -94,18 +138,26 @@ export const FileDropZone = ({
   return (
     <div
       className={cn(
-        'border-2 cursor-pointer transition-colors group', // group for linking hover styles to children (=<Upload> icon)
+        'border-2 transition-[color,background-color,border-color,opacity]',
+        isDimmed ? 'cursor-not-allowed' : isReading ? 'cursor-progress' : 'cursor-pointer group', // group for linking hover styles to children (=<Upload> icon)
         compact
           ? 'rounded-sm flex flex-row items-center gap-2 px-3 py-1.5 mx-1 overflow-hidden' // overflow-hidden clips the icon/label at the border so nothing bleeds past it when the panel is narrow
           : 'rounded-xl flex-1 flex flex-col items-center text-center justify-center gap-3 p-2',
         isDraggingOver
           ? 'border-solid border-primary bg-primary/10'
-          : hasPending
-            ? 'border-dashed border-alert bg-background'
-            : 'border-dashed border-border hover:border-primary/70 bg-background',
+          : isReading
+            ? 'border-solid border-primary bg-background' // solid: no place to drop now
+            : hasPending
+              ? 'border-dashed border-alert bg-background'
+              : cn(
+                  'border-dashed border-border bg-background',
+                  !isDimmed && 'hover:border-primary/70'
+                ),
+        // The compact zone dims its border and label only, so its children (status LEDs) stay readable
+        isDimmed && (compact ? 'border-border/40' : 'opacity-40'),
         className
       )}
-      onClick={() => !isReadingRef.current && inputRef.current?.click()} // Trigger file dialog on click in the <input> element below. (?.) is to safely do nothing if inputRef.current is null (e.g., before the component mounts).
+      onClick={() => !isReadingDrop && inputRef.current?.click()} // Trigger file dialog on click in the <input> element below. (?.) is to safely do nothing if inputRef.current is null (e.g., before the component mounts).
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
@@ -116,7 +168,12 @@ export const FileDropZone = ({
               wrapping the icon+label in their own centered flex-1 keeps them centered in
               the remaining space instead of being centered together with children. */}
           {children}
-          <div className="flex-1 min-w-0 flex items-center justify-center gap-2">
+          <div
+            className={cn(
+              'flex-1 min-w-0 flex items-center justify-center gap-2 transition-opacity',
+              isDimmed && 'opacity-40'
+            )}
+          >
             {progress ? (
               <div data-testid="drop-loading-spinner" className="shrink-0">
                 <LoadingSpinner className="h-4 w-4 border-2" />
@@ -207,10 +264,13 @@ export const FileDropZone = ({
                 files (zips included), this button opens the folder picker instead */}
             <button
               type="button"
-              className="underline hover:text-primary cursor-pointer"
+              className={cn(
+                'underline',
+                isDimmed ? 'cursor-not-allowed' : 'hover:text-primary cursor-pointer'
+              )}
               onClick={(e) => {
                 e.stopPropagation(); // don't also trigger the zone's click (the file picker)
-                folderInputRef.current?.click();
+                if (!isReadingDrop) folderInputRef.current?.click();
               }}
             >
               choose a folder
