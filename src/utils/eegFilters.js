@@ -1,4 +1,4 @@
-import { DEFAULT_GLOBAL_FILTERS } from '@/utils/channelTypes';
+import { DEFAULT_GLOBAL_FILTERS } from './channelTypes.js'; // relative, so benchmarkEegFilters.js runs in plain Node
 import Fili from 'fili';
 
 /**

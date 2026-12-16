@@ -101,20 +101,20 @@ console.log(
 );
 
 // === Test 1: buildFilterSections vs. Map cache lookup (single call) ===
-//   buildFilterSections(fs, 1, 40, 50): 0.0053ms median over 200 runs
-//   cache.get(key): 0.0001ms median over 200 runs
-//   -> building is ~53x slower than a cache hit
+//   buildFilterSections(fs, 1, 40, 50): 0.0103ms median over 200 runs
+//   cache.get(key): 0.0003ms median over 200 runs
+//   -> building is ~34x slower than a cache hit
 
 // === Test 2: filterBothDirections on a realistic buffer (context for Test 1) ===
-//   filterBothDirections (80000 samples, no window): 9.6342ms median over 10 runs
-//   -> buildFilterSections is only ~0.055% of one row's actual filtering cost
+//   filterBothDirections (80000 samples, no window): 4.1048ms median over 10 runs
+//   -> buildFilterSections is only ~0.251% of one row's actual filtering cost
 
 // === Test 3: total coefficient-build cost across a 200-row montage ===
-//   build fresh x200 (all unique settings — worst case for a cache): 1.0869ms median over 20 runs
-//   build fresh x200 (identical settings — cache would help most here): 1.0121ms median over 20 runs
-//   cached lookup x200 (identical settings, one real build then 199 hits): 0.0125ms median over 20 runs
-//   -> for comparison, actually filtering 200 rows at this buffer size would cost ~1.93s total
+//   build fresh x200 (all unique settings — worst case for a cache): 1.1539ms median over 20 runs
+//   build fresh x200 (identical settings — cache would help most here): 0.9542ms median over 20 runs
+//   cached lookup x200 (identical settings, one real build then 199 hits): 0.0110ms median over 20 runs
+//   -> for comparison, actually filtering 200 rows at this buffer size would cost ~0.82s total
 //
-// Conclusion: a coefficient cache saves ~1ms out of a ~2s total per-buffer-load filtering cost
+// Conclusion: a coefficient cache saves ~1ms out of a ~0.8s total per-buffer-load filtering cost
 // for a large montage — not worth the added complexity (keying, invalidation, threading a cache
 // through every call site). buildFilterSections inline, every call, is fine as-is.
