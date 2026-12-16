@@ -53,10 +53,10 @@ If you use one of these files in your work, please cite FieldTrip:
 
 These files are sourced from [Brainstorm](https://neuroimage.usc.edu/brainstorm/), an open-source MATLAB application for MEG and EEG analysis, from its default EEG caps on the Colin27 template head, in its `defaults/eeg/Colin27` folder:
 
-| File                              | Brainstorm original                                                                                                                               |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| template_ANT_Waveguard128.tsv     | [`channel_ANT_Waveguard_128.mat`](https://github.com/brainstorm-tools/brainstorm3/blob/master/defaults/eeg/Colin27/channel_ANT_Waveguard_128.mat) |
-| template_ANT_Waveguard256.tsv     | [`channel_ANT_Waveguard_256.mat`](https://github.com/brainstorm-tools/brainstorm3/blob/master/defaults/eeg/Colin27/channel_ANT_Waveguard_256.mat) |
+| File                          | Brainstorm original                                                                                                                               |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| template_ANT_Waveguard128.tsv | [`channel_ANT_Waveguard_128.mat`](https://github.com/brainstorm-tools/brainstorm3/blob/master/defaults/eeg/Colin27/channel_ANT_Waveguard_128.mat) |
+| template_ANT_Waveguard256.tsv | [`channel_ANT_Waveguard_256.mat`](https://github.com/brainstorm-tools/brainstorm3/blob/master/defaults/eeg/Colin27/channel_ANT_Waveguard_256.mat) |
 
 - **Licence:** [GPL3](https://github.com/brainstorm-tools/brainstorm3/blob/master/LICENSE)
 
@@ -70,3 +70,16 @@ All files:
 If you use one of these files in your work, please cite Brainstorm:
 
 > Tadel F, Baillet S, Mosher JC, Pantazis D, Leahy RM. Brainstorm: A User-Friendly Application for MEG/EEG Analysis. Comput Intell Neurosci. 2011;2011:879716. [doi:10.1155/2011/879716](https://doi.org/10.1155/2011/879716)
+
+## template_ANT_Waveguard_net128.tsv
+
+This file is for the 128-channel equidistant saline net from ANT (Waveguard Net, NA-271). It is not one of Brainstorm's default caps. Positions are in mm, with x to the right ear and y to the nose, like the other templates here.
+
+- **Source:** 3D electrode positions provided by the engineers at Campus Biotech.
+- **Licence:** N/A
+
+The electrodes differ slightly from template_ANT_Waveguard128.tsv: the net has `LL14` and `RR14`, which that template doesn't, and has no `Z14`. `Z7` is on the physical net but not in this file, because it isn't in the net's recorded channels. It may be the reference electrode, but this hasn't been confirmed.
+
+### Changes from the original
+
+- **x flipped:** The original had x pointing to the left ear, which would mirror the topography, so the sign of every x value was changed. y and z are unchanged.
