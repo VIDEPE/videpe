@@ -57,7 +57,6 @@ These files are sourced from [Brainstorm](https://neuroimage.usc.edu/brainstorm/
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
 | template_ANT_Waveguard128.tsv     | [`channel_ANT_Waveguard_128.mat`](https://github.com/brainstorm-tools/brainstorm3/blob/master/defaults/eeg/Colin27/channel_ANT_Waveguard_128.mat) |
 | template_ANT_Waveguard256.tsv     | [`channel_ANT_Waveguard_256.mat`](https://github.com/brainstorm-tools/brainstorm3/blob/master/defaults/eeg/Colin27/channel_ANT_Waveguard_256.mat) |
-| template_ANT_Waveguard_net128.tsv | [`Brainstorm Colin27 EEG caps`](https://github.com/brainstorm-tools/brainstorm3/tree/master/defaults/eeg/Colin27) |
 
 - **Licence:** [GPL3](https://github.com/brainstorm-tools/brainstorm3/blob/master/LICENSE)
 
