@@ -2,7 +2,8 @@
 // main thread stays free. Only used by filterMontageRows (eegViewerUtils.js), which decides between
 // these workers and filtering on the main thread.
 
-// Upper limit, also on computers with more cores: each worker holds its own copy of a row
+// Upper limit, also on computers with more cores. More workers gained little on a large recording and
+// made a small one slower, see "Number of workers" in docs/filtering.md for the timings
 const MAX_FILTER_WORKERS = 4;
 
 /**

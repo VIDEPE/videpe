@@ -95,6 +95,26 @@ Per buffered stretch of the recording, `EegViewer` runs:
 
 Filtering re-runs when the data, the display rows or the reference series change. Because the resolved filter values are part of the display rows, changing a global filter or a row's own filter re-filters too.
 
+### Number of workers
+
+`getWorkerCount` (`src/utils/eegFilterWorkerPool.js`) starts at most 4 workers (`MAX_FILTER_WORKERS`), and never more than the number of filtered rows or the computer's cores minus one, which keeps a core free for the main thread. A computer with 1 or 2 cores therefore uses 1 worker, and one with 4 cores uses 3.
+
+The limit of 4 is based on these timings, with a high-pass, low-pass and notch on every row:
+
+| Workers | 32 channels, 256 Hz, 310 s | 128 channels, 1000 Hz, 262 s |
+| ------- | -------------------------- | ---------------------------- |
+| 1       | 276 ms                     | 3101 ms                      |
+| 2       | 199 ms                     | 1797 ms                      |
+| 3       | 173 ms                     | 1640 ms                      |
+| 4       | 160 ms                     | 1739 ms                      |
+| 6       | 174 ms                     | 1423 ms                      |
+| 8       | 181 ms                     | 1440 ms                      |
+| 11      | 231 ms                     | 1354 ms                      |
+
+Most of the gain comes from the second worker. Above 4, the large recording gets at most about 20% faster, while the small one gets slower, because every worker has to start and load the filter code on each run. More workers also take more memory: each one holds its own copy of a row and its own taper window.
+
+These are medians of 3 runs on one laptop (Intel i5-1345U, 2 fast and 8 slower cores), measured in Node with a simplified copy of the worker pool, so they show the trend rather than exact times in the browser. A computer with more fast cores may gain more from extra workers; this hasn't been measured.
+
 ## Filtering for the topography, connectome and ESI
 
 The topography (3D mesh and matrix), the 3D connectome and ESI need one voltage per channel at the clicked time point, not traces. `useTimepointSnapshot` computes these with `filterChannelsAtSample` (`src/utils/eegFilters.js`), separately from the montage rows above.
