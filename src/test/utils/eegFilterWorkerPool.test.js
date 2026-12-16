@@ -6,6 +6,7 @@ import { filterMontageRows } from '@/utils/eegViewerUtils';
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe('filterRowsInWorkers', () => {
@@ -118,6 +119,85 @@ describe('filterRowsInWorkers', () => {
 
     await expect(promise).rejects.toMatchObject({ name: 'AbortError' });
     expect(workerTerminated).toBe(true);
+  });
+});
+
+describe('filterMontageRows when a worker fails', () => {
+  const FS = 100;
+  const channels = [1, 2].map((frequency) =>
+    Float32Array.from(
+      { length: 5 * FS },
+      (_, index) => 10 + Math.sin((2 * Math.PI * frequency * index) / FS)
+    )
+  );
+  const makeRow = (id, channelIndex, highPass) => ({
+    id,
+    channelIndex,
+    referenceIndex: null,
+    referenceMode: null,
+    highPass,
+    lowPass: null,
+    notch: null,
+  });
+  const rows = [makeRow('filtered', 0, 0.5), makeRow('unfiltered', 1, null)];
+
+  // What the original main-thread filtering gives; jsdom has no Worker, so that's what runs here
+  const getMainThreadResult = () => filterMontageRows(channels, rows, null, FS);
+
+  it('filters on the main thread when the worker file fails to load', async () => {
+    const expected = await getMainThreadResult();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    let workerTerminated = false;
+
+    // a file that can't be loaded gives an error event without a message
+    class UnloadableWorker {
+      postMessage() {
+        setTimeout(() => this.onerror({ preventDefault() {} }), 0);
+      }
+
+      terminate() {
+        workerTerminated = true;
+      }
+    }
+    vi.stubGlobal('Worker', UnloadableWorker);
+
+    const result = await filterMontageRows(channels, rows, null, FS);
+
+    expect(result).toEqual(expected);
+    expect(workerTerminated).toBe(true);
+    expect(warn).toHaveBeenCalledOnce();
+  });
+
+  it('filters on the main thread when a worker cannot be created', async () => {
+    const expected = await getMainThreadResult();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    class BlockedWorker {
+      constructor() {
+        throw new Error('Blocked by the Content Security Policy');
+      }
+    }
+    vi.stubGlobal('Worker', BlockedWorker);
+
+    expect(await filterMontageRows(channels, rows, null, FS)).toEqual(expected);
+  });
+
+  it('does not start filtering on the main thread when the run is aborted', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    class IdleWorker {
+      postMessage() {}
+
+      terminate() {}
+    }
+    vi.stubGlobal('Worker', IdleWorker);
+
+    const controller = new AbortController();
+    const promise = filterMontageRows(channels, rows, null, FS, { signal: controller.signal });
+    controller.abort();
+
+    await expect(promise).rejects.toMatchObject({ name: 'AbortError' });
+    expect(warn).not.toHaveBeenCalled();
   });
 });
 

@@ -24,8 +24,8 @@ function getWorkerCount(jobCount) {
  * results can be assembled in display order even when workers finish out of order.
  *
  * Each worker gets one row at a time and the next one when it's done. The workers are started for
- * this run only, and stopped when it finishes, fails or is aborted. There is no fallback here: if
- * one row or worker fails, the whole run rejects.
+ * this run only, and stopped when it finishes, fails or is aborted. If one row or
+ * worker fails, the whole run rejects and filterMontageRows filters on the main thread instead.
  *
  * @param {{ index: number, row: object }[]} jobs - Rows that have at least one active filter.
  * @param {(job: { index: number, row: object }) => ArrayLike<number>} getSamples - Derives a
