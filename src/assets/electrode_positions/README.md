@@ -53,10 +53,11 @@ If you use one of these files in your work, please cite FieldTrip:
 
 These files are sourced from [Brainstorm](https://neuroimage.usc.edu/brainstorm/), an open-source MATLAB application for MEG and EEG analysis, from its default EEG caps on the Colin27 template head, in its `defaults/eeg/Colin27` folder:
 
-| File                          | Brainstorm original                                                                                                                               |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| template_ANT_Waveguard128.tsv | [`channel_ANT_Waveguard_128.mat`](https://github.com/brainstorm-tools/brainstorm3/blob/master/defaults/eeg/Colin27/channel_ANT_Waveguard_128.mat) |
-| template_ANT_Waveguard256.tsv | [`channel_ANT_Waveguard_256.mat`](https://github.com/brainstorm-tools/brainstorm3/blob/master/defaults/eeg/Colin27/channel_ANT_Waveguard_256.mat) |
+| File                              | Brainstorm original                                                                                                                               |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| template_ANT_Waveguard128.tsv     | [`channel_ANT_Waveguard_128.mat`](https://github.com/brainstorm-tools/brainstorm3/blob/master/defaults/eeg/Colin27/channel_ANT_Waveguard_128.mat) |
+| template_ANT_Waveguard256.tsv     | [`channel_ANT_Waveguard_256.mat`](https://github.com/brainstorm-tools/brainstorm3/blob/master/defaults/eeg/Colin27/channel_ANT_Waveguard_256.mat) |
+| template_ANT_Waveguard_net128.tsv | [`Brainstorm Colin27 EEG caps`](https://github.com/brainstorm-tools/brainstorm3/tree/master/defaults/eeg/Colin27) |
 
 - **Licence:** [GPL3](https://github.com/brainstorm-tools/brainstorm3/blob/master/LICENSE)
 

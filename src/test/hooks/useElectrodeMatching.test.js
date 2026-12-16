@@ -206,6 +206,17 @@ describe('useElectrodeMatching — bundled templates', () => {
     expect(result.current.standardTemplateId).toBe(expectedTemplateId);
     expect(result.current.matched).toHaveLength(names.length);
   });
+
+  it('picks the ANT Waveguard net 128 template for a full recording', () => {
+    const template = STANDARD_TEMPLATES.find(
+      ({ id }) => id === 'template_ANT_Waveguard_net128'
+    );
+    const names = template.electrodes.map(({ label }) => label);
+
+    const { result } = setup({ channelNames: names });
+    expect(result.current.standardTemplateId).toBe('template_ANT_Waveguard_net128');
+    expect(result.current.matched).toHaveLength(names.length);
+  });
 });
 
 describe('useElectrodeMatching — recording-type detection', () => {

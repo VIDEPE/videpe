@@ -26,6 +26,7 @@ A recording's channel names go through two separate lookups. Both compare names 
 | EGI 128: `E1`–`E128` or `1`–`128`                 | `template_EGI128_prefix_E` or `template_EGI128` | No, only None and CAR (common average reference) |
 | ANT Waveguard 128: `LE1`, `LL7`, `Z4`, ...        | `template_ANT_Waveguard128`                     | No, only None and CAR                            |
 | ANT Waveguard 256: `Z1L`, `L1Z`, `L7B`, ...       | `template_ANT_Waveguard256`                     | No, only None and CAR                            |
+| ANT Waveguard net 128: `LE1`, `LL14`, `RR14`, ... | `template_ANT_Waveguard_net128`                | No, only None and CAR                            |
 | SEEG                                              | None, load your own positions                   | No                                               |
 
 You can see the result in the EEG viewer: the Electrode Position status LED shows how many channels were matched, and the Montage dropdown lists what built-in montage templates are available. The Montage Editor (clicking the 'Montage' button) also shows per channel which have a position mapped.
@@ -124,13 +125,13 @@ As far as we know, raw EGI data uses 257 for the reference electrode, but the co
 
 `E1`–`E128` also exist in the 256 net, but at different positions, so the 256 map can't be reused. EGI 128 keeps only None and CAR until its montages have been verified.
 
-### Only the ANT Waveguard 128 and 256 caps are bundled
+### Only the ANT Waveguard 128, net 128, and 256 caps are bundled
 
-Brainstorm also has Waveguard 32 and 64 caps, but they use 10-10 names (`Fp1`, `Cz`, ...). Channel names alone can't tell them apart from any other 10-10 cap, and as the smallest templates with those names they would win most ties, replacing `standard_1020` and `fsaverage_1005` for ordinary 10-20 recordings. The 128 and 256 caps have names of their own (`LE1`, `Z1L`, ...), so a match really means that cap. Recordings from a Waveguard 32 or 64 cap get the generic positions, or the cap's positions when loaded as a position file.
+Brainstorm also has Waveguard 32 and 64 caps, but they use 10-10 names (`Fp1`, `Cz`, ...). Channel names alone can't tell them apart from any other 10-10 cap, and as the smallest templates with those names they would win most ties, replacing `standard_1020` and `fsaverage_1005` for ordinary 10-20 recordings. The 128, net 128, and 256 caps have names of their own (`LE1`, `LL14`, `Z1L`, ...), so a match really means that cap. Recordings from a Waveguard 32 or 64 cap get the generic positions, or the cap's positions when loaded as a position file.
 
 ### ANT Waveguard gets no montages yet
 
-The Waveguard 128 and 256 caps don't use 10-20 names, and no map from 10-20 names to their electrodes has been made and verified yet, so they keep only None and CAR.
+The Waveguard 128, net 128, and 256 caps don't use 10-20 names, and no map from 10-20 names to their electrodes has been made and verified yet, so they keep only None and CAR.
 
 ### SEEG gets no montage templates
 
