@@ -94,7 +94,9 @@ A dataset on a network drive can take a minute to read, as the browser makes a r
 
 On a dataset of 26,000 files on a network drive, this took reading from about 50 to 15 seconds. Sending many requests at the same time was tried as well, but wasn't faster.
 
-With "choose a folder" the browser reads the whole folder itself before VIDEPE gets the files, so this doesn't make that faster.
+While a drop is read, its drop zone shows a spinner with the progress: the files found so far, how many are read, or the zip being unpacked. Other drops and clicks on that zone are ignored until it's done.
+
+With "choose a folder" the browser reads the whole folder itself before VIDEPE gets the files. This doesn't make that faster, and no progress can be shown during it.
 
 ### The image limits
 

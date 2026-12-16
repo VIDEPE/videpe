@@ -341,6 +341,28 @@ describe('expandDroppedFiles — large datasets', () => {
   });
 });
 
+describe('expandDroppedFiles — progress', () => {
+  it('reports the files found, then how many of them are read, then the unpacking', async () => {
+    const onProgress = vi.fn();
+    await expandDroppedFiles(
+      [
+        dirEntry('study', [fileEntry('study/rec.vhdr'), fileEntry('study/rec.eeg')]),
+        makeZipFile('package.zip', { 'T1w.nii': 'data' }),
+      ],
+      { onProgress }
+    );
+    expect(onProgress.mock.calls.map(([progress]) => progress)).toEqual([
+      { step: 'finding', count: 1 },
+      { step: 'finding', count: 2 },
+      { step: 'finding', count: 3 },
+      { step: 'reading', count: 0, total: 3 },
+      { step: 'reading', count: 1, total: 3 },
+      { step: 'reading', count: 2, total: 3 },
+      { step: 'unpacking', name: 'package.zip' },
+    ]);
+  });
+});
+
 describe('expandDroppedFiles — reading order', () => {
   it('reads folder entries asynchronously, so a slow folder does not lose files', async () => {
     // readEntries answering after a delay, like a real (slow) disk

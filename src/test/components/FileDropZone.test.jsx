@@ -299,6 +299,77 @@ describe('FileDropZone — folders and zips', () => {
   });
 });
 
+describe('FileDropZone — reading a large drop', () => {
+  // A folder with two files, of which the second is only read once finish() is called
+  const makeSlowFolder = () => {
+    let finish;
+    const slow = {
+      ...fileEntry('study/rec.eeg'),
+      file: (resolve) => {
+        finish = () => resolve(makeFile('rec.eeg'));
+      },
+    };
+    const folder = dirEntry('study', [fileEntry('study/rec.vhdr'), slow]);
+    return { folder, finish: () => finish() };
+  };
+  const getSpinner = () => screen.findByTestId('drop-loading-spinner');
+
+  it('shows a spinner with the progress instead of the instructions, until it is done', async () => {
+    const { folder, finish } = makeSlowFolder();
+    renderZone();
+    fireEvent.drop(screen.getByText('Drop EEG files').parentElement, {
+      dataTransfer: dropOf(folder),
+    });
+    await getSpinner();
+    expect(screen.getByText('Reading files: 1 of 2')).toBeInTheDocument();
+    expect(screen.queryByText('Drop EEG files')).not.toBeInTheDocument();
+
+    finish();
+    await waitFor(() => expect(onFiles).toHaveBeenCalledOnce());
+    expect(await screen.findByText('Drop EEG files')).toBeInTheDocument();
+    expect(screen.queryByTestId('drop-loading-spinner')).not.toBeInTheDocument();
+  });
+
+  it('shows the number of files found while the folder is still being listed', async () => {
+    // Lists one file, then never finishes the next folder
+    const stuck = { ...dirEntry('study/b', []), createReader: () => ({ readEntries: () => {} }) };
+    renderZone();
+    fireEvent.drop(screen.getByText('Drop EEG files').parentElement, {
+      dataTransfer: dropOf(dirEntry('study', [fileEntry('study/rec.edf'), stuck])),
+    });
+    await getSpinner();
+    expect(screen.getByText('Looking for files: 1 found')).toBeInTheDocument();
+  });
+
+  it('keeps the children (status LEDs) of the compact zone next to the spinner', async () => {
+    const { folder } = makeSlowFolder();
+    renderZone({ compact: true, children: <span>LEDs</span> });
+    fireEvent.drop(screen.getByText('LEDs').parentElement, { dataTransfer: dropOf(folder) });
+    await getSpinner();
+    expect(screen.getByText('LEDs')).toBeInTheDocument();
+    expect(screen.getByText('Reading files: 1 of 2')).toBeInTheDocument();
+  });
+
+  it('ignores another drop and clicks while reading', async () => {
+    const clickSpy = vi.spyOn(HTMLInputElement.prototype, 'click');
+    const { folder, finish } = makeSlowFolder();
+    const { container } = renderZone();
+    const zone = container.firstChild;
+    fireEvent.drop(zone, { dataTransfer: dropOf(folder) });
+    fireEvent.drop(zone, { dataTransfer: dropOf(fileEntry('other.edf')) });
+    fireEvent.click(zone);
+    expect(clickSpy).not.toHaveBeenCalled();
+    clickSpy.mockRestore();
+
+    await getSpinner();
+    finish();
+    await waitFor(() => expect(onFiles).toHaveBeenCalled());
+    await settle();
+    expect(onFiles).toHaveBeenCalledOnce();
+    expect(receivedNames()).toEqual(['rec.eeg', 'rec.vhdr']);
+  });
+});
+
 describe('FileDropZone — choose a folder', () => {
   it('has a "choose a folder" button that opens the folder input, not the file input', () => {
     // Not mocked: the real click() sends a click event, which bubbles up from the input to the

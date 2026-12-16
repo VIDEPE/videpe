@@ -99,14 +99,21 @@ function skipFreeSurferFolders(children) {
  * A file or folder that can't be read is reported in `errors`, and the rest is still returned.
  *
  * @param {Array<FileSystemEntry|File>} entries - file system entries, or plain Files.
+ * @param {Object} [options]
+ * @param {(progress: Object) => void} [options.onProgress] - see expandDroppedFiles.
  * @returns {Promise<{ items: { file: File, path: string }[], errors: { name: string, message: string }[] }>}
  *   - `items`: the files found (junk and hidden files skipped), e.g. { file, path: 'sub-01/eeg/rec.vhdr' }.
  *   - `errors`: what couldn't be read, by path, with the reason.
  */
-export async function readEntries(entries) {
+export async function readEntries(entries, { onProgress } = {}) {
   const listed = []; // { path, file } for a plain File, else { path, entry }
   const items = [];
   const errors = [];
+
+  const addListed = (file) => {
+    listed.push(file);
+    onProgress?.({ step: 'finding', count: listed.length });
+  };
 
   // Lists the files of one dropped file or folder; calls itself for each child of a folder
   const listFiles = async (entry) => {
@@ -114,7 +121,7 @@ export async function readEntries(entries) {
     // webkitRelativePath, otherwise it's just the name
     if (entry instanceof File) {
       const path = entry.webkitRelativePath || entry.name;
-      if (!isSkippedPath(path)) listed.push({ path, file: entry });
+      if (!isSkippedPath(path)) addListed({ path, file: entry });
       return;
     }
 
@@ -122,7 +129,7 @@ export async function readEntries(entries) {
     // Checked before reading anything, so a junk folder (e.g. __MACOSX) is never opened
     if (isSkippedPath(path)) return;
     if (!entry.isDirectory) {
-      listed.push({ path, entry });
+      addListed({ path, entry });
       return;
     }
     try {
@@ -138,7 +145,9 @@ export async function readEntries(entries) {
 
   // Getting a File takes a request each, so only for the files that can be used. One by one: many
   // at the same time wasn't faster (measured on a network drive)
-  for (const { path, file, entry } of skipUnusedFiles(listed)) {
+  const used = skipUnusedFiles(listed);
+  for (const [i, { path, file, entry }] of used.entries()) {
+    onProgress?.({ step: 'reading', count: i, total: used.length });
     try {
       items.push({ file: file ?? (await getFile(entry)), path });
     } catch (err) {
@@ -164,11 +173,12 @@ const isZip = (fileName) => fileName.toLowerCase().endsWith('.zip');
  * @param {Object} [options]
  * @param {number} [options.maxZipBytes=MAX_ZIP_BYTES] - largest unpacked size accepted per zip,
  *   in bytes (see extractZip).
+ * @param {(progress: Object) => void} [options.onProgress] - see expandDroppedFiles.
  * @returns {Promise<{ items: { file: File, path: string }[], errors: { name: string, message: string }[] }>}
  *   - `items`: the files, with each zip replaced by its contents.
  *   - `errors`: the zips that couldn't be opened, by path, with the reason.
  */
-export async function expandZips(items, { maxZipBytes = MAX_ZIP_BYTES } = {}) {
+export async function expandZips(items, { maxZipBytes = MAX_ZIP_BYTES, onProgress } = {}) {
   const expanded = [];
   const errors = [];
 
@@ -178,6 +188,7 @@ export async function expandZips(items, { maxZipBytes = MAX_ZIP_BYTES } = {}) {
       expanded.push(item);
       continue;
     }
+    onProgress?.({ step: 'unpacking', name: item.file.name });
     try {
       const zipContents = await extractZip(item.file, { maxBytes: maxZipBytes });
       // Prefix each path with the zip's own path, so files from different zips (or a zip and a
@@ -202,12 +213,19 @@ export async function expandZips(items, { maxZipBytes = MAX_ZIP_BYTES } = {}) {
  *   file/folder inputs.
  * @param {Object} [options]
  * @param {number} [options.maxZipBytes=MAX_ZIP_BYTES] - largest unpacked size accepted per zip.
+ * @param {(progress: Object) => void} [options.onProgress] - called for every file, with one of
+ *   { step: 'finding', count }: files found so far;
+ *   { step: 'reading', count, total }: files read so far, of those found that can be used;
+ *   { step: 'unpacking', name }: the zip being unpacked.
  * @returns {Promise<{ items: { file: File, path: string }[], errors: { name: string, message: string }[] }>}
  *   - `items`: every file found, junk skipped and zips replaced by their contents.
  *   - `errors`: the files, folders and zips that couldn't be read, by path, with the reason.
  */
-export async function expandDroppedFiles(sources, { maxZipBytes = MAX_ZIP_BYTES } = {}) {
-  const read = await readEntries(sources); // folders → flat list of files
-  const unzipped = await expandZips(read.items, { maxZipBytes }); // zips → their contents
+export async function expandDroppedFiles(
+  sources,
+  { maxZipBytes = MAX_ZIP_BYTES, onProgress } = {}
+) {
+  const read = await readEntries(sources, { onProgress }); // folders → flat list of files
+  const unzipped = await expandZips(read.items, { maxZipBytes, onProgress }); // zips → their contents
   return { items: unzipped.items, errors: [...read.errors, ...unzipped.errors] };
 }
