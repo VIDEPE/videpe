@@ -9,7 +9,16 @@ A web-based viewer for EEG and neuroimaging data (MRI, PET, SPECT), developed at
 
 **No installation needed** — just open [https://videpe.github.io/videpe](https://videpe.github.io/videpe/) in your browser and start exploring.
 
+**Want to know how something works?** The [user guides](docs/README.md#using-videpe) explain how to save your view as a scene, how the filters work, and whether your channel names are recognised.
+
 > **Note:** VIDEPE has left its beta phase with version 1.0. New versions will keep bringing improvements and fixes. Found a problem or missing something? Let us know on [GitHub](https://github.com/VIDEPE/videpe/issues).
+
+## Contents
+
+- **About VIDEPE:** [Research use only](#disclaimer-research-use-only) · [Privacy](#privacy-first-100-local-processing) · [Shanoir integration](#shanoir-integration)
+- **Features:** [EEG viewer](#eeg-viewer) · [Neuroimaging viewer](#neuroimaging-viewer) · [Demo](#built-in-demo) · [Additional features](#additional-features) · [Supported formats](#supported-formats)
+- **For developers:** [Tech stack](#tech-stack) · [Development](#development) · [Docker image](#docker-image) · [CI/CD](#cicd)
+- **Project:** [Team](#team) · [Funding](#funding--support) · [How to cite](#how-to-cite-videpe) · [Links](#links)
 
 ## Disclaimer: Research Use Only
 
@@ -116,6 +125,8 @@ Other volume and mesh formats NiiVue reads (e.g. `.nrrd`, `.mha`, `.stl`, `.vtk`
 | Testing                  | Vitest + React Testing Library                |
 
 ## Development
+
+Want to work on VIDEPE's code? The [developer guides](docs/README.md#working-on-the-code) explain how each part works and why. Start with [Maintaining VIDEPE](docs/maintaining.md) for the branches, pull requests and releases. To open VIDEPE from your own software, see the [integration guides](docs/README.md#opening-videpe-from-other-software).
 
 ### Prerequisites
 

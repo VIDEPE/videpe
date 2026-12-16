@@ -10,6 +10,7 @@ New to VIDEPE? Start with the [main README](../README.md), which lists the featu
 
 ## Working on the code
 
+- [Maintaining VIDEPE](maintaining.md): how changes get in, how to release a version, and what is still open
 - [Filtering](filtering-development.md): how the filters are designed, combined and run
 - [Scenes](scenes-development.md): how scenes are saved and opened
 - [BIDS datasets](bids-datasets.md): how a dropped dataset is read, and what the selection screen offers
