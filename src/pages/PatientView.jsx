@@ -45,6 +45,7 @@ import { useDemoData } from '@/hooks/useDemoData';
 import { useEegFileIntake } from '@/hooks/useEegFileIntake';
 import { useElectricalSourceImaging } from '@/hooks/useElectricalSourceImaging';
 import { useFileIntake } from '@/hooks/useFileIntake';
+import { DEFAULT_CAMERA_ANGLE } from '@/hooks/useSceneImagingView';
 import { useHostAppSession } from '@/hostApp/HostAppSessionContext';
 import { useHostAppData } from '@/hostApp/useHostAppData';
 import { useShanoirSession } from '@/shanoir/ShanoirSessionContext';
@@ -323,19 +324,6 @@ export const PatientView = () => {
     }
   };
 
-  // Empties both viewers: everything but a scene's views, which useFileIntake owns
-  const resetViewers = () => {
-    setEeg(null);
-    setLayers([]);
-    setNiiHasOwnContent(false);
-    resetIntake();
-    setElectrodeSnapshot(null);
-    resetInverseSolution();
-    setChannelSnapshot(null);
-    setElectrodeRenderEnabled(false);
-    setEsiEnabled(false);
-  };
-
   const {
     handleFiles,
     selectionScreen,
@@ -356,7 +344,6 @@ export const PatientView = () => {
     loadImagingFiles,
     appendImagingFilesRef,
     isImagingLoaded: niiViewerHasContent,
-    resetViewers,
   });
 
   // A scene's electrodes and ESI layers: turned on with its recording, and its settings for them
@@ -462,17 +449,6 @@ export const PatientView = () => {
     setSceneToSave(null);
   };
 
-  // Top-bar "Reset" button — clears both panels back to their empty drop zone state, as
-  // if the page had just loaded. Superset of handleEegReset + handleNiiReset below, plus
-  // the EEG-side state that only this full reset needs to touch (layers/niiHasOwnContent
-  // are the Neuroimaging side, which handleEegReset deliberately leaves alone).
-  // The last dropped folder is kept, so Navigate folder still works.
-  const handleReset = () => {
-    resetViewers();
-    clearRecordingView();
-    clearImagingView();
-  };
-
   // SplitPane's left (EEG) panel reset button — clears only the EEG side (recording,
   // pending files, electrode positions, inverse solution/ESI).
   // Leaves `layers`/`niiHasOwnContent` untouched, so any imaging data already loaded in
@@ -488,16 +464,34 @@ export const PatientView = () => {
     setElectrodeRenderEnabled(false);
     setEsiEnabled(false);
     setEegSourceName(null);
+    setClickedEegChannelPos({ pos: null, clickId: null });
+    // The topography's NiiVue instance is reused for the next recording (its zoom is set on opening)
+    const { azimuth, elevation } = DEFAULT_CAMERA_ANGLE;
+    nvRef_eegtopo.current.setRenderAzimuthElevation(azimuth, elevation);
   };
 
   // SplitPane's right (Neuroimaging) panel reset button — clears only the imaging volumes
   // dropped via PatientView's `layers` state and NiiViewer's own internal dropzone flag.
   // Leaves the EEG side, and therefore the intracranial/ESI connectome layers derived
   // from it, untouched — NiiViewer stays mounted and simply re-renders without `layers`.
-  const handleNiiReset = () => {
+  const handleImagingReset = () => {
     clearImagingView();
     setLayers([]);
     setNiiHasOwnContent(false);
+  };
+
+  // Top-bar "Reset" button — clears both panels back to their empty drop zone state, as
+  // if the page had just loaded. State to clear belongs in one of the two panel resets above.
+  // The last dropped folder is kept, so Navigate folder still works.
+  const handleReset = () => {
+    handleEegReset();
+    handleImagingReset();
+  };
+
+  // The selection screen's Load. Opened with Navigate folder, it replaces what's loaded
+  const handleDialogLoad = (...args) => {
+    if (selectionScreen.isReopened) handleReset();
+    return handleSelectionLoad(...args);
   };
 
   // Called by NiiViewer/useLayerLoader when one or more layers passed via `layers` failed to
@@ -746,7 +740,7 @@ export const PatientView = () => {
         }
         rightLabel={<span className={PANEL_TITLE_CLASS}>Neuroimaging</span>}
         onLeftReset={eeg || pendingEegFiles.length > 0 ? handleEegReset : undefined}
-        onRightReset={niiViewerHasContent ? handleNiiReset : undefined}
+        onRightReset={niiViewerHasContent ? handleImagingReset : undefined}
         left={
           eeg ? (
             <EegViewer
@@ -852,7 +846,7 @@ export const PatientView = () => {
           key={selectionScreen.id} // a new drop while it's open starts over
           index={selectionScreen.index}
           initialSelection={selectionScreen.initialSelection}
-          onLoad={handleSelectionLoad}
+          onLoad={handleDialogLoad}
           onCancel={handleSelectionCancel}
         />
       )}

@@ -28,15 +28,14 @@ import { sortDroppedFiles } from '@/utils/sortDroppedFiles';
  *   NiiViewer to its own handler, which adds layers to the ones already shown. Takes the same
  *   arguments as loadImagingFiles.
  * @param {boolean} options.isImagingLoaded - NiiViewer is shown, so imaging is appended.
- * @param {() => void} options.resetViewers - empties both viewers, before loading something else from
- *   the last dropped folder.
  * @returns {Object}
  *   - `handleFiles(items)`: the onFiles for every drop zone, taking the zone's { file, path }
  *     items (path = where the file was in the drop); resolves once both viewers have finished
  *     loading, or once the selection screen is opened.
  *   - `selectionScreen`: what the selection screen (BidsSelectionDialog) shows, as
- *     { id, index, initialSelection }: a number per time it opens, the BIDS index, and the selection
- *     to start with (null: the defaults). Null while it's closed.
+ *     { id, index, initialSelection, isReopened }: a number per time it opens, the BIDS index, the
+ *     selection to start with (null: the defaults), and whether it's open for the last dropped folder
+ *     (reset both viewers before handleSelectionLoad then). Null while it's closed.
  *   - `recordingView`: how the scene shows the recording it loaded (see getRecordingView), or null
  *     for a recording loaded without a scene; for EegViewer.
  *   - `clearRecordingView()`: for when the recording is reset.
@@ -59,7 +58,6 @@ export function useFileIntake({
   loadImagingFiles,
   appendImagingFilesRef,
   isImagingLoaded,
-  resetViewers,
 }) {
   // The selection screen, while it's open. isReopened: for the last dropped folder, not a new drop
   const [selectionScreen, setSelectionScreen] = useState(null); // { id, index, initialSelection, isReopened }
@@ -191,19 +189,14 @@ export function useFileIntake({
   }, [replacement]);
 
   // The selection screen's Load: closes it and loads the picked items. From the last dropped folder
-  // they replace what's loaded; from a new drop they're added to it, like any drop
+  // they replace what's loaded (the caller resets the viewers first); from a new drop they're added
+  // to it, like any drop
   const handleSelectionLoad = async (items, scene, montageTemplate, selection) => {
     setSelectionScreen(null);
     if (folder && folder.index === selectionScreen?.index) setFolder({ ...folder, selection });
-    const isReplacing = Boolean(selectionScreen?.isReopened);
-    if (isReplacing) {
-      resetViewers();
-      setRecordingView(null);
-      setImagingView(null);
-    }
     // Before the recording, like a montage file: EegViewer applies it once it shows the recording
     if (montageTemplate) handleMontageTemplate(montageTemplate);
-    if (isReplacing) setReplacement({ items, scene });
+    if (selectionScreen?.isReopened) setReplacement({ items, scene });
     else await loadItems(items, scene);
   };
 

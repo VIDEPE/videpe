@@ -1016,6 +1016,28 @@ describe('PatientView — BIDS selection screen', () => {
     expect(NiiViewer.mock.lastCall[0].clickedEegChannelPos.pos).toBeNull();
   });
 
+  it('forgets the clicked channel and turns the topography back on Reset', async () => {
+    detectAndLoadEEG.mockResolvedValue({ channelNames: ['A'], fs: 1, tMax: 100 });
+    checkEegFiles.mockReturnValue({ formatName: 'EDF', complete: true, missing: [] });
+    Niivue.mockClear();
+    renderPatientView();
+    const nvTopo = Niivue.mock.results[1].value; // PatientView makes the imaging viewer's first
+    await act(async () => {
+      await getEegOnFiles()([makeFile('rec.edf')]);
+    });
+    act(() =>
+      EegViewer.mock.lastCall[0].onChannelPositionClick({ pos: { x: 1, y: 2, z: 3 }, clickId: 1 })
+    );
+    fireEvent.click(getResetButton());
+    expect(nvTopo.setRenderAzimuthElevation).toHaveBeenLastCalledWith(110, 10);
+
+    // An image opened afterwards doesn't start at that channel
+    await act(async () => {
+      await getRawImagingOnFiles()([{ file: makeFile('T1w.nii'), path: 'T1w.nii' }]);
+    });
+    expect(NiiViewer.mock.lastCall[0].clickedEegChannelPos.pos).toBeNull();
+  });
+
   it('closes the selection screen without loading on Cancel', async () => {
     renderPatientView();
 

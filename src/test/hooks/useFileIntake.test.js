@@ -21,7 +21,6 @@ function setup(options = {}) {
   const appendImagingFiles = vi.fn().mockResolvedValue(undefined);
   const appendImagingFilesRef = { current: appendImagingFiles };
   const handleMontageTemplate = vi.fn();
-  const resetViewers = vi.fn();
   const { result } = renderHook(() =>
     useFileIntake({
       isEegLoaded: false,
@@ -30,7 +29,6 @@ function setup(options = {}) {
       handleMontageTemplate,
       loadImagingFiles,
       appendImagingFilesRef,
-      resetViewers,
       ...options,
     })
   );
@@ -41,7 +39,6 @@ function setup(options = {}) {
     handleMontageTemplate,
     loadImagingFiles,
     appendImagingFiles,
-    resetViewers,
   };
 }
 
@@ -306,32 +303,33 @@ describe('useFileIntake — the last dropped folder', () => {
     expect(result.current.selectionScreen.initialSelection).toBe(SELECTION);
   });
 
-  it('keeps what is loaded on cancel, and can be opened again', async () => {
-    const { result, resetViewers, handleEegFiles } = setup();
+  it('loads nothing on cancel, and can be opened again', async () => {
+    const { result, handleEegFiles } = setup();
     await act(() => result.current.handleFiles(FOLDER));
     act(() => result.current.handleSelectionCancel());
     act(() => result.current.reopenFolder());
     act(() => result.current.handleSelectionCancel());
     expect(result.current.selectionScreen).toBeNull();
     expect(result.current.hasFolder).toBe(true);
-    expect(resetViewers).not.toHaveBeenCalled();
     expect(handleEegFiles).not.toHaveBeenCalled();
   });
 
-  it('resets the viewers before loading from it, but not when it was just dropped', async () => {
-    const { result, resetViewers, handleEegFiles } = setup();
+  it('loads from it once the reset by the caller has taken effect', async () => {
+    const loaded = { isEegLoaded: false };
+    const { result, handleEegFiles } = setup(loaded);
     await act(() => result.current.handleFiles(FOLDER));
-    await act(() => result.current.handleSelectionLoad(FOLDER.slice(0, 1), null, null, SELECTION));
-    expect(resetViewers).not.toHaveBeenCalled();
-
+    expect(result.current.selectionScreen.isReopened).toBe(false);
+    loaded.isEegLoaded = true; // seen from the next render on
     act(() => result.current.reopenFolder());
-    await act(() => result.current.handleSelectionLoad(FOLDER.slice(1), null, null, SELECTION));
-    expect(resetViewers).toHaveBeenCalledOnce();
-    await vi.waitFor(() => expect(handleEegFiles).toHaveBeenCalledTimes(2));
-    expect(names(handleEegFiles.mock.calls[1][0])).toEqual(['sleep.edf']);
-    expect(resetViewers.mock.invocationCallOrder[0]).toBeLessThan(
-      handleEegFiles.mock.invocationCallOrder[1]
-    );
+    expect(result.current.selectionScreen.isReopened).toBe(true);
+
+    await act(() => {
+      loaded.isEegLoaded = false; // the reset
+      return result.current.handleSelectionLoad(FOLDER.slice(1), null, null, SELECTION);
+    });
+    // Not skipped as "already loaded"
+    await vi.waitFor(() => expect(handleEegFiles).toHaveBeenCalledOnce());
+    expect(names(handleEegFiles.mock.calls[0][0])).toEqual(['sleep.edf']);
   });
 
   it('is replaced by another folder, and forgotten for one without a choice', async () => {
