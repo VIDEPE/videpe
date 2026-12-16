@@ -16,18 +16,20 @@ The selection screen hands back a list of files, which goes through the same rou
 
 ### When the screen opens
 
-A drop with a [scene](scenes.md) (`*.videpe.json`) and data always opens the screen, also when it isn't a BIDS dataset. All its files are then in one group, "All files", instead of per subject. The rest of this section is about drops without a scene.
+Any drop opens the screen, BIDS or not, folder or loose files, when it holds:
 
-Only a drop with a `sub-*` folder counts as BIDS. Loose files with BIDS names (e.g. `sub-01_T1w.nii.gz` on its own) are a plain drop and load as before.
+- competing files: more than one recording, electrode file, inverse solution or montage, as only one of each can be loaded;
+- a [scene](scenes.md) (`*.videpe.json`) and data.
 
-A BIDS drop opens the screen when its structure offers a choice:
+A BIDS dataset also opens it when its structure offers a choice:
 
-- more than one recording;
 - more than one subject or session;
 - files under `derivatives/` or `sourcedata/`;
 - more than 4 images, or more than 500 MB of images (`MAX_DIRECT_IMAGES`, `MAX_DIRECT_IMAGING_BYTES`). A DICOM series counts as one image.
 
-Otherwise everything loads at once. Two electrode files for one recording don't open the screen: the last one wins, the same as for loose drops.
+Otherwise everything loads at once.
+
+Only a drop with a `sub-*` folder counts as BIDS. In the screen, the files of any other drop are in one group, "All files", instead of per subject. Electrodes, inverse solution and montage are then matched to the recording by folder: files next to it come first, and files next to another recording are offered but not pre-selected.
 
 ### What the screen shows
 
@@ -83,7 +85,7 @@ A loose drop is wider: those files were put there on purpose, so anything NiiVue
 
 ### The image limits
 
-Loading many or large images at once can crash the browser tab (e.g. 4 × 2 GB). Above 4 images or 500 MB, the screen opens so the user picks. A user who drops 6 loose NIfTI files on purpose gets all of them: loose drops never open the screen.
+Loading many or large images at once can crash the browser tab (e.g. 4 × 2 GB). Above 4 images or 500 MB, the screen opens so the user picks. A user who drops 6 loose NIfTI files on purpose gets all of them: the limits are for BIDS datasets only.
 
 ## Code
 

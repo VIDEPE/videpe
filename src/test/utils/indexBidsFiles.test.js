@@ -151,7 +151,7 @@ describe('indexBidsFiles — paths, subjects and sources', () => {
   });
 
   it('does not take loose files with BIDS names for a BIDS drop (no sub-* folder)', () => {
-    const loose = items('sub-19_inversefilters.mat', 'sub-20_inversefilters.mat');
+    const loose = items('sub-19_T1w.nii', 'sub-20_T1w.nii');
     expect(indexBidsFiles(loose).isBids).toBe(false);
     expect(needsSelection(indexBidsFiles(loose))).toBe(false);
   });
@@ -236,6 +236,73 @@ describe('getCompanionDefaults', () => {
       'sub-01/ses-1/ieeg/sub-01_ses-1_electrodes.tsv',
     ]);
     expect(electrodes.selected).toBe(electrodes.candidates[0]);
+  });
+
+  it("doesn't mix up eeg/ and seeg/, though seeg/ isn't an official BIDS folder", () => {
+    const subject = indexBidsFiles(
+      items(
+        'sub-01/eeg/rest.edf',
+        'sub-01/eeg/cap.elc',
+        'sub-01/seeg/night.edf',
+        'sub-01/seeg/shafts.elc'
+      )
+    );
+    const { electrodes } = getCompanionDefaults(
+      subject,
+      findRecording(subject, 'sub-01/seeg/night')
+    );
+    expect(paths(electrodes.candidates)).toEqual(['sub-01/seeg/shafts.elc']);
+  });
+
+  // E.g. two inverse solutions for the recording that's already loaded
+  it("offers a session's files for a drop without any recordings", () => {
+    const loose = indexBidsFiles(items('a_inversefilters.mat', 'b_inversefilters.mat'));
+    const { inverseSolution } = getCompanionDefaults(loose, null, loose.sessions[0]);
+    expect(paths(inverseSolution.candidates)).toEqual([
+      'a_inversefilters.mat',
+      'b_inversefilters.mat',
+    ]);
+    expect(inverseSolution.selected.path).toBe('a_inversefilters.mat');
+  });
+
+  it('offers nothing without a recording when the drop does have recordings', () => {
+    const { electrodes } = getCompanionDefaults(index, null, index.sessions[0]);
+    expect(electrodes).toEqual({ candidates: [], selected: null });
+  });
+
+  describe('in a folder that is not BIDS', () => {
+    const electrodesFor = (recordingId, ...filePaths) => {
+      const folder = indexBidsFiles(items(...filePaths));
+      const { electrodes } = getCompanionDefaults(folder, findRecording(folder, recordingId));
+      return { candidates: paths(electrodes.candidates), selected: electrodes.selected?.path };
+    };
+
+    it('puts the files next to the recording first, and selects one of those', () => {
+      expect(
+        electrodesFor(
+          'p1/seeg/night',
+          'p1/eeg/rest.edf',
+          'p1/eeg/cap.elc',
+          'p1/seeg/night.edf',
+          'p1/seeg/shafts.elc'
+        )
+      ).toEqual({
+        candidates: ['p1/seeg/shafts.elc', 'p1/eeg/cap.elc'],
+        selected: 'p1/seeg/shafts.elc',
+      });
+    });
+
+    it("offers the files next to another recording, but doesn't select them", () => {
+      expect(
+        electrodesFor('p1/seeg/night', 'p1/eeg/rest.edf', 'p1/eeg/cap.elc', 'p1/seeg/night.edf')
+      ).toEqual({ candidates: ['p1/eeg/cap.elc'], selected: undefined });
+    });
+
+    it('selects a file from a folder without recordings', () => {
+      expect(
+        electrodesFor('p1/eeg/rest', 'p1/eeg/rest.edf', 'p1/electrodes/cap.elc').selected
+      ).toBe('p1/electrodes/cap.elc');
+    });
   });
 
   it('offers a file without a modality folder, or without a session, to every matching recording', () => {
@@ -576,14 +643,41 @@ describe('needsSelection', () => {
     expect(needsSelection(indexBidsFiles(items(...SIMPLE)))).toBe(false);
   });
 
-  it('is false for two electrode files of one recording (the last one wins, as before)', () => {
-    const index = indexBidsFiles(items(...SIMPLE, 'sub-01/eeg/sub-01_space-MNI_electrodes.tsv'));
-    expect(needsSelection(index)).toBe(false);
+  // Only one of each can be loaded, so the user picks: in a dataset, in any other folder, and for
+  // loose files
+  describe.each([
+    ['a BIDS dataset', 'sub-01/eeg/', 'sub-01/ieeg/'],
+    ['another folder', 'patient/eeg/', 'patient/seeg/'],
+    ['loose files', '', ''],
+  ])('with competing files in %s', (_, folder, otherFolder) => {
+    const isOpenedFor = (...names) =>
+      needsSelection(
+        indexBidsFiles(items(`${folder}rest.edf`, ...names.map((name) => `${otherFolder}${name}`)))
+      );
+
+    it.each([
+      ['two recordings', ['sleep.edf']],
+      ['two recordings of different formats', ['sleep.vhdr', 'sleep.eeg']],
+      ['two electrode files', ['cap.elc', 'rest_electrodes.tsv']],
+      ['two inverse solutions', ['a_inversefilters.mat', 'leadfield.mat']],
+      ['two montages', ['bipolar.mtg', 'average.mtg']],
+    ])('is true for %s', (__, names) => {
+      expect(isOpenedFor(...names)).toBe(true);
+    });
+
+    it('is false for one of each, with an image', () => {
+      expect(isOpenedFor('cap.elc', 'filters.mat', 'bipolar.mtg', 'T1.nii')).toBe(false);
+    });
+
+    it('does not count other tables as electrode files', () => {
+      expect(isOpenedFor('cap.elc', 'rest_events.tsv', 'rest_channels.tsv')).toBe(false);
+    });
   });
 
-  it('is true for more than one recording', () => {
-    const index = indexBidsFiles(items(...SIMPLE, 'sub-01/eeg/sub-01_task-sleep_eeg.edf'));
-    expect(needsSelection(index)).toBe(true);
+  it('is false for the two files of one BrainVision recording, also when their names differ', () => {
+    expect(needsSelection(indexBidsFiles(items('rest.vhdr', 'rest.eeg')))).toBe(false);
+    expect(needsSelection(indexBidsFiles(items('rest.vhdr', 'data.eeg')))).toBe(false);
+    expect(needsSelection(indexBidsFiles(items('a.vhdr', 'a.eeg', 'b.vhdr', 'b.eeg')))).toBe(true);
   });
 
   it('is true for more than one subject, even when only one has a recording', () => {
@@ -641,9 +735,9 @@ describe('needsSelection', () => {
     expect(needsSelection(withImages(250 * MB, 250 * MB + 1))).toBe(true);
   });
 
-  it('is false for a drop that is not BIDS, whatever it holds', () => {
+  it('is false for many or large images that are not in a BIDS dataset', () => {
     const loose = [
-      ...items('a.edf', 'b.edf', '1.nii', '2.nii', '3.nii', '4.nii'),
+      ...items('a.edf', '1.nii', '2.nii', '3.nii', '4.nii'),
       item('5.nii', 3 * 1024 ** 3),
     ];
     expect(needsSelection(indexBidsFiles(loose))).toBe(false);

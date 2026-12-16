@@ -1,3 +1,4 @@
+import { getEegFormatName } from '@/loaders/eegFormatRegistry';
 import { isDatasetImagingFile } from '@/utils/imagingFormats';
 import {
   isEegRecordingFile,
@@ -17,14 +18,15 @@ import { isKnownNonImage } from '@/utils/sortDroppedFiles';
 //     recording comes with (electrodes, inverse solution, montage). Both say what's pre-selected.
 //     Derivatives come first: they're usually the processed version (e.g. coregistered
 //     electrodes), but the user sees and can change the choice.
-//   - needsSelection: whether the drop offers a choice at all, else everything loads as today.
-// A folder that isn't a BIDS dataset can hold a scene too. Its files are then one group, without
-// subjects, sessions or derivatives.
+//   - needsSelection: whether the drop offers a choice at all, else everything loads directly.
+// A folder that isn't a BIDS dataset, or loose files, can offer a choice too (e.g. two recordings, or
+// a scene). Their files are then one group, without subjects, sessions or derivatives.
 // Sorting is by name only: no file is read.
 
 // BIDS datatype folders (the folder right above the files), from the spec's schema:
 // https://github.com/bids-standard/bids-specification/blob/master/src/schema/objects/datatypes.yaml
-// ('phenotype' is left out: it's a dataset-level folder, never under sub-*)
+// ('phenotype' is left out: it's a dataset-level folder, never under sub-*). Plus 'seeg', which isn't
+// in the spec (it should be ieeg) but is often used.
 const DATATYPES = [
   'anat',
   'beh',
@@ -41,6 +43,7 @@ const DATATYPES = [
   'nirs',
   'perf',
   'pet',
+  'seeg',
 ];
 
 // A VIDEPE scene file: which files to load and how to show them (lowercase)
@@ -359,23 +362,45 @@ export function getSessionDefaults(index, session) {
  *
  * @param {ReturnType<typeof indexBidsFiles>} index
  * @param {Object|null} recording - one of index.recordings, or null for none (no companions).
+ * @param {Object|null} [session] - one of index.sessions, for a drop without any recordings (e.g.
+ *   two inverse solutions for the recording that's already loaded): its files are offered then.
  * @returns {{ electrodes, inverseSolution, montage }} each as { candidates, selected }: the files
  *   of the recording's subject, session and datatype folder, derivatives first, the first one
  *   selected (or null). For the inverse solution *_inversefilters.mat first, and only such a
- *   file selected; for electrodes likewise .elc and *_electrodes.tsv.
+ *   file selected; for electrodes likewise .elc and *_electrodes.tsv. In a folder that isn't BIDS
+ *   nothing tells which files belong together but their folder: the files next to the recording come
+ *   first, and those next to another recording aren't selected.
  */
-export function getCompanionDefaults(index, recording) {
+export function getCompanionDefaults(index, recording, session = null) {
+  // What the files should belong to. A session has no datatype folder, so all its files fit
+  const target =
+    recording ??
+    (session && index.recordings.length === 0
+      ? { ...session, modality: null, source: null }
+      : null);
+  const isNextTo = (other, file) => file.source === other.source; // source = folder here
+  const isNextToOther = (file) =>
+    !index.isBids &&
+    !isNextTo(target, file) &&
+    index.recordings.some((other) => isNextTo(other, file));
+  // False (0) sorts before true (1)
+  const compareNextToFirst = (a, b) =>
+    index.isBids ? 0 : Number(!isNextTo(target, a)) - Number(!isNextTo(target, b));
+
   // Preferred files come first and only they are pre-selected; the others can still be picked
   const companion = (kind, { isPreferred = () => true } = {}) => {
-    const candidates = recording
+    const candidates = target
       ? index.files
-          .filter((f) => f.kind === kind && belongsTo(recording, f, { matchModality: true }))
+          .filter((f) => f.kind === kind && belongsTo(target, f, { matchModality: true }))
           .sort(
             (a, b) =>
-              Number(!isPreferred(a)) - Number(!isPreferred(b)) || compareDerivativesFirst(a, b)
+              Number(!isPreferred(a)) - Number(!isPreferred(b)) ||
+              compareNextToFirst(a, b) ||
+              compareDerivativesFirst(a, b)
           )
       : [];
-    return { candidates, selected: candidates.find(isPreferred) ?? null };
+    const selected = candidates.find((file) => isPreferred(file) && !isNextToOther(file)) ?? null;
+    return { candidates, selected };
   };
 
   return {
@@ -388,19 +413,38 @@ export function getCompanionDefaults(index, recording) {
   };
 }
 
+// Whether there's more than one file of a kind that only one can be loaded of: recordings, electrode
+// positions, inverse solutions or montages
+function hasCompetingFiles({ files }) {
+  const namesOf = (kind) => files.filter((f) => f.kind === kind).map((f) => f.item.file.name);
+
+  // By extension, as a BrainVision recording has two files (.vhdr + .eeg), whose names can differ
+  const recordingNames = namesOf('recording');
+  const formats = new Set(recordingNames.map(getEegFormatName));
+  const extensions = new Set(recordingNames.map((name) => name.split('.').pop().toLowerCase()));
+  if (formats.size > 1 || extensions.size < recordingNames.length) return true;
+
+  // Outside BIDS any .tsv can hold positions, but most are other tables: only those named as such
+  return (
+    namesOf('electrodes').filter(isElectrodePositionFile).length > 1 ||
+    namesOf('inverseSolution').length > 1 ||
+    namesOf('montage').length > 1
+  );
+}
+
 /**
- * Whether a drop offers a choice, so the selection screen opens instead of loading everything.
- * Only BIDS drops do, when they hold more than one recording, subject or session, files under
- * derivatives/ or sourcedata/, or more images (in number or size) than are sensible to load at
- * once. A DICOM series counts as one image. A scene file always opens it, to be picked there, also
- * in a folder that isn't BIDS.
- * Two electrode files for one recording don't count: the last one wins, as for loose drops.
+ * Whether a drop offers a choice, so the selection screen opens instead of loading everything. Any
+ * drop does when it holds competing files (see hasCompetingFiles), or a scene and data. A BIDS
+ * drop also does when it holds more than one subject or session, files under derivatives/ or
+ * sourcedata/, or more images (in number or size) than are sensible to load at once. A DICOM series
+ * counts as one image.
  *
  * @param {ReturnType<typeof indexBidsFiles>} index
  * @returns {boolean}
  */
 export function needsSelection(index) {
-  const { files, recordings, images, scenes } = index;
+  const { files, images, scenes } = index;
+  if (hasCompetingFiles(index)) return true;
   if (!index.isBids) return scenes.length > 0 && files.length > 0;
 
   const subjects = new Set(files.map((f) => f.subject));
@@ -414,7 +458,6 @@ export function needsSelection(index) {
 
   return (
     scenes.length > 0 ||
-    recordings.length > 1 ||
     subjects.size > 1 ||
     sessions.size > 1 ||
     files.some((f) => f.source !== 'raw') ||

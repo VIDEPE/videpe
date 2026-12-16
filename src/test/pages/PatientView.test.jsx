@@ -1733,7 +1733,7 @@ describe('PatientView — inverse solution files', () => {
     expect(toast).not.toHaveBeenCalledWith(expect.stringMatching(/multiple/i), expect.anything());
   });
 
-  it('keeps only the latest inverse solution file and warns when multiple are dropped together', async () => {
+  it('lets the user pick when multiple inverse solution files are dropped together', async () => {
     checkEegFiles.mockReturnValue({
       formatName: 'BrainVision',
       complete: true,
@@ -1758,13 +1758,15 @@ describe('PatientView — inverse solution files', () => {
         makeFile('sub-20_meth-eloreta_desc-nonorm_inversefilters.mat'),
       ]);
     });
+    fireEvent.change(screen.getByRole('combobox', { name: /inverse solution/i }), {
+      target: { value: 'sub-20_meth-eloreta_desc-nonorm_inversefilters.mat' },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Load' }));
+    });
 
     expect(screen.getByTestId('eeg-inverse-solution-filename')).toHaveTextContent(
       'sub-20_meth-eloreta_desc-nonorm_inversefilters'
-    );
-    expect(toast).toHaveBeenCalledWith(
-      expect.stringMatching(/multiple/i),
-      expect.objectContaining({ icon: '⚠️' })
     );
   });
 

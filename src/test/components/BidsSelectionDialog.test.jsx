@@ -551,6 +551,36 @@ describe('BidsSelectionDialog — a folder with a scene that is not a BIDS datas
   });
 });
 
+describe('BidsSelectionDialog — competing files outside a BIDS dataset', () => {
+  it('offers all files as one group, with the recordings per folder', () => {
+    const { onLoad } = setup([
+      item('patient/anat/T1.nii'),
+      item('patient/eeg/rest.edf'),
+      item('patient/seeg/night.edf'),
+    ]);
+    expect(screen.getByRole('radio', { name: 'All files' })).toBeChecked();
+    expect(within(recordings()).getByRole('radio', { name: /rest/ })).toBeChecked();
+    openFolder('patient/seeg');
+    fireEvent.click(within(recordings()).getByRole('radio', { name: /night/ }));
+    load();
+    expect(loadedNames(onLoad)).toEqual(['night.edf']);
+  });
+
+  it('offers competing files without a recording, e.g. for the recording already loaded', () => {
+    const { onLoad } = setup([item('a_inversefilters.mat'), item('b_inversefilters.mat')]);
+    fireEvent.change(screen.getByRole('combobox', { name: /inverse solution/i }), {
+      target: { value: 'b_inversefilters.mat' },
+    });
+    load();
+    expect(loadedNames(onLoad)).toEqual(['b_inversefilters.mat']);
+  });
+
+  it('offers loose files', () => {
+    setup([item('rest.edf'), item('sleep.edf')]);
+    expect(folderButton('Loose files')).toHaveTextContent('(2)');
+  });
+});
+
 describe('BidsSelectionDialog — resizing the panes', () => {
   // The left pane is 240 × 200 px at the start (jsdom has no layout, so that's mocked)
   const setupPanes = () => {

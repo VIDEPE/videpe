@@ -149,6 +149,13 @@ describe('useFileIntake — BIDS selection screen', () => {
     expect(loadImagingFiles).not.toHaveBeenCalled();
   });
 
+  it('also opens it for loose files that compete, such as two recordings', async () => {
+    const { result, handleEegFiles } = setup();
+    await act(() => result.current.handleFiles([item('rest.edf'), item('sleep.edf')]));
+    expect(result.current.selectionIndex.recordings).toHaveLength(2);
+    expect(handleEegFiles).not.toHaveBeenCalled();
+  });
+
   it('reads the scene files before the screen opens', async () => {
     const { result } = setup();
     const text = JSON.stringify({ videpe: 'scene', version: 1, name: 'Onset' });

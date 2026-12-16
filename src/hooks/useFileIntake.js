@@ -135,9 +135,9 @@ export function useFileIntake({
     await Promise.all(loads);
   };
 
-  // A BIDS drop that offers a choice (several recordings, subjects or sessions, derivatives, or
-  // many images), or a folder with a scene, opens the selection screen; everything else loads
-  // straight away
+  // A drop that offers a choice opens the selection screen: files that only one can be loaded of
+  // (e.g. two recordings), a scene, or a BIDS dataset with several subjects or sessions,
+  // derivatives or many images. Everything else loads straight away
   const handleFiles = async (items) => {
     const index = indexBidsFiles(items);
     const prefix = index.root ? `${index.root}/` : '';

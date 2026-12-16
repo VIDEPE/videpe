@@ -8,12 +8,12 @@ import { useDoubleClickToDefault } from '@/hooks/useSingleAndDoubleClick';
 import { getCompanionDefaults, getSessionDefaults } from '@/utils/indexBidsFiles';
 import { findSceneSession, getSceneDefaults } from '@/utils/videpeScene';
 
-// The selection screen for a dropped BIDS dataset that offers a choice (see needsSelection).
+// The selection screen for a drop that offers a choice, usually a BIDS dataset (see needsSelection).
 // Left: a saved scene, or which subject and session (one patient at a time). Right: the files (a
 // recording or none, its companions, the images), the EEG files pre-selected by getSessionDefaults
 // and getCompanionDefaults (derivatives first), or all by getSceneDefaults for a scene, and
 // changeable.
-// A folder with a scene that isn't a BIDS dataset has one group, "All files", instead of subjects.
+// A drop that isn't a BIDS dataset has one group, "All files", instead of subjects.
 // Load hands the picked { file, path } items back, to go through the usual routing.
 
 // The companions of a recording, in the order they're shown
@@ -93,7 +93,7 @@ function getSessionSelection(index, session) {
     scene: null,
     recordings: recording.candidates,
     recording: recording.selected,
-    companions: getCompanionDefaults(index, recording.selected),
+    companions: getCompanionDefaults(index, recording.selected, session),
     imaging,
     missing: [], // paths of the scene's files that weren't dropped
     openFolders: getOpenFolders(recording.selected, imaging),
@@ -239,9 +239,9 @@ function groupBy(items, getHeading) {
 export function BidsSelectionDialog({ index, onLoad, onCancel }) {
   const titleId = useId();
   // One state object, so a new session replaces the recording, companions and images at once
-  // A folder that isn't BIDS only opens this screen for its scene, so it starts with that one
+  // A folder that isn't BIDS starts with its scene, if it has one: that's likely why it was dropped
   const [selection, setSelection] = useState(() =>
-    index.isBids
+    index.isBids || index.scenes.length === 0
       ? getSessionSelection(index, index.sessions[0])
       : getSceneSelection(index, index.scenes[0], index.sessions[0])
   );
@@ -603,8 +603,10 @@ export function BidsSelectionDialog({ index, onLoad, onCancel }) {
 
                   {/* Companions of the chosen recording, indented under the recording list with a
                 line on the left to show they belong to it. A dropdown with "None" (even for one
-                candidate, so it can be left out), its options grouped by source, or "none found" */}
-                  {recording && (
+                candidate, so it can be left out), its options grouped by source, or "none found".
+                Without a recording only when there are any: the drop has no recordings then */}
+                  {(recording ||
+                    COMPANIONS.some(({ key }) => companions[key].candidates.length > 0)) && (
                     <div className="flex flex-col gap-1 mt-2 ml-3 pl-3 border-l border-border">
                       {COMPANIONS.map(({ key, label }) => {
                         const { candidates, selected } = companions[key];
