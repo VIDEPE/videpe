@@ -26,6 +26,7 @@ A recording's channel names go through two separate lookups. Both compare names 
 | EGI 128: `E1`–`E128` or `1`–`128`                 | `template_EGI128_prefix_E` or `template_EGI128` | No, only None and CAR (common average reference) |
 | ANT Waveguard 128: `LE1`, `LL7`, `Z4`, ...        | `template_ANT_Waveguard128`                     | No, only None and CAR                            |
 | ANT Waveguard 256: `Z1L`, `L1Z`, `L7B`, ...       | `template_ANT_Waveguard256`                     | No, only None and CAR                            |
+| ANT Waveguard net 128: `LE1`, `LL14`, `RR14`, ... | `template_ANT_Waveguard_net128`                 | No, only None and CAR                            |
 | SEEG                                              | None, load your own positions                   | No                                               |
 
 You can see the result in the EEG viewer: the Electrode Position status LED shows how many channels were matched, and the Montage dropdown lists what built-in montage templates are available. The Montage Editor (clicking the 'Montage' button) also shows per channel which have a position mapped.
@@ -48,7 +49,7 @@ name	x	y	z
 A1	71.03793959	31.26694019	-9.194839807
 ```
 
-Use `name` or `label` as the first column's header. Use mm if you can. Metres and cm work too, because VIDEPE can infer the unit from the coordinates' range. Write down the file's source and every change you made in that folder's `README.md`, including the licence.
+Use `name` or `label` as the first column's header. Use mm if you can. Metres and cm work too, because VIDEPE can infer the unit from the coordinates' range. x must point to the right ear and y to the nose, otherwise the topography is mirrored or rotated. Write down the file's source and every change you made in that folder's `README.md`, including the licence.
 
 **2. Check for names at the same position.** Each name a recording can use needs its own line. If two names share a position, offset one of them as described in [Names at the same position](#names-at-the-same-position).
 
@@ -82,6 +83,7 @@ A template that isn't listed here gets no montages. That's deliberate: leaving a
 
 Add these yourself, using `src/test/hooks/useElectrodeMatching.test.js` and `src/test/hooks/useMontageTemplates.test.js` as examples:
 
+- a left and a right electrode of your cap in `LEFT_RIGHT_PAIRS`, which checks that x isn't flipped (the test fails for a template without a pair)
 - a recording with your cap's names selects your template
 - your map has the expected number of entries, each pointing to a different electrode
 - every row of every montage can be drawn for a full recording
@@ -96,13 +98,15 @@ Montage rows and position templates are both looked up by name. A position looku
 
 ### Trace names stay as they are in the recording
 
-Aliases only decide which channel a montage row reads from. A row written as `T7-P7` shows as `T3-T5` on a recording with the old names, and as `E69-E96` on an EGI 256 recording, so users see the names from their own file.
+Aliases only decide which channel a montage row reads from. A row written as `T7-P7` shows as `T3-T5` on a recording with the old names, and as `E62-E95` on an EGI 256 recording, so users see the names from their own file.
 
 This keeps the user responsible for the naming and mapping of their recording. If VIDEPE overwrote the recording's channel names, it could show wrong names for a recording from a system VIDEPE doesn't know.
 
 ### One set of montages, translated per cap
 
-The montages exist once, in 10-20 names, instead of as a copy per cap and per spelling. Translating the 10-20 montages reproduced the original E-named files exactly, including colours. The number-named files differed in only one way, which is the `Cz`/`VREF` decision below.
+Each montage exists once, written in 10-20 names. For a cap with other channel names, VIDEPE uses that cap's channel map to look up which channel each 10-20 name stands for. For example, the row `T7-P7` reads from `E62` and `E95` on an EGI 256 recording.
+
+This means a change to a montage applies to every cap, and a new cap only needs a channel map, not its own copy of the montages.
 
 ### The recording's own name wins over an alias
 
@@ -114,7 +118,7 @@ If a recording has both `T7` and `T3`, the montage uses `T7`. This also makes `C
 
 ### `Cz` is added in code for EGI 256
 
-`10-20_to_EGI256.json` has 69 pairs, and `buildEgi256ChannelNames` adds `Cz: 'VREF'` as the 70th. `Cz` is the net's reference electrode, so it has no regular number from 1 to 256. In the JSON it would get the prefix and turn into `EVREF`. The E-named and number-named tables are built from the same JSON, so the pairs exist only once.
+`10-20_to_EGI256.json` has 38 pairs, and `buildEgi256ChannelNames` adds `Cz: 'VREF'` as the 39th. `Cz` is the net's reference electrode, so it has no regular number from 1 to 256. In the JSON it would get the prefix and turn into `EVREF`. The E-named and number-named tables are built from the same JSON, so the pairs exist only once.
 
 ### `E257` and `257` are not aliased
 
@@ -124,13 +128,13 @@ As far as we know, raw EGI data uses 257 for the reference electrode, but the co
 
 `E1`–`E128` also exist in the 256 net, but at different positions, so the 256 map can't be reused. EGI 128 keeps only None and CAR until its montages have been verified.
 
-### Only the ANT Waveguard 128 and 256 caps are bundled
+### Only the ANT Waveguard 128, net 128, and 256 caps are bundled
 
-Brainstorm also has Waveguard 32 and 64 caps, but they use 10-10 names (`Fp1`, `Cz`, ...). Channel names alone can't tell them apart from any other 10-10 cap, and as the smallest templates with those names they would win most ties, replacing `standard_1020` and `fsaverage_1005` for ordinary 10-20 recordings. The 128 and 256 caps have names of their own (`LE1`, `Z1L`, ...), so a match really means that cap. Recordings from a Waveguard 32 or 64 cap get the generic positions, or the cap's positions when loaded as a position file.
+Brainstorm also has Waveguard 32 and 64 caps, but they use 10-10 names (`Fp1`, `Cz`, ...). Channel names alone can't tell them apart from any other 10-10 cap, and as the smallest templates with those names they would win most ties, replacing `standard_1020` and `fsaverage_1005` for ordinary 10-20 recordings. The 128, net 128, and 256 caps have names that no 10-10 cap uses (`LE1`, `LL14`, `Z1L`, ...), so they can't replace the generic templates that way. The 128 cap and the net 128 can be confused with each other, see [Known limits](#known-limits). Recordings from a Waveguard 32 or 64 cap get the generic positions, or the cap's positions when loaded as a position file.
 
 ### ANT Waveguard gets no montages yet
 
-The Waveguard 128 and 256 caps don't use 10-20 names, and no map from 10-20 names to their electrodes has been made and verified yet, so they keep only None and CAR.
+The Waveguard 128, net 128, and 256 caps don't use 10-20 names, and no map from 10-20 names to their electrodes has been made and verified yet, so they keep only None and CAR.
 
 ### SEEG gets no montage templates
 
@@ -190,6 +194,7 @@ It only keeps electrodes in the mesh. Montages don't read positions, so a montag
 
 ## Known limits
 
-- **The EGI 256 map is unverified:** the 69 pairs and the montages' electrode chains come from the original `.mtg` files, and haven't been checked against EGI's own documentation.
+- **The montages' electrode chains are unverified:** they come from the original `.mtg` files and haven't been checked independently. The EGI 256 channel map has been checked: its 38 pairs cover the extended 10-20 system, and were chosen so that electrodes lie in their corresponding planes and are symmetrical along the midline.
+- **ANT Waveguard 128 and net 128 share most names:** 126 of their 128 names are the same, but at different positions. Only `LL14` and `RR14` are unique to the net, and only `Z7` and `Z14` to the cap. A recording with none of these four matches both equally well and gets the cap's positions, even if it was made with the net. Load the net's positions as a position file in that case.
 - **Custom position files aren't protected:** they go through the same mesh code but not the template tests, so a file with two names at one position loses an electrode with only a console warning.
 - **Recordings with both `Cz` and `VREF`:** these are two names for one electrode, so they only differ by the [1 nm offset](#names-at-the-same-position): about 1.7 nm apart in the EGI 128 templates and 3.5 nm in the EGI 256 templates, where a third name also needs its own spot. How the voltage interpolation behaves with two channels that close together hasn't been checked.

@@ -29,9 +29,14 @@ export const isJunkEntry = (path) => path.split('/').some((part) => JUNK_NAMES.i
  *   and junk entries skipped):
  *   - `file`: the File, named by its base file name (e.g. 'rec.vhdr').
  *   - `path`: where it is inside the zip (e.g. 'sub-01/eeg/rec.vhdr').
- * @throws {Error} when the data isn't a valid zip archive, or unpacks to more than `maxBytes`.
+ * @throws {Error} when the data isn't a valid zip archive, is larger than MAX_ZIP_BYTES, or
+ *   unpacks to more than `maxBytes`.
  */
 export async function extractZip(zipBlob, { maxBytes = MAX_ZIP_BYTES } = {}) {
+  // Chrome can't read a larger file in one go, and reports that as a permission problem
+  if (zipBlob.size > MAX_ZIP_BYTES) {
+    throw new Error(`Zip is too large to open: it's more than ${MAX_ZIP_BYTES / 1024 ** 3} GB.`);
+  }
   const zipBytes = new Uint8Array(await zipBlob.arrayBuffer());
 
   let totalBytes = 0; // unpacked size of the entries kept so far

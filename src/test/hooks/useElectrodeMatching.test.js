@@ -166,6 +166,29 @@ describe('useElectrodeMatching — bundled templates', () => {
     }
   );
 
+  // x points to the right ear in every template; a flipped x would mirror the topography.
+  // Checked with one [left, right] electrode pair per template — a new template needs a pair here.
+  const LEFT_RIGHT_PAIRS = {
+    fsaverage_1005: ['T7', 'T8'],
+    standard_1020: ['T7', 'T8'],
+    template_EGI128_prefix_E: ['E45', 'E108'],
+    template_EGI128: ['45', '108'],
+    template_EGI256_prefix_E: ['E62', 'E211'],
+    template_EGI256: ['62', '211'],
+    template_ANT_Waveguard128: ['LC3', 'RC3'],
+    template_ANT_Waveguard_net128: ['LC3', 'RC3'],
+    template_ANT_Waveguard256: ['L7B', 'R7B'],
+  };
+  it.each(STANDARD_TEMPLATES.map((template) => [template.name, template]))(
+    'bundled template %s has left at negative x and right at positive x',
+    (_, { id, electrodes }) => {
+      const [left, right] = LEFT_RIGHT_PAIRS[id];
+      const xOf = (name) => electrodes.find(({ label }) => label === name).x;
+      expect(xOf(left), left).toBeLessThan(0);
+      expect(xOf(right), right).toBeGreaterThan(0);
+    }
+  );
+
   it('gives every bundled template a unique id', () => {
     const ids = STANDARD_TEMPLATES.map(({ id }) => id);
     expect(new Set(ids).size).toBe(ids.length);
@@ -204,6 +227,15 @@ describe('useElectrodeMatching — bundled templates', () => {
   ])('picks the right template for %s', (_, names, expectedTemplateId) => {
     const { result } = setup({ channelNames: names });
     expect(result.current.standardTemplateId).toBe(expectedTemplateId);
+    expect(result.current.matched).toHaveLength(names.length);
+  });
+
+  it('picks the ANT Waveguard net 128 template for a full recording', () => {
+    const template = STANDARD_TEMPLATES.find(({ id }) => id === 'template_ANT_Waveguard_net128');
+    const names = template.electrodes.map(({ label }) => label);
+
+    const { result } = setup({ channelNames: names });
+    expect(result.current.standardTemplateId).toBe('template_ANT_Waveguard_net128');
     expect(result.current.matched).toHaveLength(names.length);
   });
 });

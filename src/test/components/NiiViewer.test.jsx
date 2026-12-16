@@ -1,6 +1,6 @@
 import { StrictMode, useRef } from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, act, fireEvent, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, act, fireEvent, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
   getInitialLayerSettings,
@@ -15,17 +15,18 @@ import {
 import { NiiViewer as NiiViewerComponent } from '@/components/NiiViewer';
 import { dicomLoader } from '@niivue/dicom-loader';
 
-// NiiViewer wired the way PatientView wires it: its drop zone hands files to onFiles (the shared
-// intake), which appends imaging through appendImagingFilesRef. Here every dropped file goes
-// straight back to that append handler, so these tests keep exercising NiiViewer's own loading.
-// The sorting itself is tested in useFileIntake.test.js and sortDroppedFiles.test.js.
+// NiiViewer wired the way PatientView wires it: its drop zone hands { file, path } items to
+// onFiles (the shared intake), which appends imaging through appendImagingFilesRef. Here every
+// dropped file goes straight back to that append handler, so these tests keep exercising
+// NiiViewer's own loading. The sorting itself is tested in useFileIntake.test.js and
+// sortDroppedFiles.test.js.
 function NiiViewer(props) {
   const appendImagingFilesRef = useRef(null);
   return (
     <NiiViewerComponent
       {...props}
       appendImagingFilesRef={appendImagingFilesRef}
-      onFiles={(files) => appendImagingFilesRef.current?.(files)}
+      onFiles={(items) => appendImagingFilesRef.current?.(items.map((item) => item.file))}
     />
   );
 }
@@ -191,21 +192,56 @@ vi.mock('@niivue/niivue', () => ({
         instance.meshes = [...instance.meshes, ...addedMeshes];
         return addedMeshes;
       }),
+      // mirrors what real NiiVue does — moves the volume to this index
+      setVolume: vi.fn().mockImplementation(function (volume, toIndex) {
+        instance.volumes = instance.volumes.filter((v) => v !== volume);
+        instance.volumes.splice(toIndex, 0, volume);
+      }),
       updateGLVolume: vi.fn(),
-      setSliceType: vi.fn(),
+      // The view setters keep their values where real NiiVue does, as a scene is saved from there
+      setSliceType: vi.fn((sliceType) => {
+        instance.opts.sliceType = sliceType;
+      }),
       setMultiplanarLayout: vi.fn(),
       setCornerOrientationText: vi.fn(),
       setMeshShader: vi.fn(),
-      getRadiologicalConvention: vi.fn(() => false),
-      setRadiologicalConvention: vi.fn(),
-      setClipPlane: vi.fn(),
+      getRadiologicalConvention: vi.fn(() => instance.opts.isRadiologicalConvention),
+      setRadiologicalConvention: vi.fn((isRadiological) => {
+        instance.opts.isRadiologicalConvention = isRadiological;
+      }),
+      setClipPlane: vi.fn((clipPlane) => {
+        instance.scene.clipPlaneDepthAziElevs = [clipPlane];
+      }),
       setHighResolutionCapable: vi.fn(),
-      setRenderAzimuthElevation: vi.fn(),
+      setRenderAzimuthElevation: vi.fn((azimuth, elevation) => {
+        instance.scene.renderAzimuth = azimuth;
+        instance.scene.renderElevation = elevation;
+      }),
+      setScale: vi.fn((scale) => {
+        instance.scene.volScaleMultiplier = scale;
+      }),
+      setPan2Dxyzmm: vi.fn((panZoom) => {
+        instance.scene.pan2Dxyzmm = new Float32Array(panZoom);
+      }),
       // mm2frac/scene.crosshairPos back the ESI "snap the 3D crosshair to the peak source"
       // behavior (see useEsiLayer.js) — identity stand-in, tests assert on what's passed in.
       mm2frac: vi.fn((mm) => mm),
-      scene: { crosshairPos: null },
-      opts: { isColorbar: false, multiplanarShowRender: null, multiplanarEqualSize: true },
+      frac2mm: vi.fn((frac) => new Float32Array([...frac, 1])), // real one gives a vec4 too
+      scene: {
+        crosshairPos: null,
+        renderAzimuth: 110,
+        renderElevation: 10,
+        volScaleMultiplier: 1,
+        pan2Dxyzmm: new Float32Array([0, 0, 0, 1]),
+        clipPlaneDepthAziElevs: [[2, 0, 0]],
+      },
+      opts: {
+        isColorbar: false,
+        multiplanarShowRender: null,
+        multiplanarEqualSize: true,
+        sliceType: 3,
+        isRadiologicalConvention: false,
+      },
       sliceTypeMultiplanar: 1,
       volumes: [],
       meshes: [],
@@ -279,6 +315,22 @@ describe('syncVolumesAndApplySettings', () => {
     await syncVolumesAndApplySettings(nv, volumes, settings);
     expect(nv.setColormap).toHaveBeenCalledWith('id-mri', 'gray');
     expect(nv.setColormap).toHaveBeenCalledWith('id-pet', 'viridis');
+  });
+
+  // The robust range leaves out the outer values, so the highest labels would share one color
+  it('uses the full data range for a randomised colormap, and the robust range for the others', async () => {
+    nv.addColormap = vi.fn();
+    const range = { global_min: 0, global_max: 115, robust_min: 10, robust_max: 100 };
+    const volumes = [
+      { ...makeVolume('/dseg.nii', 'id-dseg'), ...range },
+      { ...makeVolume('/mri.nii', 'id-mri'), ...range },
+    ];
+    await syncVolumesAndApplySettings(nv, volumes, [
+      makeLayerSetting({ colormap: 'randomised', cal_min: 0, cal_max: 1 }),
+      makeLayerSetting({ colormap: 'gray', cal_min: 0, cal_max: 1 }),
+    ]);
+    expect(nv.volumes[0]).toMatchObject({ cal_min: 0, cal_max: 115 });
+    expect(nv.volumes[1]).toMatchObject({ cal_min: 10, cal_max: 100 });
   });
 
   it('sets full opacity for a visible volume', async () => {
@@ -893,6 +945,39 @@ describe('filesToLayers', () => {
     expect(dicomLoader).toHaveBeenCalledWith([expect.objectContaining({ name: 'IM0001.dcm' })]);
   });
 
+  it("puts a scene's images first, in the scene's order and with its settings", async () => {
+    const [t1, t2, pial] = ['a_T1w.nii', 'a_T2w.nii', 'lh.gii'].map(makeFile);
+    const layers = await filesToLayers(
+      [t1, t2, pial],
+      [
+        { files: [pial], settings: { meshXRay: 0.4 } },
+        { files: [t2], settings: { colormap: 'inferno', opacity: 9 } },
+      ]
+    );
+    expect(layers.map((l) => [l.name, l.initialSettings])).toEqual([
+      ['lh.gii', { meshXRay: 0.4 }],
+      ['a_T2w.nii', { colormap: 'inferno' }],
+      ['a_T1w.nii', undefined],
+    ]);
+  });
+
+  it("converts each of a scene's DICOM series apart, so each gets its own settings", async () => {
+    dicomLoader.mockImplementation(async ([file]) => [
+      { name: `${file.name}.nii`, data: new ArrayBuffer(8) },
+    ]);
+    const [a, b] = ['A1.dcm', 'B1.dcm'].map(makeFile);
+    const layers = await filesToLayers([a, b], [{ files: [b], settings: { opacity: 0.5 } }]);
+    expect(dicomLoader.mock.calls).toEqual([[[b]], [[a]]]);
+    expect(layers.map((l) => l.initialSettings)).toEqual([{ opacity: 0.5 }, undefined]);
+  });
+
+  it('keeps the files each layer came from, for saving a scene', async () => {
+    dicomLoader.mockResolvedValue([{ name: 'converted.nii', data: new ArrayBuffer(8) }]);
+    const [t1, a, b] = ['a_T1w.nii', 'A1.dcm', 'A2.dcm'].map(makeFile);
+    const layers = await filesToLayers([t1, a, b]);
+    expect(layers.map((l) => l.files)).toEqual([[t1], [a, b]]);
+  });
+
   it('does not call dicomLoader when no .dcm files are dropped', async () => {
     await filesToLayers([makeFile('brain_T1w.nii.gz')]);
     expect(dicomLoader).not.toHaveBeenCalled();
@@ -1091,6 +1176,10 @@ describe('NiiViewer', () => {
           getRadiologicalConvention: vi.fn(() => false),
           setRadiologicalConvention: vi.fn(),
           setClipPlane: vi.fn(),
+          setRenderAzimuthElevation: vi.fn(),
+          setScale: vi.fn(),
+          setPan2Dxyzmm: vi.fn(),
+          scene: {},
           setHighResolutionCapable: vi.fn(),
           opts: { isColorbar: false, multiplanarShowRender: null, multiplanarEqualSize: true },
           sliceTypeMultiplanar: 1,
@@ -1126,6 +1215,10 @@ describe('NiiViewer', () => {
           getRadiologicalConvention: vi.fn(() => false),
           setRadiologicalConvention: vi.fn(),
           setClipPlane: vi.fn(),
+          setRenderAzimuthElevation: vi.fn(),
+          setScale: vi.fn(),
+          setPan2Dxyzmm: vi.fn(),
+          scene: {},
           setHighResolutionCapable: vi.fn(),
           opts: { isColorbar: false, multiplanarShowRender: null, multiplanarEqualSize: true },
           sliceTypeMultiplanar: 1,
@@ -1158,6 +1251,10 @@ describe('NiiViewer', () => {
           getRadiologicalConvention: vi.fn(() => false),
           setRadiologicalConvention: vi.fn(),
           setClipPlane: vi.fn(),
+          setRenderAzimuthElevation: vi.fn(),
+          setScale: vi.fn(),
+          setPan2Dxyzmm: vi.fn(),
+          scene: {},
           setHighResolutionCapable: vi.fn(),
           opts: { isColorbar: false, multiplanarShowRender: null, multiplanarEqualSize: true },
           sliceTypeMultiplanar: 1,
@@ -1192,6 +1289,10 @@ describe('NiiViewer', () => {
           getRadiologicalConvention: vi.fn(() => false),
           setRadiologicalConvention: vi.fn(),
           setClipPlane: vi.fn(),
+          setRenderAzimuthElevation: vi.fn(),
+          setScale: vi.fn(),
+          setPan2Dxyzmm: vi.fn(),
+          scene: {},
           setHighResolutionCapable: vi.fn(),
           opts: { isColorbar: false, multiplanarShowRender: null, multiplanarEqualSize: true },
           sliceTypeMultiplanar: 1,
@@ -1228,6 +1329,10 @@ describe('NiiViewer', () => {
           getRadiologicalConvention: vi.fn(() => false),
           setRadiologicalConvention: vi.fn(),
           setClipPlane: vi.fn(),
+          setRenderAzimuthElevation: vi.fn(),
+          setScale: vi.fn(),
+          setPan2Dxyzmm: vi.fn(),
+          scene: {},
           setHighResolutionCapable: vi.fn(),
           opts: { isColorbar: false, multiplanarShowRender: null, multiplanarEqualSize: true },
           sliceTypeMultiplanar: 1,
@@ -2475,6 +2580,28 @@ describe('NiiViewer', () => {
       expect(nv.meshes.length).toBe(0);
     });
 
+    it('starts with the default view when it opens again, not the view it was left in', async () => {
+      const { Niivue } = await import('@niivue/niivue');
+      const nvRef = { current: new Niivue() };
+      const viewer = <NiiViewer nvRef={nvRef} layers={[{ type: 'ANAT', url: '/mri.nii' }]} />;
+      const { unmount } = render(viewer);
+      const { scene } = nvRef.current;
+      scene.renderAzimuth = 200;
+      scene.renderElevation = -40;
+      scene.volScaleMultiplier = 3;
+      scene.pan2Dxyzmm = [10, 20, 30, 4];
+      scene.crosshairPos = [0.1, 0.2, 0.3];
+      scene.clipPlaneDepthAziElevs = [[0, 180, 0]];
+      unmount();
+
+      render(viewer);
+      expect([scene.renderAzimuth, scene.renderElevation]).toEqual([110, 10]);
+      expect(scene.volScaleMultiplier).toBe(1);
+      expect([...scene.pan2Dxyzmm]).toEqual([0, 0, 0, 1]);
+      expect([...scene.crosshairPos]).toEqual([0.5, 0.5, 0.5]);
+      expect(scene.clipPlaneDepthAziElevs).toEqual([[2, 0, 0]]);
+    });
+
     it('revokes remaining volume blob urls when the component unmounts', async () => {
       const { Niivue } = await import('@niivue/niivue');
       const nvRef = { current: new Niivue() };
@@ -3215,6 +3342,28 @@ describe('NiiViewer', () => {
       expect(nv.loadConnectomeAsMesh).not.toHaveBeenCalled();
     });
 
+    it.each([
+      ['volume', true],
+      ['connectome', false],
+    ])('reports it when the ESI card is closed as a %s', async (_mode, isEsiVolume) => {
+      const { Niivue } = await import('@niivue/niivue');
+      const onEsiLayerDismissed = vi.fn();
+      render(
+        <NiiViewer
+          nvRef={{ current: new Niivue() }}
+          layers={[]}
+          esiLayer={makeEsiLayer()}
+          esiInitialSettings={{ isEsiVolume }}
+          onEsiLayerDismissed={onEsiLayerDismissed}
+        />
+      );
+      await waitFor(() => expect(screen.queryByTestId('loading-spinner')).not.toBeInTheDocument());
+      await userEvent.click(screen.getByRole('button', { name: /expand.*layer 1/i }));
+      expect(onEsiLayerDismissed).not.toHaveBeenCalled();
+      await userEvent.click(screen.getByRole('button', { name: /close.*layer 1/i }));
+      expect(onEsiLayerDismissed).toHaveBeenCalledOnce();
+    });
+
     it('does not resurrect the ESI layer as a volume immediately after it is deleted in connectome mode', async () => {
       const { Niivue } = await import('@niivue/niivue');
       const nvRef = { current: new Niivue() };
@@ -3246,6 +3395,137 @@ describe('NiiViewer', () => {
       // card starts out expanded (not collapsed), so an 'expand...' name query would wrongly
       // pass even if the card came back, since the button it matches would read 'Collapse...'.
       expect(screen.queryByText('Layer 1')).not.toBeInTheDocument();
+    });
+  });
+
+  // Settings are applied by position, so nv.volumes has to follow the cards
+  describe('order of the image volumes', () => {
+    const MRI = { type: 'MRI', name: 'mri.nii', url: '/mri.nii' };
+    const volumeNames = (nv) => nv.volumes.map((volume) => volume.name);
+
+    it('loads images that arrive after the ESI volume, and puts them before it like their cards', async () => {
+      const { Niivue } = await import('@niivue/niivue');
+      const nvRef = { current: new Niivue() };
+      const esiLayer = makeEsiLayer();
+      const { rerender } = render(<NiiViewer nvRef={nvRef} layers={[]} esiLayer={esiLayer} />);
+      const nv = nvRef.current;
+      await waitFor(() => expect(nv.volumes).toHaveLength(1));
+      const layers = [MRI];
+      rerender(<NiiViewer nvRef={nvRef} layers={layers} esiLayer={esiLayer} />);
+      await waitFor(() => expect(volumeNames(nv)).toEqual(['mri.nii', 'ESI Source Power.nii']));
+    });
+  });
+
+  describe('imagingView (a scene)', () => {
+    const IMAGING_VIEW = {
+      sliceType: 'coronal',
+      radiologicalConvention: true,
+      camera: { azimuth: 200, elevation: -15, zoom: 1.4 },
+      crosshair: [12, -30, 8],
+      slicePanZoom: [1, 2, 3, 2.5],
+      clipPlane: [0.2, 180, 0],
+      performanceMode: true,
+      canvasExpanded: true,
+    };
+    const MRI = [{ type: 'MRI', url: '/mri.nii' }];
+    const pressed = (name) => screen.getByRole('button', { name }).getAttribute('aria-pressed');
+
+    // Renders with the given props and waits for the files to load
+    const setup = async (props) => {
+      const { Niivue } = await import('@niivue/niivue');
+      const nvRef = { current: new Niivue() };
+      const utils = render(<NiiViewer nvRef={nvRef} layers={[]} {...props} />);
+      await waitFor(() => expect(screen.queryByTestId('loading-spinner')).not.toBeInTheDocument());
+      await act(async () => {}); // the view is applied right after the spinner goes; let it render
+      const rerender = (next) =>
+        utils.rerender(<NiiViewer nvRef={nvRef} layers={[]} {...props} {...next} />);
+      return { nv: nvRef.current, rerender };
+    };
+
+    it('shows the loaded images as the scene has them', async () => {
+      const { nv } = await setup({ layers: MRI, imagingView: IMAGING_VIEW });
+      expect(nv.setSliceType).toHaveBeenLastCalledWith(1); // coronal
+      expect(nv.setRadiologicalConvention).toHaveBeenLastCalledWith(true);
+      expect(nv.setRenderAzimuthElevation).toHaveBeenLastCalledWith(200, -15);
+      expect(nv.setScale).toHaveBeenLastCalledWith(1.4);
+      expect(nv.setPan2Dxyzmm).toHaveBeenLastCalledWith([1, 2, 3, 2.5]);
+      expect(nv.setClipPlane).toHaveBeenLastCalledWith([0.2, 180, 0]);
+      expect(nv.scene.crosshairPos).toEqual([12, -30, 8]); // mm2frac is mocked as identity
+      expect(pressed('Coronal view')).toBe('true');
+      expect(pressed('Toggle radiological/neurological convention')).toBe('true');
+      expect(pressed('Toggle clip plane')).toBe('true');
+      expect(pressed('Toggle performance mode')).toBe('true');
+      expect(pressed('Expand canvas')).toBe('true');
+    });
+
+    it('turns the clip plane off when the scene has none, and leaves the rest alone', async () => {
+      const { nv } = await setup({ layers: MRI, imagingView: {} });
+      expect(nv.setClipPlane).toHaveBeenLastCalledWith([2, 0, 0]);
+      expect(nv.setRenderAzimuthElevation).toHaveBeenCalledOnce(); // the default view on opening
+      expect(nv.setRadiologicalConvention).not.toHaveBeenCalled();
+      expect(pressed('Multiplanar view')).toBe('true');
+    });
+
+    it("puts the ESI volume at the scene's position, also when the images load after it", async () => {
+      const layers = ['a.nii', 'b.nii'].map((name) => ({ type: name, name, url: `/${name}` }));
+      const esiLayer = makeEsiLayer({ volume: makeVolumeLayer({ type: 'ESI' }) });
+      // The ESI appears before the images
+      const { nv, rerender } = await setup({ esiPosition: 2, esiLayer });
+      await waitFor(() => expect(nv.volumes).toHaveLength(1));
+      rerender({ layers });
+      const volumeNames = () => nv.volumes.map((volume) => volume.name);
+      const expected = ['a.nii', 'ESI Source Power.nii', 'b.nii'];
+      await waitFor(() => expect(volumeNames()).toEqual(expected));
+      const cards = screen.getAllByRole('button', { name: /^Expand layer/ });
+      expect(cards.map((card) => card.getAttribute('aria-label').split(': ')[1])).toEqual([
+        'a.nii',
+        'ESI',
+        'b.nii',
+      ]);
+    });
+
+    it('applies the slice type and crosshair to images that load after the electrodes', async () => {
+      const props = { imagingView: IMAGING_VIEW, electrodeLayer: makeIntracranialLayer() };
+      const { nv, rerender } = await setup(props);
+      expect(pressed('3D view')).toBe('true'); // no slices yet
+      nv.scene.crosshairPos = null;
+      rerender({ layers: MRI });
+      await waitFor(() => expect(pressed('Coronal view')).toBe('true'));
+      expect(nv.setSliceType).toHaveBeenLastCalledWith(1);
+      expect(nv.scene.crosshairPos).toEqual([12, -30, 8]);
+    });
+
+    it("keeps the scene's camera and crosshair when its own ESI appears", async () => {
+      const { nv, rerender } = await setup({ layers: MRI, imagingView: IMAGING_VIEW });
+      rerender({ esiLayer: makeEsiLayer(), isSceneMoment: true });
+      await waitFor(() => expect(nv.addVolumesFromUrl).toHaveBeenCalled());
+      await act(async () => {});
+      expect(nv.scene.crosshairPos).toEqual([12, -30, 8]);
+      expect(nv.setRenderAzimuthElevation).toHaveBeenLastCalledWith(200, -15);
+
+      // Another time point moves them to its strongest source, as without a scene
+      rerender({
+        esiLayer: makeEsiLayer({ maxSourcePowerLocation: [4, 5, 6] }),
+        isSceneMoment: false,
+      });
+      await waitFor(() => expect(nv.scene.crosshairPos).toEqual([4, 5, 6]));
+    });
+
+    it('still moves to the strongest source when the scene has no camera or crosshair', async () => {
+      const { nv, rerender } = await setup({ layers: MRI, imagingView: { sliceType: 'axial' } });
+      rerender({ esiLayer: makeEsiLayer(), isSceneMoment: true });
+      await waitFor(() => expect(nv.scene.crosshairPos).toEqual([1, 2, 3]));
+    });
+
+    it("doesn't go back to the scene's view once the user changed the view", async () => {
+      const { nv, rerender } = await setup({ layers: MRI, imagingView: IMAGING_VIEW });
+      fireEvent.pointerDown(document.querySelector('canvas')); // e.g. to rotate or move the crosshair
+      nv.scene.crosshairPos = [9, 9, 9];
+      nv.setRenderAzimuthElevation.mockClear();
+      rerender({ electrodeLayer: makeIntracranialLayer() });
+      expect(nv.addMesh).toHaveBeenCalled();
+      expect(nv.scene.crosshairPos).toEqual([9, 9, 9]);
+      expect(nv.setRenderAzimuthElevation).not.toHaveBeenCalled();
     });
   });
 
@@ -3309,15 +3589,132 @@ describe('NiiViewer', () => {
       await waitFor(() => expect(screen.queryByTestId('loading-spinner')).not.toBeInTheDocument());
 
       const nv = nvRef.current;
+      nv.scene.crosshairPos = [9, 9, 9];
       nv.updateGLVolume.mockClear();
+      nv.setRenderAzimuthElevation.mockClear();
 
       rerender(
         <NiiViewer nvRef={nvRef} layers={[]} clickedEegChannelPos={{ pos: null, clickId: 1 }} />
       );
 
-      expect(nv.scene.crosshairPos).toBeNull();
+      expect(nv.scene.crosshairPos).toEqual([9, 9, 9]);
       expect(nv.updateGLVolume).not.toHaveBeenCalled();
       expect(nv.setRenderAzimuthElevation).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('NiiViewer — getImagingSceneRef (for saving a scene)', () => {
+  it("gives the images' files and settings in card order, without layers that have no file", async () => {
+    const { Niivue } = await import('@niivue/niivue');
+    const nvRef = { current: new Niivue() };
+    nvRef.current.scene.crosshairPos = [0.5, 0.5, 0.5];
+    const getImagingSceneRef = { current: null };
+    const [t1, pet] = ['a_T1w.nii', 'a_pet.nii'].map((name) => new File(['x'], name));
+    const layers = [
+      { url: 'blob:t1', name: t1.name, type: 'ANAT', files: [t1] },
+      { url: 'demo.nii', name: 'demo.nii', type: 'ANAT' },
+      {
+        url: 'blob:pet',
+        name: pet.name,
+        type: 'PET',
+        files: [pet],
+        initialSettings: { opacity: 0.3 },
+      },
+    ];
+    render(<NiiViewer nvRef={nvRef} layers={layers} getImagingSceneRef={getImagingSceneRef} />);
+    await act(async () => {});
+    const { images } = getImagingSceneRef.current();
+    expect(images.map((image) => image.files)).toEqual([[t1], [pet]]);
+    expect(images.map((image) => image.settings.opacity)).toEqual([1, 0.3]);
+  });
+
+  // Renders with the given props and returns what it hands over
+  const getSaved = async (props) => {
+    const { Niivue } = await import('@niivue/niivue');
+    const nvRef = { current: new Niivue() };
+    nvRef.current.scene.crosshairPos = [0.5, 0.5, 0.5];
+    const getImagingSceneRef = { current: null };
+    render(
+      <NiiViewer nvRef={nvRef} layers={[]} {...props} getImagingSceneRef={getImagingSceneRef} />
+    );
+    await waitFor(() => expect(screen.queryByTestId('loading-spinner')).not.toBeInTheDocument());
+    await act(async () => {});
+    return { nv: nvRef.current, getScene: getImagingSceneRef.current };
+  };
+  const makeFileLayer = (name) => ({
+    url: name,
+    name,
+    type: 'ANAT',
+    files: [new File(['x'], name)],
+  });
+  const SAVED_VIEW = {
+    sliceType: 'sagittal',
+    radiologicalConvention: true,
+    camera: { azimuth: 200.123, elevation: -15, zoom: 1.4 },
+    crosshair: [12.5, -30, 8],
+    slicePanZoom: [1, 2, 3.3, 2.5],
+    clipPlane: [0.2, 180, 0],
+    performanceMode: true,
+    canvasExpanded: true,
+  };
+
+  it('gives back the view a scene opened with', async () => {
+    const { getScene } = await getSaved({
+      layers: [makeFileLayer('t1.nii')],
+      imagingView: SAVED_VIEW,
+    });
+    expect(getScene().imaging).toEqual(SAVED_VIEW);
+  });
+
+  it("gives NiiVue's own view, which its hotkeys change too, without a clip plane when off", async () => {
+    const { nv, getScene } = await getSaved({ layers: [makeFileLayer('t1.nii')] });
+    expect(getScene().imaging).toEqual({
+      sliceType: 'multiplanar',
+      radiologicalConvention: false,
+      camera: { azimuth: 110, elevation: 10, zoom: 1 },
+      crosshair: [0.5, 0.5, 0.5],
+      slicePanZoom: [0, 0, 0, 1],
+      performanceMode: false,
+      canvasExpanded: false,
+    });
+    nv.setSliceType(0);
+    nv.setClipPlane([0, 270, 0]);
+    expect(getScene().imaging).toMatchObject({ sliceType: 'axial', clipPlane: [0, 270, 0] });
+  });
+
+  it('gives no view or layers when the panel is empty', async () => {
+    const { getScene } = await getSaved({});
+    expect(getScene()).toEqual({ images: [] });
+  });
+
+  it("gives the electrodes' and ESI's settings, with the ESI volume's place", async () => {
+    const { getScene } = await getSaved({
+      layers: ['a.nii', 'b.nii'].map(makeFileLayer),
+      electrodeLayer: makeIntracranialLayer(),
+      electrodeInitialSettings: { nodeScale: 2 },
+      esiLayer: makeEsiLayer(),
+      esiInitialSettings: { cal_min: 0.4 },
+      esiPosition: 2,
+    });
+    expect(getScene()).toMatchObject({
+      images: [{}, {}],
+      electrodes: { visible: true, nodeScale: 2, electrodeDisplayMode: 'none' },
+      esi: { isEsiVolume: true, cal_min: 0.4, position: 2 },
+    });
+  });
+
+  it("leaves the ESI's place out when it's after the images, or not a volume", async () => {
+    const layers = [makeFileLayer('a.nii')];
+    const last = await getSaved({ layers, esiLayer: makeEsiLayer() });
+    expect(last.getScene().esi).not.toHaveProperty('position');
+    cleanup();
+    const connectome = await getSaved({
+      layers,
+      esiLayer: makeEsiLayer(),
+      esiInitialSettings: { isEsiVolume: false },
+    });
+    expect(connectome.getScene().esi).toMatchObject({ isEsiVolume: false });
+    expect(connectome.getScene().esi).not.toHaveProperty('position');
   });
 });

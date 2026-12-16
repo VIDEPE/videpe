@@ -37,6 +37,60 @@ describe('useEegPlotControls — defaults', () => {
   });
 });
 
+// The time position a scene opens its recording at
+describe('useEegPlotControls — initial time position', () => {
+  it('starts at the given start time and window size', () => {
+    const { result } = setup({ initialStartTime: 12, initialWindowSize: 4 });
+    expect(result.current.startTime).toBe(12);
+    expect(result.current.windowSize).toBe(4);
+    expect(result.current.windowSizeStr).toBe('4');
+    expect(result.current.shiftTimeStepSize).toBe(4); // never larger than the window
+  });
+
+  it('keeps the window within the recording', () => {
+    const { result } = setup({ initialStartTime: 28, initialWindowSize: 10 });
+    expect(result.current.startTime).toBe(20); // tMax 30 - window 10
+    const tooLong = setup({ tMax: 6.01171875, initialStartTime: 3, initialWindowSize: 60 });
+    expect(tooLong.result.current.windowSize).toBe(6);
+    expect(tooLong.result.current.startTime).toBeCloseTo(0.01171875);
+    const tooShort = setup({ initialWindowSize: 0 });
+    expect(tooShort.result.current.windowSize).toBe(1);
+  });
+});
+
+describe('useEegPlotControls — initial y-scale', () => {
+  it('starts at the given y-scale, rounded and clamped like a typed one', () => {
+    const { result } = setup({ initialYScale: 4.3214 });
+    expect(result.current.yScale).toBe(4.321);
+    expect(result.current.yScaleStr).toBe('4.321');
+    expect(setup({ initialYScale: 1e9 }).result.current.yScale).toBe(99999);
+  });
+});
+
+describe('useEegPlotControls — initial time step', () => {
+  it('starts at the given time step, kept between 1 s and the window size', () => {
+    const { result } = setup({ initialShiftTimeStepSize: 2.5 });
+    expect(result.current.shiftTimeStepSize).toBe(2.5);
+    expect(result.current.shiftTimeStepSizeStr).toBe('2.5');
+    const step = (params) => setup(params).result.current.shiftTimeStepSize;
+    expect(step({ initialWindowSize: 10, initialShiftTimeStepSize: 15 })).toBe(10);
+    expect(step({ initialShiftTimeStepSize: 0.2 })).toBe(1);
+  });
+});
+
+describe('useEegPlotControls — initial visible channel count', () => {
+  it('starts at the given count, within the recording and the plot height', () => {
+    const { result } = setup({ channelCount: 64, initialVisibleChannelCount: 8 });
+    expect(result.current.visibleChannelCount).toBe(8);
+    expect(result.current.visibleChannelCountStr).toBe('8');
+    const count = (params) => setup(params).result.current.visibleChannelCount;
+    expect(count({ channelCount: 5, initialVisibleChannelCount: 8 })).toBe(5);
+    expect(
+      count({ channelCount: 64, channelAreaHeight: 120, initialVisibleChannelCount: 30 })
+    ).toBe(10); // 12 px per channel
+  });
+});
+
 describe('useEegPlotControls — updateWindowSize', () => {
   it('clamps to tMax and rounds to 1 decimal', () => {
     const { result } = setup({ tMax: 30.123456 });

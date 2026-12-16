@@ -68,6 +68,74 @@ describe('SplitPane — unrelated mouseup', () => {
   });
 });
 
+describe('SplitPane — layout (a scene)', () => {
+  const pane = (layout) => (
+    <SplitPane leftLabel="EEG" rightLabel="Imaging" left={null} right={null} layout={layout} />
+  );
+
+  it('maximizes the panel of a new layout, and restores both for one without', () => {
+    const { rerender } = render(pane(null));
+    rerender(pane({ maximized: 'right' }));
+    expect(getRightPanel().style.width).toBe('100%');
+    rerender(pane({ maximized: null }));
+    expect(getRightPanel().style.width).toBe('50%');
+  });
+
+  it("is only a start: the user's choice stays until the next layout", () => {
+    const layout = { maximized: 'left' };
+    const { rerender } = render(pane(layout));
+    fireEvent.click(within(getLeftHeader()).getByRole('button', { name: 'Restore' }));
+    rerender(pane(layout));
+    expect(getLeftPanel().style.width).toBe('50%');
+    rerender(pane({ ...layout })); // the same scene, opened again
+    expect(getLeftPanel().style.width).toBe('100%');
+    rerender(pane(null)); // no scene any more: nothing changes
+    expect(getLeftPanel().style.width).toBe('100%');
+  });
+
+  it('sizes and swaps the panels, and goes back to the defaults for a layout without', () => {
+    const { rerender } = render(pane({ maximized: null, leftPercent: 70, swapped: true }));
+    expect(getLeftPanel().style.width).toBe('70%'); // also when it's shown on the right
+    expect(getLeftPanel().style.order).toBe('3');
+    rerender(pane({ maximized: null, leftPercent: null, swapped: false }));
+    expect(getLeftPanel().style.width).toBe('50%');
+    expect(getLeftPanel().style.order).toBe('1');
+  });
+
+  it('gives its layout, to save in a scene', () => {
+    const getLayoutRef = { current: null };
+    const paneWithRef = (layout) => (
+      <SplitPane
+        leftLabel="EEG"
+        rightLabel="Imaging"
+        left={null}
+        right={null}
+        layout={layout}
+        getLayoutRef={getLayoutRef}
+      />
+    );
+    const { rerender } = render(paneWithRef(null));
+    expect(getLayoutRef.current()).toEqual({ maximized: null, leftPercent: 50, swapped: false });
+    const layout = { maximized: 'right', leftPercent: 70, swapped: true };
+    rerender(paneWithRef(layout));
+    expect(getLayoutRef.current()).toEqual(layout);
+  });
+
+  it("keeps the panels' minimum width", () => {
+    const { rerender } = render(pane({ maximized: null, leftPercent: 95, swapped: false }));
+    expect(getLeftPanel().style.width).toBe('75%');
+    rerender(pane({ maximized: null, leftPercent: 5, swapped: true }));
+    expect(getLeftPanel().style.width).toBe('25%');
+  });
+
+  it("keeps the layout's split after a click on the divider that doesn't move it", () => {
+    render(pane({ maximized: null, leftPercent: 70, swapped: false }));
+    fireEvent.mouseDown(getDivider());
+    fireEvent.mouseUp(window);
+    expect(getLeftPanel().style.width).toBe('70%');
+  });
+});
+
 describe('SplitPane — maximize', () => {
   it('maximizing left sets left to 100% and right to 0%', () => {
     renderPane();

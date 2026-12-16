@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, renderHook, screen, fireEvent } from '@testing-library/react';
 import { useFloatingWindow } from '@/hooks/useFloatingWindow';
 import { WindowResizeHandles } from '@/components/WindowResizeHandles';
 
@@ -49,6 +49,37 @@ const box = (win) => ({
 describe('useFloatingWindow', () => {
   it('opens at its default position and size', () => {
     expect(box(setup())).toEqual({ left: 40, top: 50, width: 400, height: 300 });
+  });
+
+  describe('with an opening layout (a scene)', () => {
+    // in % of the screen, so e.g. half of it is 50
+    const open = (openingLayout) => setup({ ...DEFAULTS, openingLayout });
+    const LAYOUT = { x: 25, y: 10, width: 50, height: 60, maximized: false };
+
+    it('opens there instead of at its defaults', () => {
+      expect(box(open(LAYOUT))).toEqual({
+        left: Math.round(window.innerWidth * 0.25),
+        top: Math.round(window.innerHeight * 0.1),
+        width: Math.round(window.innerWidth * 0.5),
+        height: Math.round(window.innerHeight * 0.6),
+      });
+    });
+
+    it('opens maximized, and restores to its place', () => {
+      const win = open({ ...LAYOUT, maximized: true });
+      expect(win).toHaveClass('inset-0');
+      fireEvent.click(screen.getByRole('button', { name: 'Maximize' }));
+      expect(box(win).left).toBe(Math.round(window.innerWidth * 0.25));
+    });
+
+    it('stays on screen and keeps its minimum size', () => {
+      expect(box(open({ x: 99, y: -20, width: 1, height: 500, maximized: false }))).toEqual({
+        left: window.innerWidth - 200,
+        top: 0,
+        width: 200,
+        height: window.innerHeight,
+      });
+    });
   });
 
   describe('drag by the title bar', () => {
@@ -103,6 +134,17 @@ describe('useFloatingWindow', () => {
       const win = setup();
       drag(screen.getByTestId('win-resize-se'), -2000, -2000);
       expect(box(win)).toMatchObject({ width: 200, height: 150 });
+    });
+
+    it('stops growing at the edges of the screen', () => {
+      const win = setup();
+      drag(screen.getByTestId('win-resize-se'), 50000, 50000);
+      const right = window.innerWidth;
+      const bottom = window.innerHeight;
+      expect(box(win)).toEqual({ left: 40, top: 50, width: right - 40, height: bottom - 50 });
+      // the bottom-right corner stays in place
+      drag(screen.getByTestId('win-resize-nw'), -50000, -50000);
+      expect(box(win)).toEqual({ left: 0, top: 0, width: right, height: bottom });
     });
 
     it('keeps the opposite edge in place when shrinking from the top-left corner hits the minimum', () => {
@@ -244,5 +286,13 @@ describe('WindowResizeHandles', () => {
     fireEvent.touchStart(handle, { touches: [{ clientX: 0, clientY: 0 }] });
     expect(onResizeStart).toHaveBeenCalledWith(expect.anything(), 'ne');
     expect(handle.className).toContain('touch-none');
+  });
+});
+
+describe('useFloatingWindow — getLayout (for saving a scene)', () => {
+  it('gives the place and size in % of the screen, so the window opens the same again', () => {
+    const openingLayout = { x: 25, y: 12.5, width: 50, height: 50, maximized: true };
+    const { result } = renderHook(() => useFloatingWindow({ ...DEFAULTS, openingLayout }));
+    expect(result.current.getLayout()).toEqual(openingLayout);
   });
 });

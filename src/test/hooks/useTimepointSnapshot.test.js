@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { renderHook } from '@testing-library/react';
+import { renderHook, act } from '@testing-library/react';
 import { useTimepointSnapshot } from '@/hooks/useTimepointSnapshot';
 import { filterChannelsAtSample } from '@/utils/eegFilters';
 
@@ -20,6 +20,8 @@ const matched = [{ channelIdx: 0 }, { channelIdx: 1 }];
 const channelNames = ['CH1', 'CH2'];
 const channelTypes = ['eeg', 'eeg'];
 const badChannelFlags = [false, false];
+// getChunk is only used for a timepoint outside the buffer; the tests for that give their own
+const provider = { channelNames, fs: 1, tMax: 1000, getChunk: vi.fn() };
 
 // All filters off, so the tests above the 'filtering' describe see the plain referenced values
 const OFF = { highPass: null, lowPass: null, notch: null };
@@ -33,7 +35,9 @@ const setup = (overrides = {}) =>
       globalFilters: NO_FILTERS,
       topoTimepoint: null,
       timestamps,
-      fs: 1,
+      bufferStart: 0,
+      bufferEnd: 4,
+      provider,
       matched,
       channelNames,
       channelTypes,
@@ -99,7 +103,8 @@ describe('useTimepointSnapshot — filtering', () => {
     setup({
       channels: longChannels,
       timestamps: longTimestamps,
-      fs,
+      bufferEnd: 20,
+      provider: { ...provider, fs },
       globalFilters: filters,
       topoTimepoint: timepoint,
       ...overrides,
@@ -152,13 +157,146 @@ describe('useTimepointSnapshot — voltage snapshots', () => {
     expect(result.current.topoVoltages).toEqual([]); // gated by matched.length
   });
 
-  it('clamps the sample index to the last timestamp for an out-of-range timepoint', () => {
-    const { result } = setup({ topoTimepoint: 999 });
+  it('takes the last sample for a timepoint at the very end of the buffer', () => {
+    const { result } = setup({ topoTimepoint: 4 }); // bufferEnd, one sample after the last
     expect(result.current.topoVoltages).toEqual([-15, 15]); // last sample (index 3)
   });
 });
 
+// Scrolling far enough replaces the buffer with one that doesn't hold the clicked moment
+describe('useTimepointSnapshot — moving to another part of the recording', () => {
+  const laterBuffer = {
+    channels: [
+      [100, 0, 0, 100],
+      [0, 50, 50, 0],
+    ],
+    timestamps: [100, 101, 102, 103],
+    bufferStart: 100,
+    bufferEnd: 104,
+  };
+  // renderHook's rerender takes all props, so keep the ones that stay the same
+  const setupWithUpdate = (overrides) => {
+    const props = {
+      channels,
+      badChannelFlags,
+      globalFilters: NO_FILTERS,
+      topoTimepoint: 2,
+      timestamps,
+      bufferStart: 0,
+      bufferEnd: 4,
+      provider,
+      matched,
+      channelNames,
+      channelTypes,
+      isIntracranial: false,
+      onElectrodeSnapshotChange: vi.fn(),
+      onChannelSnapshotChange: vi.fn(),
+      ...overrides,
+    };
+    const { result, rerender } = setup(props);
+    return { result, props, update: (changes) => rerender(Object.assign(props, changes)) };
+  };
+
+  it('keeps the voltages of the clicked moment', () => {
+    const { result, props, update } = setupWithUpdate();
+    props.onElectrodeSnapshotChange.mockClear();
+    update(laterBuffer);
+    expect(result.current.topoVoltages).toEqual([0.5, -0.5]);
+    expect(result.current.topoVoltagesByChannel).toEqual([0.5, -0.5]);
+    expect(props.onElectrodeSnapshotChange).not.toHaveBeenCalled(); // nothing changed
+    expect(props.onChannelSnapshotChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('still applies changed settings to the clicked moment', () => {
+    const { result, props, update } = setupWithUpdate();
+    update(laterBuffer);
+    update({ badChannelFlags: [false, true] });
+    expect(result.current.topoVoltagesByChannel).toEqual([0, -1]); // [6, 5] - 6
+    expect(props.onChannelSnapshotChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ voltages: [0, -1] })
+    );
+  });
+
+  it('takes the new voltages when another moment is clicked', () => {
+    const { result, update } = setupWithUpdate();
+    update(laterBuffer);
+    update({ topoTimepoint: 101 });
+    expect(result.current.topoVoltagesByChannel).toEqual([-25, 25]);
+  });
+
+  it('does not load anything for a moment the buffer holds', () => {
+    const getChunk = vi.fn();
+    const { update } = setupWithUpdate({ provider: { ...provider, getChunk } });
+    update(laterBuffer);
+    expect(getChunk).not.toHaveBeenCalled();
+  });
+
+  // E.g. a scene whose snapshot lies outside the window it opens with
+  it('loads the data around a moment outside the buffer, with no voltages until then', async () => {
+    let resolveChunk;
+    const getChunk = vi.fn(() => new Promise((resolve) => (resolveChunk = resolve)));
+    const { result, props } = setupWithUpdate({
+      topoTimepoint: 101,
+      provider: { ...provider, getChunk },
+    });
+    expect(result.current.topoVoltagesByChannel).toEqual([]);
+    expect(props.onChannelSnapshotChange).not.toHaveBeenCalled();
+    expect(getChunk).toHaveBeenCalledTimes(1);
+    const [start, end] = getChunk.mock.calls[0];
+    expect(start).toBeLessThan(101);
+    expect(end).toBeGreaterThan(101);
+
+    await act(async () => resolveChunk(laterBuffer));
+    expect(result.current.topoVoltagesByChannel).toEqual([-25, 25]);
+    expect(props.onChannelSnapshotChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops loading when another moment is clicked', async () => {
+    let resolveChunk;
+    const getChunk = vi.fn(() => new Promise((resolve) => (resolveChunk = resolve)));
+    const { result, update } = setupWithUpdate({
+      topoTimepoint: 101,
+      provider: { ...provider, getChunk },
+    });
+    update({ topoTimepoint: 2 }); // in the buffer
+    expect(getChunk.mock.calls[0][2].aborted).toBe(true);
+    await act(async () => resolveChunk(laterBuffer));
+    expect(result.current.topoVoltagesByChannel).toEqual([0.5, -0.5]);
+  });
+});
+
 describe('useTimepointSnapshot — lifted snapshots', () => {
+  // A scene's snapshot time is set from the start, before the recording's data has loaded
+  it('calls onChannelSnapshotChange once the data arrives for a timepoint set before it', () => {
+    const onChannelSnapshotChange = vi.fn();
+    const props = { topoTimepoint: 2, onChannelSnapshotChange, timestamps: null, channels: null };
+    const { result, rerender } = setup(props);
+    expect(onChannelSnapshotChange).not.toHaveBeenCalled();
+
+    const loaded = {
+      ...props,
+      channels,
+      badChannelFlags,
+      globalFilters: NO_FILTERS,
+      timestamps,
+      bufferStart: 0,
+      bufferEnd: 4,
+      provider,
+      matched,
+      channelNames,
+      channelTypes,
+      isIntracranial: false,
+    };
+    rerender(loaded);
+    expect(onChannelSnapshotChange).toHaveBeenCalledTimes(1);
+    expect(onChannelSnapshotChange.mock.calls[0][0].voltages).toEqual(
+      result.current.topoVoltagesByChannel
+    );
+    // A later buffer refresh still doesn't call it again
+    rerender({ ...loaded, channels: channels.map((c) => [...c]) });
+    expect(onChannelSnapshotChange).toHaveBeenCalledTimes(1);
+  });
+
   it('calls onElectrodeSnapshotChange on mount, regardless of topoTimepoint', () => {
     const onElectrodeSnapshotChange = vi.fn();
     setup({ onElectrodeSnapshotChange, topoTimepoint: null });
@@ -180,7 +318,9 @@ describe('useTimepointSnapshot — lifted snapshots', () => {
       globalFilters: NO_FILTERS,
       topoTimepoint: 2,
       timestamps,
-      fs: 1,
+      bufferStart: 0,
+      bufferEnd: 4,
+      provider,
       matched,
       channelNames,
       channelTypes,
@@ -206,6 +346,7 @@ describe('useTimepointSnapshot — lifted snapshots', () => {
     const onChannelSnapshotChange = vi.fn();
     setup({ onChannelSnapshotChange, topoTimepoint: 2 });
     expect(onChannelSnapshotChange).toHaveBeenCalledWith({
+      timepoint: 2,
       isIntracranial: false,
       channelNames,
       channelTypes,
@@ -224,7 +365,9 @@ describe('useTimepointSnapshot — lifted snapshots', () => {
       globalFilters: NO_FILTERS,
       topoTimepoint: 2, // unchanged
       timestamps,
-      fs: 1,
+      bufferStart: 0,
+      bufferEnd: 4,
+      provider,
       matched,
       channelNames,
       channelTypes: ['seeg', 'eeg'], // channel 0's type flipped
@@ -235,6 +378,7 @@ describe('useTimepointSnapshot — lifted snapshots', () => {
 
     expect(onChannelSnapshotChange).toHaveBeenCalledTimes(2);
     expect(onChannelSnapshotChange).toHaveBeenLastCalledWith({
+      timepoint: 2,
       isIntracranial: false,
       channelNames,
       channelTypes: ['seeg', 'eeg'],
@@ -253,7 +397,9 @@ describe('useTimepointSnapshot — lifted snapshots', () => {
       globalFilters: { ...NO_FILTERS, eeg: { ...OFF, lowPass: 0.4 } }, // new filter settings
       topoTimepoint: 2, // unchanged
       timestamps,
-      fs: 1,
+      bufferStart: 0,
+      bufferEnd: 4,
+      provider,
       matched,
       channelNames,
       channelTypes,
@@ -276,7 +422,9 @@ describe('useTimepointSnapshot — lifted snapshots', () => {
       globalFilters: NO_FILTERS,
       topoTimepoint: 2, // unchanged
       timestamps,
-      fs: 1,
+      bufferStart: 0,
+      bufferEnd: 4,
+      provider,
       matched,
       channelNames,
       channelTypes,
@@ -310,7 +458,9 @@ describe('useTimepointSnapshot — lifted snapshots', () => {
       globalFilters: NO_FILTERS,
       topoTimepoint: 2, // unchanged
       timestamps,
-      fs: 1,
+      bufferStart: 0,
+      bufferEnd: 4,
+      provider,
       matched,
       channelNames,
       channelTypes,
