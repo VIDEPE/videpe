@@ -9,6 +9,8 @@ A web-based viewer for EEG and neuroimaging data (MRI, PET, SPECT), developed at
 
 **No installation needed** — just open [https://videpe.github.io/videpe](https://videpe.github.io/videpe/) in your browser and start exploring.
 
+**New to VIDEPE?** [Getting started](docs/getting-started.md) takes you through it step by step, with the built-in demo or your own files.
+
 **Want to know how something works?** The [user guides](docs/README.md#using-videpe) explain how to save your view as a scene, how to build a montage, how the filters and source imaging work, and whether your channel names are recognised.
 
 > **Note:** VIDEPE has left its beta phase with version 1.0. New versions will keep bringing improvements and fixes. Found a problem or missing something? Let us know on [GitHub](https://github.com/VIDEPE/videpe/issues).
