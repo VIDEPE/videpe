@@ -49,3 +49,13 @@ SEEG saved as bipolar pairs of neighboring contacts, such as `A1-A2` and `A2-A3`
 **What's going on:** a scene finds its files by their place in the dataset folder. Shanoir and other apps only give VIDEPE the files, without their folders, so VIDEPE doesn't look for scenes there.
 
 **What you can do:** save the data on your computer and drop it on [VIDEPE itself](https://videpe.github.io/videpe/), where you can save and open [scenes](scenes.md).
+
+## Back on the About page doesn't return to your data when VIDEPE is opened from Shanoir or another app
+
+**Found in:** version 1.0.0
+
+**What you see:** you opened VIDEPE from Shanoir or another app and clicked **About VIDEPE**. **Back** on that page then opens VIDEPE's start page, without your data.
+
+**What's going on:** the About page opens in a new tab, and **Back** always goes to the start page. That's right when you use VIDEPE on its own, but not here. Your data is still open in the first tab.
+
+**What you can do:** close the tab with the About page, and go back to the tab with your data. You don't have to load anything again.

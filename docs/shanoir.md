@@ -6,11 +6,11 @@ This page describes VIDEPE 1.0.0. Your Shanoir server can have an older version,
 
 ## Opening an examination
 
-1. Open the examination in Shanoir and click **View in VIDEPE** (**View EEG** in older versions of Shanoir). You can also select one examination in the study tree and click the button there.
+1. Open the examination in Shanoir and click **View in VIDEPE**. If it has an EEG recording, you can also select it in the study tree and click the button with the eye and the wave there.
 2. VIDEPE opens in a new tab and signs you in with your Shanoir account. You usually don't have to type your password again.
 3. Wait until you see **Shanoir data loaded!** Large recordings can take a while, because the whole recording is downloaded first.
 
-You only see the button if the examination has an EEG recording and you're allowed to download data from the study.
+You only see **View in VIDEPE** if you're allowed to download data from the study. Before Shanoir 2.20.0, the button is called **View EEG**, and it's only there if the examination has an EEG recording that wasn't imported as BIDS.
 
 VIDEPE only reads from Shanoir and never changes anything there. The files are downloaded to your browser and processed on your own computer.
 
@@ -69,18 +69,20 @@ If VIDEPE leaves something out, it shows a message at the top left with the name
 ## Good to know
 
 - **Scenes aren't available.** You can't save your view as a [scene](scenes.md), so there's no **Save Scene** button. VIDEPE also doesn't use a scene file that you add to the examination, and doesn't always tell you so. This is a [known issue](known-issues.md#scenes-dont-work-when-videpe-is-opened-from-shanoir-or-another-app). To use scenes, download the data from Shanoir and open it in [VIDEPE without Shanoir](https://videpe.github.io/videpe/).
+- **Very large recordings don't open.** Shanoir can't send a recording in parts yet (streaming), so VIDEPE has to download all of it and keep it in memory. More than 2 GB isn't possible: you get the message **Zip is too large to open**, and the images don't open either. A smaller recording can also fail, if your browser runs out of memory. In both cases, download the recording from Shanoir, unzip it, and drop the files on [VIDEPE without Shanoir](https://videpe.github.io/videpe/). VIDEPE then only reads the part you're looking at.
 - **Reloading the tab resets your view.** The examination opens again, without your filters, montage and other settings. You can save a montage as a file in the [Montage Editor](montage-editor.md).
 - **About VIDEPE** opens in a new tab, so your data stays open.
 
 ## When something isn't right
 
-| What you see                                                        | What to do                                                                                                                                                                                                                                   |
-| ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| There's no **View in VIDEPE** button                                | You may not be allowed to download data from this study: ask the study's manager. The button is also missing if the examination only has images, or if its EEG was imported as BIDS. You can still open those: see the note below this table |
-| **You don't have permission to access …**                           | Ask the study's manager for the right to download the data and see all of it                                                                                                                                                                 |
-| **Shanoir sign-in has expired**                                     | Close the tab and click **View in VIDEPE** in Shanoir again                                                                                                                                                                                  |
-| **VIDEPE could not be opened**                                      | The sign-in failed. Click **View in VIDEPE** again. If it keeps happening, send the message on the page to the people who manage your Shanoir server                                                                                         |
-| The images are there, but the EEG isn't                             | Look for the recording in the message about skipped files. Its format may not be supported                                                                                                                                                   |
-| The electrodes are in the wrong place, or the wrong montage is used | VIDEPE may have used another file than you expected. Reload the tab and check which files were skipped                                                                                                                                       |
+| What you see                                                        | What to do                                                                                                                                                                                                                                                                       |
+| ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| There's no **View in VIDEPE** button                                | You may not be allowed to download data from this study: ask the study's manager. In a Shanoir version before 2.20.0, the button is also missing if the examination only has images, or if its EEG was imported as BIDS. You can still open those: see the note below this table |
+| The button in the study tree is gray                                | Select one examination. If it only has images, or its EEG was imported as BIDS, open the examination and click **View in VIDEPE** there                                                                                                                                          |
+| **You don't have permission to access …**                           | Ask the study's manager for the right to download the data and see all of it                                                                                                                                                                                                     |
+| **Shanoir sign-in has expired**                                     | Close the tab and click **View in VIDEPE** in Shanoir again                                                                                                                                                                                                                      |
+| **VIDEPE could not be opened**                                      | The sign-in failed. Click **View in VIDEPE** again. If it keeps happening, send the message on the page to the people who manage your Shanoir server                                                                                                                             |
+| The images are there, but the EEG isn't                             | Look for the recording in the message about skipped files. Its format may not be supported                                                                                                                                                                                       |
+| The electrodes are in the wrong place, or the wrong montage is used | VIDEPE may have used another file than you expected. Reload the tab and check which files were skipped                                                                                                                                                                           |
 
-**Opening an examination without the button:** open another examination in VIDEPE first. Then replace the number after `examinationId=` in the address bar with the ID of the examination you want, and press Enter.
+**Opening an examination without the button (before Shanoir 2.20.0):** open another examination in VIDEPE first. Then replace the number after `examinationId=` in the address bar with the ID of the examination you want, and press Enter.

@@ -17,7 +17,7 @@ A web-based viewer for EEG and neuroimaging data (MRI, PET, SPECT), developed at
 
 ## Contents
 
-- **About VIDEPE:** [Research use only](#disclaimer-research-use-only) · [Privacy](#privacy-first-100-local-processing) · [Shanoir integration](#shanoir-integration)
+- **About VIDEPE:** [Research use only](#disclaimer-research-use-only) · [Safe for patient data](#safe-for-patient-data-100-local-processing) · [Shanoir integration](#shanoir-integration)
 - **Features:** [EEG viewer](#eeg-viewer) · [Neuroimaging viewer](#neuroimaging-viewer) · [Demo](#built-in-demo) · [Additional features](#additional-features) · [Supported formats](#supported-formats)
 - **For developers:** [Tech stack](#tech-stack) · [Development](#development) · [Docker image](#docker-image) · [CI/CD](#cicd)
 - **Project:** [Team](#team) · [Funding](#funding--support) · [How to cite](#how-to-cite-videpe) · [Links](#links)
@@ -26,7 +26,7 @@ A web-based viewer for EEG and neuroimaging data (MRI, PET, SPECT), developed at
 
 VIDEPE is a research software tool intended exclusively for scientific research and investigational purposes. It is not a medical device and has not been certified or approved for clinical use. VIDEPE is not intended to be used for medical diagnosis, treatment decisions, or patient management. The software is provided “AS IS”, without warranties of any kind, express or implied, including but not limited to warranties of accuracy, reliability, fitness for a particular purpose, or clinical suitability. The developers and institutions involved in its development accept no liability for any direct or indirect damages arising from its use. All clinical decisions must be made independently by qualified healthcare professionals using validated clinical tools and procedures.
 
-## Privacy-first: 100% local processing
+## Safe for patient data: 100% local processing
 
 All data processing happens entirely in your browser. No files are ever uploaded to a server, sent to a third party, or stored outside your own machine. This makes VIDEPE safe to use with sensitive medical data — including identifiable patient recordings — without any institutional data-sharing agreement or de-identification step.
 
@@ -62,7 +62,7 @@ High-performance multichannel viewer built on [uPlot](https://github.com/leeoniy
   - Montages saved in a Micromed TRC recording are listed under "From recording" in the montage dropdown, ready to pick (none is applied on load).
   - See [docs/montage-editor.md](docs/montage-editor.md) for how to build, load and save a montage.
 
-- EEG topography — a resizable panel showing a 3D voltage map at the selected time point using [NiiVue](https://niivue.com/) mesh rendering
+- **EEG topography** — a resizable panel showing a 3D voltage map at the selected time point using [NiiVue](https://niivue.com/) mesh rendering
   - Automatically selects the best-matching bundled electrode-position template; load custom positions via `.elc` or `*_electrodes.tsv` (BIDS specifications) file
   - 3D rotation is synchronised with the neuroimaging viewer — rotate one and the other follows
   - Matrix electrode overview to spot outliers
@@ -123,6 +123,7 @@ Other volume and mesh formats NiiVue reads (e.g. `.nrrd`, `.mha`, `.stl`, `.vtk`
 | Routing                  | React Router v7 (HashRouter for GitHub Pages) |
 | Styling                  | Tailwind CSS v4                               |
 | EEG plots                | uPlot + uplot-react                           |
+| EEG filters              | fili (filter design)                          |
 | Neuroimaging             | NiiVue                                        |
 | Drag & drop              | @dnd-kit                                      |
 | Inverse solution parsing | mat-for-js                                    |
