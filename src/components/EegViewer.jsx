@@ -48,6 +48,7 @@ import {
   clampTooltipCenter,
   EEG_LOADING_TOAST_ID,
 } from '@/utils/eegViewerUtils';
+import { MIN_MESH_ELECTRODES } from '@/utils/eegTopographyUtils';
 import {
   hasActiveFilters,
   extractGlobalFilters,
@@ -836,13 +837,16 @@ export const EegViewer = ({
   }, [visibleMatched, topoVoltages]);
 
   // Reports whether EegTopoViewer's NiiVue canvas currently has a mesh loaded — mirrors
-  // the guard in EegTopoViewer's mesh-loading effect (!hasEegChannels || !electrodes?.length
-  // || !voltages?.length skips the load) so PatientView can tell when the 3D scene it's
+  // the guard in EegTopoViewer's mesh-loading effect (no EEG channels, too few electrodes for a
+  // surface, or no voltages skips the load) so PatientView can tell when the 3D scene it's
   // synced to is genuinely empty and disable the cross-panel rotation link accordingly. The
   // mesh stays loaded even while the matrix tab is the one showing (see EegTopoViewer), so
   // this doesn't need to track which of the two tabs is currently active.
   const topoHasContent =
-    topoEnabled && hasEegChannels && electrodes?.length > 0 && eegMesh.voltages.length > 0;
+    topoEnabled &&
+    hasEegChannels &&
+    electrodes?.length >= MIN_MESH_ELECTRODES &&
+    eegMesh.voltages.length > 0;
   useEffect(() => {
     onTopoHasContentChange?.(topoHasContent);
   }, [topoHasContent, onTopoHasContentChange]);

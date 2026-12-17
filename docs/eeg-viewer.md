@@ -251,7 +251,7 @@ NiiVue's `blue2red` goes through green and yellow around zero, so the colormaps 
 **Positions and topography**
 
 - **The label in a position file has to be the plain name.** `EEG Fp1` in the recording matches `Fp1` in the file, but not `EEG Fp1`.
-- **The 3D map needs at least 4 electrodes.** `buildElectrodeMesh` throws an error for fewer.
+- **The 3D map needs at least 4 electrodes that aren't all in one plane**, because flat positions don't make a closed surface. Otherwise, `EegTopoViewer` shows a message instead of the map. The matrix still works.
 - **The topography button needs positions**, also for the matrix.
 
 **SEEG and ESI**

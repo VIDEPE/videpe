@@ -388,6 +388,11 @@ describe('buildElectrodeMesh', () => {
     );
   });
 
+  it('rejects electrodes that all lie in one plane, like a flat layout', () => {
+    const flat = CUBE_ELECTRODES.map((electrode) => ({ ...electrode, z: 0 }));
+    expect(() => buildElectrodeMesh(flat)).toThrow('All electrodes lie in one plane.');
+  });
+
   it('rejects electrodes with no spatial extent', () => {
     const electrodes = Array.from({ length: 4 }, (_, i) => ({
       label: `E${i}`,

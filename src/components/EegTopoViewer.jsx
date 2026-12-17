@@ -5,6 +5,7 @@ import { WindowResizeHandles } from './WindowResizeHandles';
 import { useFloatingWindow } from '@/hooks/useFloatingWindow';
 import {
   buildElectrodeMesh,
+  MIN_MESH_ELECTRODES,
   interpolateMeshVoltages,
   buildElectrodeMarkers,
 } from '@/utils/eegTopographyUtils';
@@ -205,10 +206,17 @@ export function EegTopoViewer({
   // per-timepoint voltages — caching it here avoids re-triangulating on every topo
   // timepoint click, when only the voltage interpolation below actually needs to change.
   // Skipped when there are no EEG channels, where there's no mesh to triangulate.
-  const electrodeMesh = useMemo(
-    () => (hasEegChannels ? buildElectrodeMesh(electrodes) : null),
-    [electrodes, hasEegChannels]
-  );
+  // Also null when no surface can be made from the positions (e.g. three electrodes, or a flat layout):
+  // an error thrown here, while rendering, would take down the whole app.
+  const electrodeMesh = useMemo(() => {
+    if (!hasEegChannels) return null;
+    try {
+      return buildElectrodeMesh(electrodes);
+    } catch (err) {
+      console.warn('[EegTopoViewer] no 3D map:', err.message);
+      return null;
+    }
+  }, [electrodes, hasEegChannels]);
 
   // ─── Hooks: mesh loading ──────────────────────────────────────────────────────
   // Rebuild and reload the mesh whenever electrodes, matched channels, voltages, or
@@ -229,7 +237,7 @@ export function EegTopoViewer({
     meshLoadRef.current = loadToken;
     nv.meshes = [];
 
-    if (!electrodes?.length || !voltages?.length) {
+    if (!electrodeMesh || !voltages?.length) {
       nv.updateGLVolume();
       return;
     }
@@ -371,6 +379,13 @@ export function EegTopoViewer({
             >
               µV
             </span>
+            {/* Covers the empty canvas when there's no surface to show */}
+            {!electrodeMesh && (
+              <div className="absolute inset-0 flex items-center justify-center p-4 bg-surface text-sm text-center text-foreground">
+                Can&apos;t make a 3D map from these electrode positions. It needs at least{' '}
+                {MIN_MESH_ELECTRODES} electrodes that aren&apos;t all in one plane.
+              </div>
+            )}
           </div>
         )}
         {activeView === 'matrix' && (
