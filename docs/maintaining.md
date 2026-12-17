@@ -200,7 +200,6 @@ This work was funded by:
 - **[ECG and other non-EEG channels count in the average reference](known-issues.md#ecg-and-other-non-eeg-channels-count-in-the-average-reference).** The average should only use channels of the same type. It's calculated in two places: `snapshotVoltagesAt` in `src/hooks/useTimepointSnapshot.js` (topography, 3D electrodes and ESI), and `referenceSeries` in `src/components/EegViewer.jsx` (traces).
 - **[Filtered traces fade in and out](known-issues.md#filtered-traces-fade-in-and-out-at-the-start-and-end-of-a-recording).** Adding mirrored signal at the edges, and tapering only that part, would solve it. See `applyMontageRowFilter` in `src/utils/eegFilters.js`.
 - **[ESI sources on the cortical surface are drawn in the wrong place](known-issues.md#esi-sources-on-the-cortical-surface-are-drawn-in-the-wrong-place).** At least check for a regular grid in `findSourceGridBasis` (`src/utils/electricalSourceImagingUtils.js`). Showing these sources as a surface needs another way to draw them.
-- **[Wrong warning about "average" or "median"](known-issues.md#wrong-warning-about-average-or-median-when-you-load-a-montage).** `applyMontageFile` in `src/components/EegViewer.jsx` should skip these two words when it looks for missing channels.
 
 ### Limits and ideas
 

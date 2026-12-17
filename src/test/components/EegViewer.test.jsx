@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, within, fireEvent, act, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import toast from 'react-hot-toast'; // the vi.fn mock below
 import { EegViewer } from '@/components/EegViewer';
 import { EegTopoViewer } from '@/components/EegTopoViewer'; // the vi.fn mock below
 import { parseAnyWaveMontage } from '@/loaders/parseMontageAnywave';
@@ -3394,6 +3395,46 @@ describe('EegViewer — dropped montage files', () => {
 
     expect(screen.getByText('EEG2 - EEG1')).toBeTruthy();
     expect(screen.queryByText('EEG3')).toBeNull();
+  });
+
+  // The messages of all toasts shown after dropping a montage with these [channel, reference] rows
+  const getToastsForRows = async (rows) => {
+    toast.mockClear();
+    const provider = makeProvider();
+    const droppedMontage = {
+      fileName: 'my_montage.mtg',
+      rows: rows.map(([channel, reference]) => ({ channel, reference, color: null })),
+      channelTypes: {},
+    };
+    render(
+      <EegViewer
+        provider={provider}
+        channelNames={provider.channelNames}
+        droppedMontage={droppedMontage}
+      />
+    );
+    await flush();
+    return toast.mock.calls.map(([message]) => message);
+  };
+
+  it.each([
+    ['average', 'Avg'],
+    ['median', 'Med'],
+  ])('does not warn that the reference "%s" is a missing channel', async (reference, label) => {
+    const messages = await getToastsForRows([['EEG1', reference]]);
+    expect(screen.getByText(`EEG1 - ${label}`)).toBeTruthy();
+    expect(messages.join()).not.toMatch(/recording is missing/i);
+  });
+
+  it('warns about channels and references that really are missing, without "average"', async () => {
+    const messages = await getToastsForRows([
+      ['EEG1', 'average'],
+      ['Fp1', 'average'],
+      ['EEG2', 'Cz'],
+    ]);
+    const warning = messages.find((message) => /recording is missing/i.test(message));
+    expect(warning).toContain('missing 2 channels');
+    expect(warning).toContain('(Fp1, Cz)');
   });
 
   it('does not re-apply the same dropped montage over a later edit', async () => {
