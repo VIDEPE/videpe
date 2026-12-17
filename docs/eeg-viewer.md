@@ -25,7 +25,7 @@ A recording is never loaded as a whole. A loader reads the header and returns a 
 ```
 
 - **The traces** follow the montage, with its references and row filters.
-- **The snapshot** holds one value per channel at the clicked moment. It never uses the montage: it always has the common average as its reference, and the global filters.
+- **The snapshot** holds one value per channel at the clicked moment. It never uses the montage: it always has the common average of the channel's type as its reference, and the global filters.
 
 ### Who owns what
 
@@ -88,7 +88,7 @@ What the rest of the code expects from `getChunk`:
 `EegViewer` turns the buffer into traces in these steps:
 
 1. `buildMontageDisplayRows` decides which rows can be drawn.
-2. `computeReferenceSeries` calculates the average or median of the good channels, if a row uses it.
+2. `computeReferenceSeriesByType` calculates the average or median of the good EEG channels and of the good SEEG channels, if a row uses it.
 3. `filterMontageRows` subtracts the reference and filters every row, in Web Workers. See [filtering-development.md](filtering-development.md#where-filtering-runs-in-the-pipeline).
 4. `minMaxDownsample` keeps the lowest and highest value per pixel, so a spike never disappears when you zoom out.
 5. uPlot draws the result: one plot per row, or a single one in stacked mode.
@@ -158,9 +158,9 @@ This is only the starting value. After that, the types in the channel settings c
 
 ## The snapshot
 
-Clicking on the traces sets the clicked moment. `useTimepointSnapshot` then takes one value per channel, filters it with the global filters of its type, and subtracts the average of all good channels. The topography, the 3D electrodes and ESI all use this result.
+Clicking on the traces sets the clicked moment. `useTimepointSnapshot` then takes one value per channel, filters it with the global filters of its type, and subtracts the average of the good channels of the same type. The topography, the 3D electrodes and ESI all use this result.
 
-- **The average includes every good channel, whatever its type.** A channel of type Other, such as ECG, counts too.
+- **The average is calculated per type**, and only for EEG and SEEG. `getReferenceChannelsByType` decides which channels count, for the snapshot and for the traces. Channels of type Other, such as ECG, aren't referenced, because they don't measure the same kind of signal.
 - **Bad channels** are left out of the map and the 3D electrodes. For the matrix and ESI they're set to 0 instead of removed, so the values keep the same order as the channels.
 - **It doesn't depend on the scroll position.** The hook keeps the buffer of the clicked moment, so the snapshot stays correct after you scroll away. A scene can also ask for a moment outside the buffer, which is then loaded separately.
 
@@ -222,7 +222,7 @@ Two details in `useEsiLayer` are easy to break:
 ESI only accepts channels of type EEG. With an inverse solution made for the patient's own depth electrodes, the calculation (`calculateSourcePower`) would be the same for SEEG. These parts would have to change:
 
 1. **Type:** the file or the user has to say whether the inverse solution is for EEG or SEEG, and all its channels must have that type. Don't just allow both, because a file made for scalp EEG gives meaningless results with SEEG.
-2. **Reference:** it has to be the same as in the inverse solution. The snapshot now subtracts the average of all good channels, whatever their type.
+2. **Reference:** it has to be the same as in the inverse solution. The snapshot now subtracts the average of all good SEEG channels.
 3. **Bad contacts:** these are now set to 0. One contact can decide the result near it, so it's safer to refuse the calculation.
 4. **Bipolar channels:** the snapshot only has values per contact. Also, `normalizeChannelName` removes everything after a dash, so `B1-B2` would match the contact `B1`.
 5. **Display:** SEEG only sees sources close to its contacts, so the result should show which parts of the brain aren't covered.
@@ -256,19 +256,19 @@ NiiVue's `blue2red` goes through green and yellow around zero, so the colormaps 
 **Recordings**
 
 - **Markers and annotations aren't shown**, for any format.
-- **Gaps in an XDF recording aren't noticed**, because its timestamps aren't used. Everything after a gap is shown too early.
+- **Gaps in an XDF recording aren't noticed**, because its timestamps aren't used (the timestamps are rebuilt in VIDEPE from the sampling frequency instead). This means if there was a gap in the recording, in VIDEPE everything after a gap would be shown too early.
 - **All channels need the same sampling rate.**
-- **Recordings saved as bipolar can be rejected:** `Fp1-F7` and `Fp1-C3` both become `fp1`.
+- **Some recordings with a dash in their channel names are rejected:** `Fp1-F7` and `Fp1-F3` both become `fp1`. See [known issues](known-issues.md#some-recordings-with-a-dash-in-their-channel-names-cant-be-opened).
 
 **Positions and topography**
 
-- **The label in a position file has to be the plain name.** `EEG Fp1` in the recording matches `Fp1` in the file, but not `EEG Fp1`.
+- **Position files need plain electrode names, such as `Fp1`.** VIDEPE only cleans up the names in the recording: `EEG Fp1` and `Fp1-Ref` both become `fp1`. The names in the position file are used as they are, so an electrode called `EEG Fp1` there never matches, even if the recording uses the same name.
 - **The 3D map needs at least 4 electrodes that aren't all in one plane**, because flat positions don't make a closed surface. Otherwise, `EegTopoViewer` shows a message instead of the map. The matrix still works.
 - **The topography button needs positions**, also for the matrix.
 
 **SEEG and ESI**
 
-- **The 3D electrodes use the average of all good channels for SEEG**, not an average per electrode shaft.
+- **The 3D electrodes use the average of all good SEEG channels**, not an average per electrode shaft.
 - **ESI needs a solid 3D grid.** A single flat layer of sources can't be loaded, and sources on the cortical surface are only right as a connectome.
 - **ESI assumes that source positions are in mm**, in the space of the images. It doesn't read a unit from the file.
 

@@ -678,6 +678,24 @@ describe('EegMontageEditor', () => {
       expect(screen.getByTestId('reference-FP1')).toHaveValue('');
     });
 
+    it('does not offer Average and Median for a channel of type Other, and shows n/a', () => {
+      const montageChannels = MONTAGE_CHANNELS.map((row) => ({ ...row, reference: 'average' }));
+      const channelSettings = { ...CHANNEL_SETTINGS, FP3: { type: 'other', bad: false } };
+      render(
+        <EegMontageEditor
+          {...defaultProps}
+          montageChannels={montageChannels}
+          channelSettings={channelSettings}
+        />
+      );
+      const getOptions = (name) =>
+        Array.from(screen.getByTestId(`reference-${name}`).options).map((option) => option.value);
+      expect(getOptions('FP3')).toEqual(['', ...CHANNEL_NAMES]);
+      expect(screen.getByTestId('reference-FP3')).toHaveValue('');
+      expect(getOptions('FP1')).toEqual(['', 'average', 'median', ...CHANNEL_NAMES]);
+      expect(screen.getByTestId('reference-FP1')).toHaveValue('average');
+    });
+
     it('Apply commits an edited reference and color to onApplyMontageChannels', async () => {
       const onApplyMontageChannels = vi.fn();
       render(
@@ -2096,13 +2114,19 @@ describe('EegMontageEditor', () => {
 
     // the drag itself is tested in useFloatingWindow.test.jsx
     it('moves when its title bar is dragged with a finger', () => {
-      render(<EegMontageEditor {...defaultProps} />);
-      const titleBar = screen.getByTestId('montage-title-bar');
-      const startLeft = parseInt(titleBar.parentElement.style.left);
-      fireEvent.touchStart(titleBar, { touches: [{ clientX: 0, clientY: 0 }] });
-      fireEvent.touchMove(window, { touches: [{ clientX: -10, clientY: 0 }] });
-      fireEvent.touchEnd(window);
-      expect(parseInt(titleBar.parentElement.style.left)).toBe(startLeft - 10);
+      const { innerWidth } = window;
+      window.innerWidth = 1920; // wider than the window, so there's room to move it
+      try {
+        render(<EegMontageEditor {...defaultProps} />);
+        const titleBar = screen.getByTestId('montage-title-bar');
+        const startLeft = parseInt(titleBar.parentElement.style.left);
+        fireEvent.touchStart(titleBar, { touches: [{ clientX: 0, clientY: 0 }] });
+        fireEvent.touchMove(window, { touches: [{ clientX: -10, clientY: 0 }] });
+        fireEvent.touchEnd(window);
+        expect(parseInt(titleBar.parentElement.style.left)).toBe(startLeft - 10);
+      } finally {
+        window.innerWidth = innerWidth;
+      }
     });
 
     // the fitting itself is tested in useFloatingWindow.test.jsx

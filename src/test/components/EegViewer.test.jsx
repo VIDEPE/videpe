@@ -2719,17 +2719,17 @@ describe('EegViewer — 3D mesh only includes EEG-typed channels', () => {
     expect(screen.getByText('2 / 3 channels mapped')).toBeTruthy();
     expect(screen.getByTestId('topo-voltages').textContent).toBe('-3,0');
 
-    // Retype EEG1 to SEEG — unlike marking a channel bad, this doesn't remove it from the
-    // reference calc, only from what the scalp mesh is built from.
+    // Retype EEG1 to SEEG — like marking a channel bad, this removes it from the average of the
+    // EEG channels, and from what the scalp mesh is built from.
     await userEvent.click(screen.getByRole('button', { name: 'Montage' }));
     await userEvent.selectOptions(screen.getByTestId('channel-type-EEG1'), 'seeg');
     await userEvent.click(screen.getByRole('button', { name: 'OK' }));
 
-    // Only EEG2 (still typed eeg) remains — same voltage as before (0), since the average
-    // reference is unaffected by the type change. Denominator drops to 2 (EEG2+EEG3, the
+    // Only EEG2 (still typed eeg) remains, now minus the average of EEG2 and EEG3 (1.5 higher
+    // than the average of all three). Denominator drops to 2 (EEG2+EEG3, the
     // now-eeg-typed channels), not 3 — EEG1 no longer counts once it's retyped away from eeg.
     expect(screen.getByText('1 / 2 channels mapped')).toBeTruthy();
-    expect(screen.getByTestId('topo-voltages').textContent).toBe('0');
+    expect(screen.getByTestId('topo-voltages').textContent).toBe('-1.5');
   });
 });
 

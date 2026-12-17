@@ -89,7 +89,7 @@ Mains noise usually also shows up at 2 and 3 times its frequency (100 and 150 Hz
 
 Per buffered stretch of the recording, `EegViewer` runs:
 
-1. **Reference.** Each row's signal is derived first: the channel minus its reference channel, or minus the average or median of the non-bad channels.
+1. **Reference.** Each row's signal is derived first: the channel minus its reference channel, or minus the average or median of the non-bad channels of its type.
 2. **Filter.** `filterMontageRows` filters every display row's full buffer. In browsers with Web Worker support, it sends filtered rows to a bounded worker pool and assembles results by their original display-row index, so workers finishing out of order cannot change trace order. Each worker filters a row independently; the row's reference is derived first on the main thread. A newer run cancels the previous one, and until the current run finishes, the previous result stays on screen. Without Web Worker support, or when a worker fails, the pauseable main-thread implementation filters all rows instead.
 3. **Downsample.** The filtered signal is downsampled for the current viewport. Panning, zooming and resizing only redo this step, never the filtering.
 
@@ -142,7 +142,7 @@ Filtering every channel's full buffer would double the filtering work on every b
 
 ### Filter first, then reference
 
-The common average is taken after filtering, from the filtered values of the good (non-bad) channels at that one sample. Both steps are linear, so this gives the same result as filtering referenced data. The snapshot can't reuse the montage rows' average series (`referenceSeries.average`), because that is the average of the raw channels. When EEG and SEEG have different filters, that's not the same as the average of the filtered channels. The average series is therefore only computed for montage rows with the Avg reference (`getNeededReferenceSeries`).
+The common average is taken after filtering, from the filtered values of the good (non-bad) channels of the same type at that one sample. Both steps are linear, so this gives the same result as filtering referenced data. The snapshot can't reuse the montage rows' average series (`referenceSeries`), because that is the average of the raw channels, not of the filtered ones. The average series is therefore only computed for montage rows with the Avg reference (`getNeededReferenceSeries`).
 
 ### When it updates
 

@@ -37,7 +37,7 @@ import {
 import { minMaxDownsample } from '@/utils/downsample';
 import {
   buildMontageDisplayRows,
-  computeReferenceSeries,
+  computeReferenceSeriesByType,
   getNeededReferenceSeries,
   getRowCrosshairPosition,
   filterMontageRows,
@@ -685,18 +685,18 @@ export const EegViewer = ({
 
   // ─── Signal pipeline: reference → filter → downsample ───────────────────────
   // Average/median reference series (see the diagram atop eegViewerUtils.js), computed once
-  // from the non-bad channels for the montage rows — the topography/connectome/ESI snapshot
+  // per channel type from its good channels, for the montage rows — the topography/connectome/ESI snapshot
   // takes its own average of the filtered channels (see useTimepointSnapshot). Only the series
   // in use are computed: median for Med rows, average for Avg rows. Booleans as memo
   // dependencies, so montage edits that don't change which references are used don't recompute.
   const { needsAverage, needsMedian } = getNeededReferenceSeries(displayRows);
   const referenceSeries = useMemo(() => {
     if (!channels) return null;
-    const nonBadChannels = channels.filter(
-      (_, index) => !channelSettings[channelNames[index]]?.bad
-    );
-    return computeReferenceSeries(nonBadChannels, { needsAverage, needsMedian });
-  }, [channels, channelSettings, channelNames, needsAverage, needsMedian]);
+    return computeReferenceSeriesByType(channels, channelTypes, badChannelFlags, {
+      needsAverage,
+      needsMedian,
+    });
+  }, [channels, channelTypes, badChannelFlags, needsAverage, needsMedian]);
 
   // Stage 1: derive (== subtract ref) + filter each buffered signal
   // - only re-runs on data/montage/filter-setting changes, not on pan/zoom/resize.

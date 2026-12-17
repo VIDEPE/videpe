@@ -13,7 +13,7 @@ import {
 import { parseMontageText } from '@/loaders/parseMontageText';
 import { toAnyWaveMontage } from '@/loaders/toMontageAnyWave';
 import { downloadTextFile } from '@/utils/fileDownload';
-import { TYPE_LIST, TYPE_ORDER } from '@/utils/channelTypes';
+import { AVERAGE_REFERENCE_TYPES, TYPE_LIST, TYPE_ORDER } from '@/utils/channelTypes';
 import { cn } from '@/utils/utils';
 import {
   Plus,
@@ -32,7 +32,7 @@ import { extractGlobalFilters } from '../utils/eegFilters';
 // Default position and default/minimum window size in px
 const WINDOW_LAYOUT = {
   defaultPosition: { x: 300, y: 100 },
-  defaultSize: { width: 1000, height: 600 },
+  defaultSize: { width: 1020, height: 600 },
   minSize: { width: 600, height: 450 },
 };
 // Side by side the channel list needs less room than the montage rows; stacked on a narrow
@@ -671,6 +671,13 @@ export function EegMontageEditor({
     [channelNames, draftChannelSettings]
   );
 
+  // The same list without Average and Median, for rows with a channel of a type that can't use
+  // them (Other)
+  const referenceOptionsWithoutAverage = useMemo(
+    () => referenceOptions.filter(({ key }) => key !== 'average' && key !== 'median'),
+    [referenceOptions]
+  );
+
   // Shared <option> list for the bulk "Set all Colors" select — the per-row Color select
   // below builds its own list so it can also inject the row's current non-preset color.
   // Each option's text is tinted to match the color it applies, so the picked shade is
@@ -1252,6 +1259,12 @@ export function EegMontageEditor({
                 const channelType = isChannelMissing
                   ? null
                   : (draftChannelSettings[row.channel]?.type ?? 'eeg');
+                // A row with a channel of type Other is drawn without the average or median (see
+                // buildMontageDisplayRows), so it shows n/a. The row itself keeps its setting: it
+                // applies again when the channel gets another type
+                const canUseAverage = !channelType || AVERAGE_REFERENCE_TYPES.includes(channelType);
+                const isAverageIgnored =
+                  !canUseAverage && (row.reference === 'average' || row.reference === 'median');
                 const typeFilters = channelType ? shownGlobalFilters?.[channelType] : undefined;
                 // The type's notch harmonics apply to this row whenever it has a notch, its own
                 // or the global one — rows have no harmonics setting of their own
@@ -1345,10 +1358,12 @@ export function EegMontageEditor({
                           ? 'Reference channel not found in this recording'
                           : isReferenceBad
                             ? 'Reference channel marked bad'
-                            : undefined
+                            : !canUseAverage
+                              ? `Average and Median aren't available for channels of type ${TYPE_LIST[channelType]}`
+                              : undefined
                       }
                       data-testid={`reference-${row.id}`}
-                      value={row.reference ?? ''}
+                      value={isAverageIgnored ? '' : (row.reference ?? '')}
                       disabled={isChannelMissing}
                       onChange={(e) => setDraftMontageRowReference(row.id, e.target.value)}
                     >
@@ -1357,7 +1372,7 @@ export function EegMontageEditor({
                           {row.reference} (missing)
                         </option>
                       )}
-                      {referenceOptions}
+                      {canUseAverage ? referenceOptions : referenceOptionsWithoutAverage}
                     </select>
                     {/* Channel Color — "Default" (color: null) follows the theme (white in
                         dark mode, black in light mode) wherever it's actually plotted; this

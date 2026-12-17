@@ -77,6 +77,44 @@ describe('useTimepointSnapshot — average referencing', () => {
     const { result } = setup({ badChannelFlags: [true, true], topoTimepoint: 2 });
     expect(result.current.topoVoltagesByChannel).toEqual([6, 5]);
   });
+
+  // two EEG channels, two SEEG channels and a large ECG, all one sample long
+  const mixedChannels = [[1], [3], [100], [300], [900]];
+  const mixedSetup = (overrides = {}) =>
+    setup({
+      channels: mixedChannels,
+      channelNames: ['Fp1', 'Fp2', 'A1', 'A2', 'ECG'],
+      channelTypes: ['eeg', 'eeg', 'seeg', 'seeg', 'other'],
+      badChannelFlags: [false, false, false, false, false],
+      timestamps: [0],
+      topoTimepoint: 0,
+      ...overrides,
+    });
+
+  it('subtracts the average of the channels of the same type, and nothing from Other', () => {
+    const { result } = mixedSetup();
+    // EEG average 2, SEEG average 200
+    expect(result.current.topoVoltagesByChannel).toEqual([-1, 1, -100, 100, 900]);
+  });
+
+  it('gives the EEG channels the same voltages with and without an ECG of type Other', () => {
+    const withEcg = vi.fn();
+    const ecgMarkedBad = vi.fn();
+    mixedSetup({ onChannelSnapshotChange: withEcg });
+    mixedSetup({
+      badChannelFlags: [false, false, false, false, true],
+      onChannelSnapshotChange: ecgMarkedBad,
+    });
+    // what ESI gets
+    const eegVoltages = (callback) => callback.mock.calls.at(-1)[0].voltages.slice(0, 2);
+    expect(eegVoltages(withEcg)).toEqual([-1, 1]);
+    expect(eegVoltages(withEcg)).toEqual(eegVoltages(ecgMarkedBad));
+  });
+
+  it('leaves a type without good channels unreferenced', () => {
+    const { result } = mixedSetup({ badChannelFlags: [false, false, true, true, false] });
+    expect(result.current.topoVoltagesByChannel).toEqual([-1, 1, 100, 300, 900]);
+  });
 });
 
 describe('useTimepointSnapshot — filtering', () => {
@@ -122,12 +160,13 @@ describe('useTimepointSnapshot — filtering', () => {
     );
   });
 
-  it('leaves a channel of a type without filters raw before referencing', () => {
-    const { result } = setupLong({ channelTypes: ['eeg', 'seeg'] });
-    const expected = expectedVoltages(['eeg', 'seeg']);
-    result.current.topoVoltagesByChannel.forEach((value, index) =>
-      expect(value).toBeCloseTo(expected[index], 10)
-    );
+  it('leaves a channel of a type without filters raw', () => {
+    const { result } = setupLong({ channelTypes: ['eeg', 'other'] });
+    const types = ['eeg', 'other'];
+    const filtered = filterChannelsAtSample(longChannels, sampleIndex, types, filters, fs);
+    expect(filtered[1]).toBe(longChannels[1][sampleIndex]);
+    // the only EEG channel is its own average; Other has no average
+    expect(result.current.topoVoltagesByChannel).toEqual([0, filtered[1]]);
   });
 
   it('passes the filtered voltages to onChannelSnapshotChange', () => {
@@ -382,7 +421,7 @@ describe('useTimepointSnapshot — lifted snapshots', () => {
       isIntracranial: false,
       channelNames,
       channelTypes: ['seeg', 'eeg'],
-      voltages: [0.5, -0.5],
+      voltages: [0, 0], // each is now the only channel of its type, so its own average
     });
   });
 
