@@ -32,7 +32,7 @@ import { extractGlobalFilters } from '../utils/eegFilters';
 // Default position and default/minimum window size in px
 const WINDOW_LAYOUT = {
   defaultPosition: { x: 300, y: 100 },
-  defaultSize: { width: 1000, height: 600 },
+  defaultSize: { width: 1020, height: 600 },
   minSize: { width: 600, height: 450 },
 };
 // Side by side the channel list needs less room than the montage rows; stacked on a narrow
