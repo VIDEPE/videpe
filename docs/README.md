@@ -9,6 +9,7 @@ New to VIDEPE? Start with the [main README](../README.md), which lists the featu
 - [Filtering](filtering.md): set the EEG filters, and the filter details for a methods section
 - [Electrical Source Imaging (ESI)](esi.md): show the sources of a moment in the EEG, read the result, make the inverse solution file, and describe it in a methods section
 - [Channel mapping](channel-mapping.md): check whether VIDEPE recognises your recording's channel names, or add a new EEG cap (the second part is for developers)
+- [VIDEPE from Shanoir](shanoir.md): open an examination, see what VIDEPE loads from it, and why files are skipped
 - [Known issues](known-issues.md): problems that aren't fixed yet, and what you can do about them
 
 ## Working on the code
@@ -19,8 +20,9 @@ New to VIDEPE? Start with the [main README](../README.md), which lists the featu
 - [Scenes](scenes-development.md): how scenes are saved and opened
 - [BIDS datasets](bids-datasets.md): how a dropped dataset is read, and what the selection screen offers
 - [Neuroimaging viewer](neuroimaging-viewer.md): how a file becomes a layer, and how to add a format or a kind of layer
+- [Shanoir code](../src/shanoir/README.md): how VIDEPE signs in to Shanoir and loads an examination, file by file
 
 ## Opening VIDEPE from other software
 
 - [From your own app](host-app-integration.md): open EEG and imaging files from your app in VIDEPE
-- [From Shanoir](shanoir-integration.md): how the **View EEG** button works and is set up, for the Shanoir-ng team
+- [From Shanoir](shanoir-integration.md): how the **View in VIDEPE** button works and is set up, for the Shanoir-ng team

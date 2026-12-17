@@ -1,4 +1,4 @@
-// Handles VIDEPE being opened from Shanoir's "View EEG" button, e.g.
+// Handles VIDEPE being opened from Shanoir's "View in VIDEPE" button, e.g.
 //   https://<videpe-host>/videpe/?examinationId=123
 //
 // Flow (OIDC Authorization Code + PKCE, via oidc-client-ts):
