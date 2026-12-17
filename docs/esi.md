@@ -48,7 +48,7 @@ Bad channels don't count in the average. If the inverse solution needs a bad cha
 
 ### ECG and other non-EEG channels
 
-**Mark channels that aren't scalp EEG, such as ECG, as bad before you use ESI.** You do this in the Montage Editor. Their traces are then hidden too, until you undo it. Changing their type to Other isn't enough: they still count in the average, and a large ECG can shift it by a lot.
+**Mark channels that aren't scalp EEG, such as ECG, as bad before you use ESI.** You do this in the Montage Editor. Their traces are then hidden too, until you undo it. Changing their type to Other isn't enough: they still count in the average, and a large ECG can shift it by a lot. This is a [known issue](known-issues.md#ecg-and-other-non-eeg-channels-count-in-the-average-reference).
 
 If your inverse solution was made for average-referenced EEG, such a shift mostly cancels out. It doesn't when some of the channels it needs are bad, or when it was made for another reference.
 
