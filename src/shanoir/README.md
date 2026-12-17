@@ -1,11 +1,11 @@
 # Shanoir integration: code map
 
-How VIDEPE gets from Shanoir's **View EEG** button to data in the viewers, and which file does what. For what VIDEPE loads from an examination (which recording, which electrode file wins, BIDS) and how Shanoir hosts VIDEPE, see [docs/shanoir-integration.md](../../docs/shanoir-integration.md); this page doesn't repeat those rules.
+How VIDEPE gets from Shanoir's **View in VIDEPE** button to data in the viewers, and which file does what. For what VIDEPE loads from an examination (which recording, which electrode file wins, BIDS) and how Shanoir hosts VIDEPE, see [docs/shanoir-integration.md](../../docs/shanoir-integration.md); this page doesn't repeat those rules.
 
 ## Data flow
 
 ```
-Shanoir "View EEG" → https://<videpe-host>/videpe/?examinationId=7
+Shanoir "View in VIDEPE" → https://<videpe-host>/videpe/?examinationId=7
 
 src/main.jsx, before the app renders
   shanoirConfig.js         Keycloak URL, client and API path from app-config.js (null: not a Shanoir deployment)

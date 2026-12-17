@@ -39,3 +39,13 @@ SEEG saved as bipolar pairs of neighboring contacts, such as `A1-A2` and `A2-A3`
 **What's going on:** VIDEPE can only draw a volume from a regular grid, and doesn't check whether the sources are on one.
 
 **What you can do:** switch **Volume** off on the layer's card. The sources are then drawn as spheres in the right place.
+
+## Scenes don't work when VIDEPE is opened from Shanoir or another app
+
+**Found in:** version 1.0.0
+
+**What you see:** there's no **Save Scene** button, and a scene file that comes with the data isn't used. VIDEPE usually lists it as skipped, but not if you added it to Shanoir as extra data.
+
+**What's going on:** a scene finds its files by their place in the dataset folder. Shanoir and other apps only give VIDEPE the files, without their folders, so VIDEPE doesn't look for scenes there.
+
+**What you can do:** save the data on your computer and drop it on [VIDEPE itself](https://videpe.github.io/videpe/), where you can save and open [scenes](scenes.md).

@@ -9,7 +9,7 @@
 // - GitHub Pages (this default): `shanoir: null` and `hostApp: null`, so both launch modes are
 //   disabled and VIDEPE is the plain local-files app (no login, no network requests for data).
 // - Shanoir's viewer server: replaced at startup with the Shanoir settings, enabling the
-//   launch from Shanoir's "View EEG" button (Keycloak sign-in, then loading the examination):
+//   launch from Shanoir's "View in VIDEPE" button (Keycloak sign-in, then loading the examination):
 //
 //   window.videpeConfig = {
 //     shanoir: {

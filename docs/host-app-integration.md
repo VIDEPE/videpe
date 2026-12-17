@@ -238,4 +238,5 @@ For VIDEPE's own development, `npm run dev` with `/videpe/?preview=hostapp` show
 
 - **Updating the data while VIDEPE is open**, e.g. when the user picks other files. For now, the host app opens a new launch instead.
 - **Sending data back** from VIDEPE to the host app.
+- **[Scenes](scenes.md)**: users can't save their view as a scene, and a scene file (`.videpe.json`) in the session is skipped.
 - **Logos or other branding** of host apps.
