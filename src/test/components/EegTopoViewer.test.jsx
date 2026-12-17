@@ -109,6 +109,14 @@ describe('EegTopoViewer', () => {
     expect(screen.getByText('µV')).toBeTruthy();
   });
 
+  it("opens at a scene's place and size", async () => {
+    const openingLayout = { x: 10, y: 10, width: 50, height: 50, maximized: false };
+    const { container } = await act(async () =>
+      render(<EegTopoViewer {...defaultProps} openingLayout={openingLayout} />)
+    );
+    expect(container.firstChild.style.width).toBe(`${window.innerWidth / 2}px`);
+  });
+
   it('calls onClose when the close button is clicked', async () => {
     const onClose = vi.fn();
     await act(async () => render(<EegTopoViewer {...defaultProps} onClose={onClose} />));
@@ -705,6 +713,59 @@ describe('EegTopoViewer', () => {
     });
   });
 
+  describe('positions that no 3D surface can be made from', () => {
+    const MESSAGE = /can't make a 3D map from these electrode positions/i;
+    const noSurfaceProps = {
+      ...defaultProps,
+      electrodes: ELECTRODES.slice(0, 3),
+      isStandardElectrodes: false,
+      channelNames: ['Fp1', 'Fp2', 'Cz'],
+      voltagesByChannel: [10, 0, -5],
+    };
+
+    it.each([
+      ['fewer than 4 electrodes', ELECTRODES.slice(0, 3)],
+      ['all electrodes at the same position', ELECTRODES.map((e) => ({ ...e, x: 0, y: 0, z: 0 }))],
+      ['all electrodes in one plane', ELECTRODES.map((e) => ({ ...e, z: 0 }))],
+    ])('shows a message instead of crashing with %s', async (_, electrodes) => {
+      const { NVMesh } = await import('@niivue/niivue');
+      await act(async () => render(<EegTopoViewer {...noSurfaceProps} electrodes={electrodes} />));
+      expect(screen.getByText(MESSAGE)).toBeInTheDocument();
+      expect(NVMesh.loadFromUrl).not.toHaveBeenCalled();
+    });
+
+    it('does not show the message when the surface can be made', async () => {
+      await act(async () => render(<EegTopoViewer {...defaultProps} />));
+      expect(screen.queryByText(MESSAGE)).toBeNull();
+    });
+
+    it('still shows the matrix, which needs no positions', async () => {
+      await act(async () => render(<EegTopoViewer {...noSurfaceProps} />));
+      await userEvent.click(screen.getByTestId('topo-tab-matrix'));
+      expect(screen.getByTestId('eeg-matrix-viewer')).toBeInTheDocument();
+    });
+
+    it('clears the previous map when such a file is loaded', async () => {
+      const { rerender } = await act(async () => render(<EegTopoViewer {...defaultProps} />));
+      mockNvInstance.meshes = [{ id: 'stale-mesh' }]; // the mock's addMesh doesn't fill nv.meshes
+      await act(async () => {
+        rerender(<EegTopoViewer {...noSurfaceProps} />);
+      });
+      expect(mockNvInstance.meshes).toHaveLength(0);
+    });
+
+    it('shows the map again once usable positions are loaded', async () => {
+      const { NVMesh } = await import('@niivue/niivue');
+      const { rerender } = await act(async () => render(<EegTopoViewer {...noSurfaceProps} />));
+      expect(screen.getByRole('button', { name: /use custom.*positions/i })).toBeInTheDocument();
+      await act(async () => {
+        rerender(<EegTopoViewer {...defaultProps} />);
+      });
+      expect(screen.queryByText(MESSAGE)).toBeNull();
+      expect(NVMesh.loadFromUrl).toHaveBeenCalledOnce();
+    });
+  });
+
   describe('mesh/matrix tabs', () => {
     // A mixed recording: majority SEEG (isIntracranial seeds the default tab to matrix)
     // but with EEG channels present too, so the mesh tab stays enabled and flippable.
@@ -727,6 +788,11 @@ describe('EegTopoViewer', () => {
       await act(async () => render(<EegTopoViewer {...defaultProps} />));
       expect(screen.getByTestId('topo-tab-mesh')).toHaveAttribute('aria-selected', 'true');
       expect(screen.getByTestId('topo-tab-matrix')).toHaveAttribute('aria-selected', 'false');
+    });
+
+    it("opens on a scene's tab instead of the default one", async () => {
+      await act(async () => render(<EegTopoViewer {...mixedProps} openingTab="mesh" />));
+      expect(screen.getByTestId('topo-tab-mesh')).toHaveAttribute('aria-selected', 'true');
     });
 
     it('still attaches NiiVue and loads the mesh even when the matrix tab is shown first, since mesh availability only depends on hasEegChannels', async () => {
@@ -831,5 +897,37 @@ describe('EegTopoViewer', () => {
       await act(async () => render(<EegTopoViewer {...defaultProps} />));
       expect(screen.queryByTestId('topo-filter-summary')).toBeNull();
     });
+  });
+});
+
+describe('EegTopoViewer — a scene', () => {
+  it("opens at the scene's zoom, else slightly smaller to leave room for the colorbar", async () => {
+    const { unmount } = await act(async () => render(<EegTopoViewer {...defaultProps} />));
+    expect(mockNvInstance.volScaleMultiplier).toBe(0.85);
+    unmount();
+    await act(async () => render(<EegTopoViewer {...defaultProps} openingZoom={1.3} />));
+    expect(mockNvInstance.volScaleMultiplier).toBe(1.3);
+  });
+
+  it('gives its tab, 3D camera and window, to save in a scene', async () => {
+    const getTopographySceneRef = { current: null };
+    const openingLayout = { x: 12.5, y: 25, width: 50, height: 50, maximized: false };
+    mockNvInstance.scene = { renderAzimuth: 30, renderElevation: 60 };
+    await act(async () =>
+      render(
+        <EegTopoViewer
+          {...defaultProps}
+          openingLayout={openingLayout}
+          openingZoom={1.3}
+          getTopographySceneRef={getTopographySceneRef}
+        />
+      )
+    );
+    expect(getTopographySceneRef.current()).toEqual({
+      tab: 'mesh',
+      camera: { azimuth: 30, elevation: 60, zoom: 1.3 },
+      window: openingLayout,
+    });
+    delete mockNvInstance.scene;
   });
 });

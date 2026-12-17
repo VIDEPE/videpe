@@ -19,6 +19,7 @@ import { electricalSourceImaging } from '@/utils/electricalSourceImagingUtils';
 import { FileDropZone } from '@/components/FileDropZone';
 import { computeAzimuthElevation, NII_LOADING_TOAST_ID } from '@/utils/NiiViewer.utils';
 import { NiiViewer } from '@/components/NiiViewer';
+import { downloadTextFile } from '@/utils/fileDownload';
 import { EegViewer } from '@/components/EegViewer';
 import { ShanoirSessionContext } from '@/shanoir/ShanoirSessionContext';
 import { HostAppSessionContext } from '@/hostApp/HostAppSessionContext';
@@ -34,6 +35,8 @@ vi.mock('react-hot-toast', () => {
   toastFn.dismiss = vi.fn();
   return { default: toastFn };
 });
+
+vi.mock('@/utils/fileDownload', () => ({ downloadTextFile: vi.fn() }));
 
 vi.mock('@/loaders/eegFormatRegistry', async (importOriginal) => {
   const actual = await importOriginal();
@@ -117,6 +120,7 @@ vi.mock('@/components/EegViewer', () => ({
               isIntracranial: false,
               channelNames: ['1', '2'],
               voltages: [1, 2],
+              timepoint: 42.5,
             })
           }
         >
@@ -126,7 +130,7 @@ vi.mock('@/components/EegViewer', () => ({
             EegViewer does this via its own onChannelTypesChange effect on every montage-
             editor edit) — channel "1" (one of the default parseInverseSolutionFieldtrip
             mock's inverseSolutionChannelNames, ['1','2']) is itself typed SEEG here, the
-            scenario findSeegChannelsAmongNeeded/the ESI toast and LED now check. */}
+            scenario findNonEegChannelsAmongNeeded/the ESI toast and LED now check. */}
         <button
           type="button"
           data-testid="trigger-channel-types-seeg"
@@ -136,7 +140,7 @@ vi.mock('@/components/EegViewer', () => ({
         </button>
         {/* Same as above, but channel "1" (one of the default parseInverseSolutionFieldtrip
             mock's inverseSolutionChannelNames, ['1','2']) is itself typed SEEG — the scenario
-            findSeegChannelsAmongNeeded/the ESI toast now checks, scoped to just the
+            findNonEegChannelsAmongNeeded/the ESI toast now checks, scoped to just the
             channels the model needs rather than the recording's overall majority type. */}
         <button
           type="button"
@@ -160,7 +164,14 @@ vi.mock('@/components/EegViewer', () => ({
         <button
           type="button"
           data-testid="trigger-inverse-solution-file"
-          onClick={() => onFiles?.([new File([''], 'sub-19_inversefilters.mat')])}
+          onClick={() =>
+            onFiles?.([
+              {
+                file: new File([''], 'sub-19_inversefilters.mat'),
+                path: 'sub-19_inversefilters.mat',
+              },
+            ])
+          }
         >
           trigger-inverse-solution-file
         </button>
@@ -290,7 +301,7 @@ vi.mock('@niivue/niivue', async (importOriginal) => {
   return {
     ...actual,
     Niivue: vi.fn().mockImplementation(function () {
-      return { broadcastTo: vi.fn(), setRenderAzimuthElevation: vi.fn() };
+      return { broadcastTo: vi.fn(), setRenderAzimuthElevation: vi.fn(), setScale: vi.fn() };
     }),
   };
 });
@@ -336,16 +347,23 @@ vi.mock('@/utils/electricalSourceImagingUtils', async (importOriginal) => {
 
 const makeFile = (name) => new File([''], name);
 
-// Returns the onFiles prop from the most recent render of the EEG drop zone
+// A drop zone hands on { file, path } items; a loose file's path is its name
+const asDropItems = (files) => files.map((file) => ({ file, path: file.name }));
+
+// Returns the onFiles prop from the most recent render of the EEG drop zone, taking plain Files
+// (wrapped as the zone would)
 const getEegOnFiles = () => {
   const calls = FileDropZone.mock.calls.filter(([p]) => p.label === 'Drop EEG files');
-  return calls.at(-1)[0].onFiles;
+  const onFiles = calls.at(-1)[0].onFiles;
+  return (files) => onFiles(asDropItems(files));
 };
 
-// Returns the onFiles prop from the most recent render of the imaging drop zone
+// Returns the onFiles prop from the most recent render of the imaging drop zone, taking plain
+// Files (wrapped as the zone would)
 const getImagingOnFiles = () => {
   const calls = FileDropZone.mock.calls.filter(([p]) => p.label === 'Drop imaging files');
-  return calls.at(-1)[0].onFiles;
+  const onFiles = calls.at(-1)[0].onFiles;
+  return (files) => onFiles(asDropItems(files));
 };
 
 // The two demo buttons, shown side by side while nothing is loaded (the clicked one says
@@ -744,6 +762,361 @@ describe("PatientView — files dropped on the other panel's zone", () => {
     expect(NiiViewer.mock.lastCall[0].layers.map((layer) => layer.name)).toEqual([
       'sub-01_T1w.nii',
     ]);
+  });
+});
+
+describe('PatientView — BIDS selection screen', () => {
+  beforeEach(() => {
+    FileDropZone.mockClear();
+    NiiViewer.mockClear();
+  });
+
+  // Two subjects: a choice, so the selection screen opens
+  const TWO_SUBJECTS = [
+    { file: makeFile('sub-01_T1w.nii'), path: 'study/sub-01/anat/sub-01_T1w.nii' },
+    { file: makeFile('sub-02_T1w.nii'), path: 'study/sub-02/anat/sub-02_T1w.nii' },
+  ];
+  const getRawImagingOnFiles = () =>
+    FileDropZone.mock.calls.filter(([p]) => p.label === 'Drop imaging files').at(-1)[0].onFiles;
+
+  it('opens the selection screen for a BIDS drop with a choice, and loads only what is picked', async () => {
+    renderPatientView();
+
+    await act(async () => {
+      await getRawImagingOnFiles()(TWO_SUBJECTS);
+    });
+    expect(screen.getByRole('dialog', { name: /choose what to load/i })).toBeInTheDocument();
+    expect(NiiViewer).not.toHaveBeenCalled();
+
+    // sub-01 is selected first
+    fireEvent.click(screen.getByRole('button', { name: /raw · anat/ }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /sub-01_T1w/ }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Load' }));
+    });
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(NiiViewer.mock.lastCall[0].layers.map((layer) => layer.name)).toEqual([
+      'sub-01_T1w.nii',
+    ]);
+  });
+
+  it("loads a scene's images with its settings", async () => {
+    renderPatientView();
+    const scene = {
+      videpe: 'scene',
+      version: 1,
+      name: 'Onset',
+      files: {
+        imaging: [{ path: 'sub-02/anat/sub-02_T1w.nii', settings: { colormap: 'inferno' } }],
+      },
+    };
+    const name = 'sub-02_desc-onset.videpe.json';
+    const sceneItem = {
+      file: new File([JSON.stringify(scene)], name),
+      path: `study/derivatives/videpe/sub-02/${name}`,
+    };
+    await act(async () => {
+      await getRawImagingOnFiles()([...TWO_SUBJECTS, sceneItem]);
+    });
+    fireEvent.click(screen.getByRole('radio', { name: /Onset/ }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Load' }));
+    });
+
+    expect(
+      NiiViewer.mock.lastCall[0].layers.map((layer) => [layer.name, layer.initialSettings])
+    ).toEqual([['sub-02_T1w.nii', { colormap: 'inferno' }]]);
+  });
+
+  it("opens a scene's recording at its time position, until a reset", async () => {
+    EegViewer.mockClear();
+    checkEegFiles.mockReturnValue({
+      formatName: 'EDF',
+      complete: true,
+      missing: [],
+      warning: null,
+    });
+    detectAndLoadEEG.mockResolvedValue({ channelNames: ['A'], fs: 1, tMax: 100 });
+    renderPatientView();
+    const scene = {
+      videpe: 'scene',
+      version: 1,
+      name: 'Onset',
+      files: { recording: 'sub-01/eeg/sub-01_eeg.edf' },
+      view: { recording: { startTime: 40 }, maximizedPanel: 'eeg' },
+    };
+    const dropItem = (path, content = 'x') => ({
+      file: new File([content], path.split('/').pop()),
+      path,
+    });
+    const recording = dropItem('study/sub-01/eeg/sub-01_eeg.edf');
+    await act(async () => {
+      await getRawImagingOnFiles()([
+        recording,
+        dropItem('study/derivatives/videpe/a.videpe.json', JSON.stringify(scene)),
+      ]);
+    });
+    fireEvent.click(screen.getByRole('radio', { name: /Onset/ }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Load' }));
+    });
+    // Already there on the first render, as EegViewer only reads it once
+    expect(EegViewer.mock.calls[0][0].recordingView.startTime).toBe(40);
+    expect(screen.getByRole('button', { name: 'Restore' })).toBeInTheDocument(); // the EEG panel is maximized
+
+    fireEvent.click(getResetButton());
+    EegViewer.mockClear();
+    await act(async () => {
+      await getRawImagingOnFiles()([recording]);
+    });
+    expect(EegViewer.mock.calls[0][0].recordingView).toBeNull();
+  });
+
+  it("turns on a scene's electrodes and ESI with their settings, until the user turns them off", async () => {
+    checkEegFiles.mockReturnValue({
+      formatName: 'EDF',
+      complete: true,
+      missing: [],
+      warning: null,
+    });
+    detectAndLoadEEG.mockResolvedValue({ channelNames: ['A'], fs: 1, tMax: 100 });
+    renderPatientView();
+    const scene = {
+      videpe: 'scene',
+      version: 1,
+      name: 'Layers',
+      files: { recording: 'sub-01/eeg/sub-01_eeg.edf' },
+      view: {
+        electrodes: { enabled: true, nodeScale: 2, electrodeDisplayMode: 'no_such_metric' },
+        esi: { enabled: true, isEsiVolume: false, opacity: 7, position: 2 },
+      },
+    };
+    const dropItem = (path, content = 'x') => ({
+      file: new File([content], path.split('/').pop()),
+      path,
+    });
+    await act(async () => {
+      await getRawImagingOnFiles()([
+        dropItem('study/sub-01/eeg/sub-01_eeg.edf'),
+        dropItem('study/derivatives/videpe/a.videpe.json', JSON.stringify(scene)),
+      ]);
+    });
+    fireEvent.click(screen.getByRole('radio', { name: /Layers/ }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Load' }));
+    });
+    expect(screen.getByTestId('eeg-electrode-render-enabled')).toHaveTextContent('true');
+    expect(screen.getByTestId('eeg-esi-enabled')).toHaveTextContent('true');
+
+    await userEvent.click(screen.getByTestId('trigger-intracranial-change'));
+    const layerProps = NiiViewer.mock.lastCall[0];
+    // without values the cards can't show: a metric the electrodes don't have, opacity above 1
+    expect(layerProps.electrodeInitialSettings).toEqual({ nodeScale: 2 });
+    expect(layerProps.esiInitialSettings).toEqual({ isEsiVolume: false });
+    expect(layerProps.esiPosition).toBe(2);
+
+    // Turned off and on again by the user, the electrodes start with their defaults as always
+    await userEvent.click(screen.getByTestId('disable-electrode-render'));
+    await userEvent.click(screen.getByTestId('enable-electrode-render'));
+    expect(NiiViewer.mock.lastCall[0].electrodeInitialSettings).toEqual({});
+
+    fireEvent.click(getResetButton());
+    await act(async () => {
+      await getRawImagingOnFiles()([dropItem('study/sub-01/eeg/sub-01_eeg.edf')]);
+    });
+    expect(screen.getByTestId('eeg-esi-enabled')).toHaveTextContent('false');
+  });
+
+  it("hands a scene's imaging view to NiiViewer, and turns the topography to its camera", async () => {
+    checkEegFiles.mockReturnValue({
+      formatName: 'EDF',
+      complete: true,
+      missing: [],
+      warning: null,
+    });
+    detectAndLoadEEG.mockResolvedValue({ channelNames: ['A'], fs: 1, tMax: 100 });
+    Niivue.mockClear();
+    renderPatientView();
+    const nvTopo = Niivue.mock.results[1].value; // PatientView makes the imaging viewer's first
+    const scene = {
+      videpe: 'scene',
+      version: 1,
+      name: 'View',
+      files: {
+        recording: 'sub-01/eeg/sub-01_eeg.edf',
+        imaging: [{ path: 'sub-01/anat/sub-01_T1w.nii' }],
+      },
+      view: {
+        recording: { snapshotTime: 42.5 },
+        topography: { camera: { azimuth: 30, elevation: 60, zoom: 1.2 } },
+        imaging: { sliceType: 'axial', camera: { azimuth: 200, elevation: -15, zoom: 1.4 } },
+      },
+    };
+    const dropItem = (path, content = 'x') => ({
+      file: new File([content], path.split('/').pop()),
+      path,
+    });
+    await act(async () => {
+      await getRawImagingOnFiles()([
+        dropItem('study/sub-01/eeg/sub-01_eeg.edf'),
+        dropItem('study/sub-01/anat/sub-01_T1w.nii'),
+        dropItem('study/derivatives/videpe/a.videpe.json', JSON.stringify(scene)),
+      ]);
+    });
+    fireEvent.click(screen.getByRole('radio', { name: /View/ }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Load' }));
+    });
+    expect(NiiViewer.mock.lastCall[0].imagingView).toEqual(scene.view.imaging);
+    expect(NiiViewer.mock.lastCall[0].isSceneMoment).toBe(false); // no snapshot reported yet
+    expect(nvTopo.setRenderAzimuthElevation).toHaveBeenCalledWith(30, 60);
+    expect(nvTopo.setScale).toHaveBeenCalledWith(1.2);
+
+    // The mocked snapshot is of the scene's own time point
+    await userEvent.click(screen.getByTestId('trigger-channel-snapshot'));
+    expect(NiiViewer.mock.lastCall[0].isSceneMoment).toBe(true);
+  });
+
+  it("drops an earlier channel click when a scene opens, so it can't move the scene's crosshair", async () => {
+    detectAndLoadEEG.mockResolvedValue({ channelNames: ['A'], fs: 1, tMax: 100 });
+    checkEegFiles.mockReturnValue({
+      formatName: 'EDF',
+      complete: true,
+      missing: [],
+      warning: null,
+    });
+    renderPatientView();
+    await act(async () => {
+      await getEegOnFiles()([makeFile('rec.edf')]);
+    });
+    act(() =>
+      EegViewer.mock.lastCall[0].onChannelPositionClick({ pos: { x: 1, y: 2, z: 3 }, clickId: 1 })
+    );
+    const scene = {
+      videpe: 'scene',
+      version: 1,
+      name: 'Later',
+      files: { imaging: [{ path: 'sub-02/anat/sub-02_T1w.nii' }] },
+      view: { imaging: { crosshair: [4, 5, 6] } },
+    };
+    const name = 'later.videpe.json';
+    const file = new File([JSON.stringify(scene)], name);
+    await act(async () => {
+      await getRawImagingOnFiles()([
+        ...TWO_SUBJECTS,
+        { file, path: `study/derivatives/videpe/${name}` },
+      ]);
+    });
+    fireEvent.click(screen.getByRole('radio', { name: /Later/ }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Load' }));
+    });
+    expect(NiiViewer.mock.lastCall[0].imagingView).toEqual({ crosshair: [4, 5, 6] });
+    expect(NiiViewer.mock.lastCall[0].clickedEegChannelPos.pos).toBeNull();
+  });
+
+  it('forgets the clicked channel and turns the topography back on Reset', async () => {
+    detectAndLoadEEG.mockResolvedValue({ channelNames: ['A'], fs: 1, tMax: 100 });
+    checkEegFiles.mockReturnValue({ formatName: 'EDF', complete: true, missing: [] });
+    Niivue.mockClear();
+    renderPatientView();
+    const nvTopo = Niivue.mock.results[1].value; // PatientView makes the imaging viewer's first
+    await act(async () => {
+      await getEegOnFiles()([makeFile('rec.edf')]);
+    });
+    act(() =>
+      EegViewer.mock.lastCall[0].onChannelPositionClick({ pos: { x: 1, y: 2, z: 3 }, clickId: 1 })
+    );
+    fireEvent.click(getResetButton());
+    expect(nvTopo.setRenderAzimuthElevation).toHaveBeenLastCalledWith(110, 10);
+
+    // An image opened afterwards doesn't start at that channel
+    await act(async () => {
+      await getRawImagingOnFiles()([{ file: makeFile('T1w.nii'), path: 'T1w.nii' }]);
+    });
+    expect(NiiViewer.mock.lastCall[0].clickedEegChannelPos.pos).toBeNull();
+  });
+
+  it('closes the selection screen without loading on Cancel', async () => {
+    renderPatientView();
+
+    await act(async () => {
+      await getRawImagingOnFiles()(TWO_SUBJECTS);
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(NiiViewer).not.toHaveBeenCalled();
+  });
+
+  describe('Navigate folder button', () => {
+    const queryButton = () => screen.queryByRole('button', { name: 'Navigate folder' });
+    const load = () =>
+      act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Load' }));
+      });
+    const shownLayers = () => NiiViewer.mock.lastCall[0].layers.map((layer) => layer.name);
+
+    // Drops the folder and loads the image of sub-01
+    const loadSub01 = async () => {
+      renderPatientView();
+      expect(queryButton()).not.toBeInTheDocument(); // no folder yet
+      await act(async () => {
+        await getRawImagingOnFiles()(TWO_SUBJECTS);
+      });
+      fireEvent.click(screen.getByRole('button', { name: /raw · anat/ }));
+      fireEvent.click(screen.getByRole('checkbox', { name: /sub-01_T1w/ }));
+      await load();
+    };
+
+    it('replaces what is loaded by the new selection', async () => {
+      await loadSub01();
+      fireEvent.click(queryButton());
+      expect(screen.getByRole('checkbox', { name: /sub-01_T1w/ })).toBeChecked();
+
+      fireEvent.click(screen.getByRole('radio', { name: /sub-02/ }));
+      fireEvent.click(screen.getByRole('button', { name: /raw · anat/ }));
+      fireEvent.click(screen.getByRole('checkbox', { name: /sub-02_T1w/ }));
+      await load();
+      await waitFor(() => expect(shownLayers()).toEqual(['sub-02_T1w.nii']));
+    });
+
+    it('also loads a recording while one is loaded', async () => {
+      checkEegFiles.mockReturnValue({ formatName: 'EDF', complete: true, missing: [] });
+      const provider = { fs: 1, tMax: 1, getChunk: vi.fn() };
+      detectAndLoadEEG.mockClear();
+      detectAndLoadEEG.mockResolvedValue({ ...provider, channelNames: ['Ch1'] });
+      const inStudy = (name) => ({ file: makeFile(name), path: `study/sub-01/eeg/${name}` });
+      renderPatientView();
+      await act(async () => {
+        await getRawImagingOnFiles()([inStudy('rest.edf'), inStudy('sleep.edf')]);
+      });
+      await load();
+      expect(screen.getByTestId('eeg-viewer')).toBeInTheDocument();
+
+      fireEvent.click(queryButton());
+      fireEvent.click(screen.getByRole('radio', { name: /sleep/ }));
+      await load();
+      await waitFor(() => expect(detectAndLoadEEG).toHaveBeenCalledTimes(2));
+      expect(detectAndLoadEEG.mock.lastCall[0].map((file) => file.name)).toEqual(['sleep.edf']);
+      expect(await screen.findByTestId('eeg-viewer')).toBeInTheDocument();
+    });
+
+    it('keeps what is loaded on Cancel', async () => {
+      await loadSub01();
+      fireEvent.click(queryButton());
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(shownLayers()).toEqual(['sub-01_T1w.nii']);
+      expect(screen.getByTestId('nii-viewer')).toBeInTheDocument();
+    });
+
+    it('stays after Reset', async () => {
+      await loadSub01();
+      fireEvent.click(getResetButton());
+      expect(screen.queryByTestId('nii-viewer')).not.toBeInTheDocument();
+      expect(queryButton()).toBeInTheDocument();
+    });
   });
 });
 
@@ -1451,7 +1824,7 @@ describe('PatientView — inverse solution files', () => {
     expect(toast).not.toHaveBeenCalledWith(expect.stringMatching(/multiple/i), expect.anything());
   });
 
-  it('keeps only the latest inverse solution file and warns when multiple are dropped together', async () => {
+  it('lets the user pick when multiple inverse solution files are dropped together', async () => {
     checkEegFiles.mockReturnValue({
       formatName: 'BrainVision',
       complete: true,
@@ -1476,13 +1849,15 @@ describe('PatientView — inverse solution files', () => {
         makeFile('sub-20_meth-eloreta_desc-nonorm_inversefilters.mat'),
       ]);
     });
+    fireEvent.change(screen.getByRole('combobox', { name: /inverse solution/i }), {
+      target: { value: 'sub-20_meth-eloreta_desc-nonorm_inversefilters.mat' },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Load' }));
+    });
 
     expect(screen.getByTestId('eeg-inverse-solution-filename')).toHaveTextContent(
       'sub-20_meth-eloreta_desc-nonorm_inversefilters'
-    );
-    expect(toast).toHaveBeenCalledWith(
-      expect.stringMatching(/multiple/i),
-      expect.objectContaining({ icon: '⚠️' })
     );
   });
 
@@ -1825,6 +2200,20 @@ describe('PatientView — esiEnabled toggle', () => {
     expect(screen.getByTestId('eeg-esi-enabled')).toHaveTextContent('false');
     expect(screen.queryByTestId('nii-viewer')).not.toBeInTheDocument();
   });
+
+  it('closing the ESI card turns the toggle off, so the next click does not bring it back', async () => {
+    renderPatientView();
+    await loadEegAndInverseSolution();
+    await userEvent.click(screen.getByTestId('enable-esi'));
+    await userEvent.click(screen.getByTestId('trigger-channel-snapshot'));
+
+    // what the real NiiViewer calls when its ESI card is closed
+    act(() => NiiViewer.mock.lastCall[0].onEsiLayerDismissed());
+    expect(screen.getByTestId('eeg-esi-enabled')).toHaveTextContent('false');
+
+    await userEvent.click(screen.getByTestId('trigger-channel-snapshot'));
+    expect(screen.queryByTestId('nii-viewer')).not.toBeInTheDocument();
+  });
 });
 
 // Regression tests for the "can't rotate 3D view after removing the linked 3D render" bug:
@@ -2102,5 +2491,172 @@ describe('PatientView — top bar when opened from a host app', () => {
     renderFromHostApp('My Host App');
     expect(screen.getByText('Opened from My Host App')).toBeInTheDocument();
     expect(screen.queryByRole('img', { name: /logo/i })).not.toBeInTheDocument();
+  });
+});
+
+describe('PatientView — Save Scene', () => {
+  const saveButton = () => screen.queryByRole('button', { name: 'Save Scene' });
+  const dropImage = async () => {
+    const file = makeFile('sub-01_T1w.nii');
+    await act(async () => {
+      await FileDropZone.mock.lastCall[0].onFiles([
+        { file, path: 'study/sub-01/anat/sub-01_T1w.nii' },
+      ]);
+    });
+    return file;
+  };
+
+  it('is disabled until files are loaded, and hidden while the banner is collapsed', async () => {
+    renderPatientView();
+    expect(saveButton()).toBeDisabled();
+    await dropImage();
+    expect(saveButton()).toBeEnabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Collapse banner' }));
+    expect(saveButton()).toBeNull();
+  });
+
+  it('asks for a name and downloads the scene', async () => {
+    downloadTextFile.mockClear();
+    renderPatientView();
+    const file = await dropImage();
+    // what the real NiiViewer hands over
+    NiiViewer.mock.lastCall[0].getImagingSceneRef.current = () => ({
+      images: [{ files: [file], settings: { opacity: 0.5 } }],
+    });
+    await userEvent.click(saveButton());
+    expect(screen.getByLabelText('Name')).toHaveValue('sub-01_T1w');
+    await userEvent.keyboard('Onset{Enter}');
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    const [content, fileName, mimeType] = downloadTextFile.mock.lastCall;
+    expect([fileName, mimeType]).toEqual(['Onset.videpe.json', 'application/json']);
+    expect(JSON.parse(content)).toMatchObject({
+      name: 'Onset',
+      files: {
+        recording: null,
+        imaging: [{ path: 'sub-01/anat/sub-01_T1w.nii', settings: { opacity: 0.5 } }],
+      },
+      view: { eegPanelSize: 50, panelsSwapped: false },
+    });
+  });
+
+  const dropRecording = async () => {
+    checkEegFiles.mockReturnValue({
+      formatName: 'EDF',
+      complete: true,
+      missing: [],
+      warning: null,
+    });
+    detectAndLoadEEG.mockResolvedValue({ channelNames: ['A'], fs: 1, tMax: 100 });
+    renderPatientView();
+    await act(async () => {
+      await FileDropZone.mock.lastCall[0].onFiles([{ file: makeFile('a.edf'), path: 'a.edf' }]);
+    });
+  };
+  const saveAndRead = async () => {
+    await userEvent.click(saveButton());
+    await userEvent.keyboard('{Enter}');
+    return JSON.parse(downloadTextFile.mock.lastCall[0]);
+  };
+
+  it("saves the EEG panel's view", async () => {
+    await dropRecording();
+    const view = { recording: { startTime: 5 }, topography: { enabled: true } };
+    EegViewer.mock.lastCall[0].getEegSceneRef.current = () => view;
+    expect(await saveAndRead()).toMatchObject({ files: { recording: 'a.edf' }, view });
+  });
+
+  it('lists every kind of file, by its path in the dropped folder', async () => {
+    checkEegFiles.mockReturnValue({
+      formatName: 'BrainVision',
+      complete: true,
+      missing: [],
+      warning: null,
+    });
+    detectAndLoadEEG.mockResolvedValue({ channelNames: ['A'], fs: 1, tMax: 100 });
+    renderPatientView();
+    const electrodes = new File(['name\tx\ty\tz\nA\t1\t2\t3\n'], 'cap.tsv');
+    const files = {
+      'eeg/rec.eeg': makeFile('rec.eeg'),
+      'eeg/rec.vhdr': makeFile('rec.vhdr'),
+      'eeg/cap.tsv': electrodes,
+      'esi/filters.mat': makeFile('filters.mat'),
+      'anat/t1.nii': makeFile('t1.nii'),
+      'anat/cortex.gii': makeFile('cortex.gii'),
+    };
+    await act(async () => {
+      await FileDropZone.mock.lastCall[0].onFiles(
+        Object.entries(files).map(([path, file]) => ({ file, path }))
+      );
+    });
+    // what the real NiiViewer hands over: the files of the layers it was given
+    const { layers, getImagingSceneRef } = NiiViewer.mock.lastCall[0];
+    getImagingSceneRef.current = () => ({
+      images: layers.map((layer) => ({ files: layer.files, settings: {} })),
+    });
+    expect((await saveAndRead()).files).toEqual({
+      recording: 'eeg/rec.vhdr',
+      electrodes: 'eeg/cap.tsv',
+      inverseSolution: 'esi/filters.mat',
+      montage: null,
+      imaging: [
+        { path: 'anat/t1.nii', settings: {} },
+        { path: 'anat/cortex.gii', settings: {} },
+      ],
+    });
+  });
+
+  it('saves the montage as a file with the name of the scene', async () => {
+    await dropRecording();
+    const montage = { text: '<Montage/>' };
+    EegViewer.mock.lastCall[0].getEegSceneRef.current = () => ({ recording: {}, montage });
+    downloadTextFile.mockClear();
+    await userEvent.click(saveButton());
+    await userEvent.keyboard('Onset{Enter}');
+    expect(downloadTextFile.mock.calls.map(([, fileName]) => fileName)).toEqual([
+      'Onset.videpe.json',
+      'Onset.mtg',
+    ]);
+    expect(downloadTextFile.mock.lastCall[0]).toBe('<Montage/>');
+    const scene = JSON.parse(downloadTextFile.mock.calls[0][0]);
+    expect(scene.files.montage).toEqual({ path: 'Onset.mtg' });
+    expect(scene.view).not.toHaveProperty('montage');
+  });
+
+  it('saves whether the electrodes and ESI are on, also before they can be shown', async () => {
+    await dropRecording();
+    act(() => EegViewer.mock.lastCall[0].onEsiEnabledChange(true));
+    const { view } = await saveAndRead();
+    expect(view.electrodes).toEqual({ enabled: false });
+    expect(view.esi).toEqual({ enabled: true });
+  });
+
+  it("saves the imaging panel's view with the electrodes' and ESI's settings", async () => {
+    await dropRecording();
+    await dropImage();
+    act(() => EegViewer.mock.lastCall[0].onElectrodeRenderChange(true));
+    NiiViewer.mock.lastCall[0].getImagingSceneRef.current = () => ({
+      images: [],
+      imaging: { sliceType: 'axial' },
+      electrodes: { nodeScale: 2 },
+    });
+    expect((await saveAndRead()).view).toMatchObject({
+      imaging: { sliceType: 'axial' },
+      electrodes: { enabled: true, nodeScale: 2 },
+      esi: { enabled: false },
+    });
+  });
+
+  it("isn't there when opened from another app, which has no files to open again", () => {
+    render(
+      <HostAppSessionContext.Provider
+        value={{ client: { getSession: () => new Promise(() => {}) }, appName: 'NeuXelec' }}
+      >
+        <MemoryRouter>
+          <PatientView />
+        </MemoryRouter>
+      </HostAppSessionContext.Provider>
+    );
+    expect(saveButton()).toBeNull();
   });
 });

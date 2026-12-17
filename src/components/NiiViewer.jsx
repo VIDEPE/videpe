@@ -26,11 +26,13 @@ const SLICE_TYPE_OPTIONS = [
 ];
 import {
   filesToLayers,
+  getSavedLayerSettings,
   isImageVolumeLayer,
   getCalBounds,
   fractionToCalValue,
   syncVolumesAndApplySettings,
   syncMeshesAndApplySettings,
+  orderNvVolumes,
   revokeLayerUrls,
   isAnyColorbarActive,
   ESI_LAYER_URL,
@@ -62,6 +64,7 @@ import { useLayerLoader } from '@/hooks/useLayerLoader';
 import { useElectrodeConnectome } from '@/hooks/useElectrodeConnectome';
 import { useColorBlindMode } from '@/hooks/useColorBlindMode';
 import { useEsiLayer } from '@/hooks/useEsiLayer';
+import { getSavedImagingView, useSceneImagingView } from '@/hooks/useSceneImagingView';
 
 // ─── handleSettingChange dispatch helpers ──────────────────────────────────────
 // Image volumes are the default case — addressed by their index in nv.volumes (nvIndex, see
@@ -204,17 +207,24 @@ export const NiiViewer = ({
   layers = [], // image volumes/meshes/connectomes loaded from files — e.g. .nii/.mgz/.gii/.ply/.obj/.jcon drops
   electrodeLayer = null, // kept separate from `layers` so a voltage-driven refresh never resets other layers' settings
   esiLayer = null, // same pattern — ESI source power connectome/volume layer
+  electrodeInitialSettings, // the settings a scene gives the electrodes layer, for when its card is made
+  esiInitialSettings, // same, for the ESI layer
+  esiPosition = null, // the place a scene gives the ESI volume's card among the images, from 1
+  imagingView = null, // how a scene shows this panel: camera, crosshair, slice type, … (see getImagingView)
+  isSceneMoment = false, // the ESI is of the scene's own time point, so it keeps the scene's camera and crosshair
   onViewReady,
   onNiiNvReady,
   onHasContentChange, // reports orderedLayers.length > 0 — lets the parent see layers
   // dropped into this component's own dropzone, which never touch the layers/
   // electrodeLayer/esiLayer props, so it doesn't wrongly unmount this viewer when those go empty/null together.
   onHas3DExtentChange, // reports whether the scene has a volume/mesh (non-connectome) — gates the cross-panel rotation sync; see the effect below
-  onElectrodeLayerDismissed,
+  onElectrodeLayerDismissed, // the user closed the electrodes card — PatientView turns their toggle off
+  onEsiLayerDismissed, // likewise for the ESI card
   onLoadError,
   clickedEegChannelPos, // {pos: {x,y,z}, clickId} The location of the clicked Eeg Channel the niiviewer cursor should move to
   nvTopoRef,
   appendImagingFilesRef, // hands appendImagingFiles to PatientView, so drops on other zones can append images too
+  getImagingSceneRef, // hands PatientView a function that gives what a scene saves of this panel
   onFiles, // the shared intake (useFileIntake): routes this zone's drops to the EEG or imaging panel
 }) => {
   // ─── State ─────────────────────────────────────────────────────────────────
@@ -286,7 +296,8 @@ export const NiiViewer = ({
   });
   // Lower-resolution rendering for slow devices; auto-on when the window is narrow.
   // Called after useSharedNiiVueInstance so its first sync runs once nv is attached.
-  const { isPerformanceMode, handlePerformanceModeToggle } = usePerformanceMode({ nvRef });
+  const { isPerformanceMode, handlePerformanceModeToggle, setScenePerformanceMode } =
+    usePerformanceMode({ nvRef });
 
   // Expanded canvas: the layer controls panel is hidden, so the canvas fills the whole pane
   const [isCanvasExpanded, setIsCanvasExpanded] = useState(false);
@@ -332,30 +343,38 @@ export const NiiViewer = ({
   // Merges the electrode connectome into the card list and builds/rebuilds its mesh.
   const { electrodeMeshRef, clearElectrodeMesh, dismissElectrodeLayer } = useElectrodeConnectome({
     electrodeLayer,
+    initialSettings: electrodeInitialSettings,
     nvRef,
     layerState,
     dispatchLayers,
     colorBlindMode,
   });
   // Merges the ESI source-power layer into the card list and builds/rebuilds its mesh or volume.
-  const { esiMeshRef, clearEsiMesh, clearEsiVolume, dismissEsiLayer } = useEsiLayer({
-    esiLayer,
-    isEsiVolumeMode,
-    nvRef,
-    layerState,
-    dispatchLayers,
-    nvTopoRef,
-  });
+  const { esiMeshRef, clearEsiMesh, clearEsiVolume, dismissEsiLayer, releaseEsiPosition } =
+    useEsiLayer({
+      esiLayer,
+      initialSettings: esiInitialSettings,
+      position: esiPosition,
+      isEsiVolumeMode,
+      keepView: isSceneMoment && Boolean(imagingView?.camera || imagingView?.crosshair),
+      onBuilt: () => applySceneView(),
+      nvRef,
+      layerState,
+      dispatchLayers,
+      nvTopoRef,
+    });
 
   // ─── Handlers ───────────────────────────────────────────────────────────────
   // Switches the active 2D/3D slice view and syncs it to nv.
   const handleSliceTypeChange = (sliceType) => {
+    releaseSceneView();
     setActiveSliceType(sliceType);
     nvRef.current?.setSliceType(sliceType);
   };
 
   // Toggles between neurological (left-is-left) and radiological (left-is-right) display convention.
   const handleRadiologicalConventionToggle = () => {
+    releaseSceneView();
     const next = !isRadiologicalConvention;
     setIsRadiologicalConvention(next);
     nvRef.current?.setRadiologicalConvention(next);
@@ -369,6 +388,7 @@ export const NiiViewer = ({
   const handleClipPlaneToggle = () => {
     const nv = nvRef.current;
     if (!nv) return;
+    releaseSceneView();
     const next = !isClipPlaneOn;
     setIsClipPlaneOn(next);
     nv.setClipPlane(next ? [0, 180, 0] : [2, 0, 0]); // depth 2 is niivue's default "disabled" value
@@ -456,7 +476,8 @@ export const NiiViewer = ({
   );
 
   // Loads files dropped into this component's own drop zone, appending them alongside whatever's already loaded.
-  const appendImagingFiles = async (files) => {
+  // `sceneImages`: the images among them that a scene lists, with their settings (see filesToLayers).
+  const appendImagingFiles = async (files, sceneImages) => {
     if (!nvRef.current) return;
     setIsLoading(true);
     setHasLoadError(false); // this internal-dropzone path never touches `layers`, so the effect above won't reset it
@@ -465,15 +486,15 @@ export const NiiViewer = ({
       // A dropped .dcm file runs dcm2niix conversion inside filesToLayers, which can reject on
       // corrupt/unsupported data — every other format just wraps the File in a blob: URL and
       // can't fail. PatientView's loadImagingFiles guards the same call for the same reason.
-      newLayers = await filesToLayers(files);
+      newLayers = await filesToLayers(files, sceneImages);
     } catch (err) {
       setHasLoadError(true);
       toast.error(`Error loading imaging data:\n${err.message}`);
       requestAnimationFrame(() => setIsLoading(false));
       return;
     }
-    // Add the cards right away (the reducer seeds their defaults: not the first layer's full
-    // opacity, and the scene's current meshXRay), and load from the same resulting state.
+    // Add the cards right away (the reducer seeds their place and defaults), and load from the
+    // same resulting state.
     const appendAction = { type: APPEND_FILE_LAYERS, layers: newLayers };
     const nextState = layerReducer(layerState, appendAction);
     dispatchLayers(appendAction);
@@ -541,6 +562,45 @@ export const NiiViewer = ({
   // set the ref itself once the render is shown (and clear it on unmount), not during render
   useImperativeHandle(appendImagingFilesRef, () => appendImagingFiles);
 
+  // What a scene saves of this panel: the images in card order, each { files, settings }, the
+  // settings of the electrodes and ESI layers (left out when they aren't there), and the canvas's
+  // view as `imaging`. Read when the user saves, so nothing has to be reported on every change
+  useImperativeHandle(getImagingSceneRef, () => () => {
+    const { entries } = layerState;
+    const images = entries
+      .filter(({ layer }) => layer.files) // not the electrodes, the ESI or a demo's images
+      .map(({ layer, settings }) => ({
+        files: layer.files,
+        settings: getSavedLayerSettings(layer, settings),
+      }));
+    // No layers: the canvas is empty, so there's no view to save
+    if (!nvRef.current || entries.length === 0) return { images };
+
+    const electrodes = selectEntry(layerState, ELECTRODE_LAYER_URL);
+    const esi = selectEntry(layerState, ESI_LAYER_URL);
+    // The ESI volume's place among the images, from 1. Only needed when it's before one of them
+    const volumes = entries.filter(({ layer }) => isImageVolumeLayer(layer));
+    const esiIndex = volumes.indexOf(esi); // -1 without ESI, or when it's a connectome
+    const isBeforeAnImage = esiIndex !== -1 && esiIndex < volumes.length - 1;
+    return {
+      images,
+      ...(electrodes && {
+        electrodes: getSavedLayerSettings(electrodes.layer, electrodes.settings),
+      }),
+      ...(esi && {
+        esi: {
+          ...getSavedLayerSettings(esi.layer, esi.settings),
+          ...(isBeforeAnImage && { position: esiIndex + 1 }),
+        },
+      }),
+      imaging: {
+        ...getSavedImagingView(nvRef.current),
+        performanceMode: isPerformanceMode,
+        canvasExpanded: isCanvasExpanded,
+      },
+    };
+  });
+
   // Reorders the cards after a drag, and moves the matching NVImage in nv if an image volume was moved.
   const handleReorder = useCallback(
     (event) => {
@@ -549,6 +609,7 @@ export const NiiViewer = ({
       const urls = orderedLayers.map((layer) => layer.url); // Get the current order of URLs
       const newUrls = move(urls, event); // Get the new order of URLs based on the drag event
       if (newUrls === urls) return; // no change (canceled or same position)
+      releaseEsiPosition(); // the user's own order from here on
 
       // Reorder the cards (each layer moves together with its settings)
       const reorderAction = { type: REORDER, urls: newUrls };
@@ -570,7 +631,7 @@ export const NiiViewer = ({
         requestAnimationFrame(() => setIsLoading(false));
       }
     },
-    [orderedLayers, layerState, nvRef]
+    [orderedLayers, layerState, nvRef, releaseEsiPosition]
   );
 
   // Removes a layer's card and its underlying nv volume/mesh, dispatching by kind.
@@ -599,6 +660,7 @@ export const NiiViewer = ({
             clearEsiMesh();
           }
           dismissEsiLayer();
+          onEsiLayerDismissed?.();
         } else if (layer.url === ELECTRODE_LAYER_URL) {
           if (electrodeMeshRef.current) {
             nv.removeMesh(electrodeMeshRef.current);
@@ -617,6 +679,7 @@ export const NiiViewer = ({
         if (layer?.url === ESI_LAYER_URL) {
           clearEsiVolume();
           dismissEsiLayer();
+          onEsiLayerDismissed?.();
         }
       }
       dispatchLayers({ type: REMOVE_LAYERS, urls: [url] });
@@ -632,6 +695,7 @@ export const NiiViewer = ({
       dismissEsiLayer,
       dismissElectrodeLayer,
       onElectrodeLayerDismissed,
+      onEsiLayerDismissed,
     ]
   );
 
@@ -659,6 +723,31 @@ export const NiiViewer = ({
     nvRef.current?.setSliceType(SLICE_TYPE.RENDER);
   }, [hasImageVolumes, nvRef]);
 
+  // Keeps the volumes in card order, as they don't all load in that order. Before the scene's view
+  // below: the crosshair position is relative to the first volume.
+  useEffect(() => {
+    if (nvRef.current && !isLoading) orderNvVolumes(nvRef.current, orderedLayers);
+  }, [orderedLayers, isLoading, nvRef]);
+
+  // Shows the canvas as a scene has it. After the two effects above, which would otherwise undo
+  // its convention and slice type.
+  const { applySceneView, releaseSceneView } = useSceneImagingView({
+    imagingView,
+    nvRef,
+    isLoading,
+    layerKey: orderedLayers.map((layer) => layer.url).join(),
+    setActiveSliceType,
+    setIsRadiologicalConvention,
+    setIsClipPlaneOn,
+    setIsCanvasExpanded,
+    setScenePerformanceMode,
+  });
+
+  // Another time point's ESI moves the view, which then isn't the scene's any more
+  useEffect(() => {
+    if (esiLayer && !isSceneMoment) releaseSceneView();
+  }, [esiLayer, isSceneMoment, releaseSceneView]);
+
   // Reports whether this viewer currently holds any layers at all — see onHasContentChange
   // above for why the parent needs this instead of inferring it from its own props.
   useEffect(() => {
@@ -684,9 +773,10 @@ export const NiiViewer = ({
     const nv = nvRef.current;
     const pos = clickedEegChannelPos?.pos;
     if (!nv || !pos) return; // if nv or pos is null / undefined
+    releaseSceneView();
     nv.scene.crosshairPos = nv.mm2frac([pos.x, pos.y, pos.z]);
     nv.updateGLVolume();
-  }, [clickedEegChannelPos, nvRef]);
+  }, [clickedEegChannelPos, nvRef, releaseSceneView]);
 
   // ─── Render ─────────────────────────────────────────────────────────────────
 
@@ -707,6 +797,7 @@ export const NiiViewer = ({
           onSettingChange={handleSettingChange}
           onReorder={handleReorder}
           onDeleteLayer={handleDeleteLayer}
+          autoSelectVoltage={electrodeInitialSettings?.electrodeDisplayMode === undefined}
         />
         {/* No accepted_formats: NiiVue reads dozens of formats beyond the listed ones, and an
             accept list would hide those in the file picker (see src/utils/imagingFormats.js). */}
@@ -725,7 +816,14 @@ export const NiiViewer = ({
         style={{ minHeight: MIN_CANVAS_HEIGHT }}
       >
         {/* NiiVue Canvas */}
-        <div ref={canvasContainerRef} className="relative flex-1 overflow-hidden">
+        {/* Rotating, zooming or moving the crosshair: a scene's view isn't applied any more */}
+        <div
+          ref={canvasContainerRef}
+          className="relative flex-1 overflow-hidden"
+          onPointerDownCapture={releaseSceneView}
+          onWheelCapture={releaseSceneView}
+          onKeyDownCapture={releaseSceneView}
+        >
           {/* Loading spinner overlay — absolute to cover the canvas, with a higher z-index so it appears on top */}
           {isLoading && (
             <div

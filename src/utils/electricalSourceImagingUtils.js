@@ -502,12 +502,12 @@ export function matchChannelsToInverseSolution(channelNames, inverseSolutionChan
 }
 
 // Finds which of the inverse-solution model's own channel names resolve (by name) to a
-// recording channel that's itself typed SEEG. Applying a scalp inverse filter to an SEEG
-// contact's voltage would produce nonsensical results even when the name happens to
+// recording channel that isn't itself typed EEG. Applying a scalp inverse filter to the voltage of
+// an SEEG contact or an ECG channel would produce nonsensical results even when the name happens to
 // match — this is a per-channel check, deliberately independent of the recording's
-// overall majority type: extra SEEG channels the model doesn't need are irrelevant, since
+// overall majority type: extra non-EEG channels the model doesn't need are irrelevant, since
 // matchVoltagesToInverseSolution never selects them in the first place. Only a needed
-// channel actually being SEEG-typed matters.
+// channel's own type matters. A channel without a type counts as EEG.
 //
 // @param {string[]} channelNames - the recording's own channel names
 // @param {(string|undefined)[]} channelTypes - one channelSettings type per channelNames
@@ -516,7 +516,7 @@ export function matchChannelsToInverseSolution(channelNames, inverseSolutionChan
 //   model's own channel names, in the model's own order
 // @returns {string[]} the model's own channel names (not the recording's) that hit this —
 //   empty when none do
-export function findSeegChannelsAmongNeeded(
+export function findNonEegChannelsAmongNeeded(
   channelNames,
   channelTypes,
   inverseSolutionChannelNames
@@ -524,7 +524,7 @@ export function findSeegChannelsAmongNeeded(
   const { index } = buildChannelNameIndex(channelNames);
   return inverseSolutionChannelNames.filter((name) => {
     const i = index.get(normalizeChannelName(name));
-    return i !== undefined && channelTypes?.[i] === 'seeg';
+    return i !== undefined && (channelTypes?.[i] ?? 'eeg') !== 'eeg';
   });
 }
 
@@ -572,10 +572,10 @@ export function matchVoltagesToInverseSolution(
 //   an object exposing all three as lazy, memoized getters — each is only actually built (and
 //   cached) the first time it's read, so a representation nothing ends up reading this click
 //   never pays for its own conversion. Also null when the recording is missing a channel the model needs,
-//   or one of the channels it needs is itself typed SEEG (see matchVoltagesToInverseSolution
-//   and findSeegChannelsAmongNeeded) — either way the computation can't run at all, not just
+//   or one of the channels it needs isn't itself typed EEG (see matchVoltagesToInverseSolution
+//   and findNonEegChannelsAmongNeeded) — either way the computation can't run at all, not just
 //   degrade. Deliberately scoped to just the model's own channels, not the recording's
-//   overall majority type — extra SEEG channels the model doesn't need don't block this.
+//   overall majority type — extra non-EEG channels the model doesn't need don't block this.
 export function electricalSourceImaging(inverseSolution, channelSnapshot) {
   if (!inverseSolution) return null;
   if (!channelSnapshot?.voltages?.length) return null;
@@ -596,10 +596,10 @@ export function electricalSourceImaging(inverseSolution, channelSnapshot) {
     } = inverseSolution;
 
     // ESI inverse filters are computed from scalp EEG models — applying them to a channel
-    // that's itself typed SEEG would produce nonsensical results, even if its name matches
+    // that isn't itself typed EEG would produce nonsensical results, even if its name matches
     // one of the model's own channels.
     if (
-      findSeegChannelsAmongNeeded(
+      findNonEegChannelsAmongNeeded(
         channelSnapshot.channelNames,
         channelSnapshot.channelTypes,
         inverseSolutionChannelNames

@@ -532,8 +532,8 @@ describe('EegGlobalFiltersEditor', () => {
       fireEvent.touchStart(titleBar, { touches: [{ clientX: 0, clientY: 0 }] });
       fireEvent.touchMove(window, { touches: [{ clientX: 30, clientY: 20 }] });
       fireEvent.touchEnd(window);
-      expect(titleBar.parentElement.style.left).toBe('130px'); // default x 100 + 30
-      expect(titleBar.parentElement.style.top).toBe('270px'); // default y 250 + 20
+      expect(titleBar.parentElement.style.left).toBe('280px'); // default x 250 + 30
+      expect(titleBar.parentElement.style.top).toBe('340px'); // default y 320 + 20
     });
 
     // the fitting itself is tested in useFloatingWindow.test.jsx

@@ -1,13 +1,15 @@
 # Opening VIDEPE from Shanoir
 
-This guide is for the Shanoir-ng team. Shanoir opens an examination's EEG and imaging in [VIDEPE](https://github.com/VIDEPE/videpe) through its **View EEG** button, the same way the **View** button opens OHIF. This guide describes how that works, what VIDEPE loads from an examination, how [shanoir-ng](https://github.com/fli-iam/shanoir-ng) integrates it (as of 2.18.1), what has been agreed with the Shanoir team, and the open questions.
+This guide is for the Shanoir-ng team. The guide for Shanoir users is [shanoir.md](shanoir.md), and VIDEPE's own code for this is described in [src/shanoir/README.md](../src/shanoir/README.md).
+
+Shanoir opens an examination's EEG and imaging in [VIDEPE](https://github.com/VIDEPE/videpe) through its **View in VIDEPE** button, the same way the **View in OHIF** button opens OHIF. This guide describes how that works, what VIDEPE loads from an examination, how [shanoir-ng](https://github.com/fli-iam/shanoir-ng) integrates it (as of 2.20.1), what has been agreed with the Shanoir team, and the open questions.
 
 The integration mirrors what Shanoir does for OHIF: copy a published Docker image into the viewer nginx, add an nginx server block, fill in a config file at startup, register a Keycloak client and add a button. No Shanoir backend code is involved.
 
 ## How it works
 
 ```
-Shanoir front ──"View EEG"──▶ https://<videpe-host>/videpe/?examinationId=42
+Shanoir front ──"View in VIDEPE"──▶ https://<videpe-host>/videpe/?examinationId=42
                                          │
                 VIDEPE (static files in the viewer nginx, runs in the browser)
                                          │ 1. OIDC sign-in with Shanoir's Keycloak
@@ -58,7 +60,7 @@ An examination's datasets are those of its acquisitions, plus the processed data
 A Docker image, published by VIDEPE's CI on every release:
 
 ```
-ghcr.io/videpe/videpe:<version>    e.g. ghcr.io/videpe/videpe:0.20.0
+ghcr.io/videpe/videpe:<version>    e.g. ghcr.io/videpe/videpe:0.26.0
 ghcr.io/videpe/videpe:latest
 ```
 
@@ -66,16 +68,16 @@ It is nginx:alpine with the built app at /usr/share/nginx/html/videpe/. Shanoir 
 
 The folder contains `app-config.js`, which configures VIDEPE at runtime. The default disables Shanoir functionality (`shanoir: null`, the setting for the public GitHub Pages version); Shanoir replaces it at startup with its own settings (see below).
 
-The loading rules in "What VIDEPE loads from an examination" need a newer VIDEPE than the 0.20.0 that Shanoir 2.18.1 pins. Until the pin is bumped, Shanoir users get 0.20.0's behaviour (the first EEG dataset only, examination extra data only, processed and BIDS datasets skipped).
+The loading rules in "What VIDEPE loads from an examination" need VIDEPE 0.26.0 or newer. Shanoir pins 0.26.0 since 2.20.0. Earlier Shanoir versions pin 0.20.0, which loads less: the first EEG dataset only, examination extra data only, and no processed or BIDS datasets.
 
-## How shanoir-ng integrates VIDEPE (2.18.1)
+## How shanoir-ng integrates VIDEPE (2.20.1)
 
 ### 1. VIDEPE in the nginx image
 
 In `docker-compose/Dockerfile`, next to the OHIF image:
 
 ```dockerfile
-FROM ghcr.io/videpe/videpe:0.20.0 AS videpe-viewer
+FROM ghcr.io/videpe/videpe:0.26.0 AS videpe-viewer
 ...
 COPY --link \
     nginx/videpe/app-config.js \
@@ -190,15 +192,15 @@ Existing installations need the client created in the Keycloak admin console (or
 
 Both open `environment.videpeUrl + '/videpe/?examinationId=' + <id>` in a new tab (`videpeUrl` defaults to `https://videpe`):
 
-- **View EEG** on the examination page (`examination.component.ts`, `openVidepeViewer()`): shown in view mode, for users with `CAN_DOWNLOAD` on the study, when the examination has at least one dataset of type `EEG`.
-- An eye/wave button in the study tree (`study-tree.component.ts`, `openInVidepe()`): enabled when exactly one examination is selected, under the same conditions.
+- **View in VIDEPE** on the examination page (`examination.component.ts`, `openVidepeViewer()`): shown in view mode, for users with `CAN_DOWNLOAD` on the study. Up to 2.19.0 it was called **View EEG**, and only shown when the examination had at least one dataset of type `EEG`.
+- An eye/wave button in the study tree (`study-tree.component.ts`, `openInVidepe()`): enabled when exactly one examination is selected, for users with `CAN_DOWNLOAD`, and only when the examination has at least one dataset of type `EEG`.
 
-The condition only looks at `EEG` datasets, so an examination with only BIDS datasets gets no button, even when it holds an EEG recording, and neither does an examination with only imaging, which VIDEPE also shows (see open question 1). Such an examination can still be opened by URL.
+So the study tree button stays disabled for an examination with only BIDS datasets, even when it holds an EEG recording, and for one with only imaging, which VIDEPE also shows (see open question 1). The button on the examination page opens both.
 
 ## Checking the integration
 
 1. Import a BrainVision or EDF EEG and an MR into one examination. Optionally attach a BIDS `*_electrodes.tsv` (and an inverse solution `.mat`) to the examination or to the recording's acquisition as extra data.
-2. Click **View EEG** while logged in to Shanoir. The new tab should open directly on VIDEPE's patient view without a password prompt, with the EEG and the MR loaded (and electrode positions, if attached).
+2. Click **View in VIDEPE** while logged in to Shanoir. The new tab should open directly on VIDEPE's patient view without a password prompt, with the EEG and the MR loaded (and electrode positions, if attached).
 3. The browser console should show no CSP violations.
 4. Reloading the VIDEPE tab should sign in again (through SSO) and reload the same examination.
 
@@ -217,9 +219,9 @@ The condition only looks at `EEG` datasets, so an examination with only BIDS dat
 
 ## Open questions
 
-1. Could the button be renamed **View in VIDEPE** and shown for every examination (to users with `CAN_DOWNLOAD`), not only for examinations with an `EEG` dataset?
+1. Could the button in the study tree also be enabled for every examination (to users with `CAN_DOWNLOAD`), like **View in VIDEPE** on the examination page since 2.20.0? It still needs an `EEG` dataset.
    - VIDEPE opens the examination's imaging and electrode positions too, not just the EEG, and also works for examinations with only imaging: OHIF is the more advanced DICOM viewer, but VIDEPE's imaging viewer (NiiVue) can show image layers of various sorts (e.g. a T1 with segmentations and atlases on top) more nicely. Allowing both viewing options give choice to the users.
-   - It would also cover examinations whose EEG recording came in through a BIDS import: their datasets are all of type `BIDS`, so the current condition hides the button although VIDEPE loads their recording.
+   - It would also cover examinations whose EEG recording came in through a BIDS import: their datasets are all of type `BIDS`, so the current condition disables the button although VIDEPE loads their recording.
 2. VIDEPE routes BIDS datasets by their name (the file name with dots replaced by underscores, e.g. `sub-4_ses-7_T1w_nii_gz`). Is that naming stable? Alternatively, could the dataset information the API returns include the BIDS folder (`anat`/`eeg`/`ieeg`) and the original file name? For example, a dataset in `datasets/examination/{examinationId}` (field names only as an illustration):
 
    ```json
@@ -235,5 +237,5 @@ The condition only looks at `EEG` datasets, so an examination with only BIDS dat
    - VIDEPE falls back to downloading a dataset whose name doesn't match, so a change wouldn't break loading, but it would download every BIDS file (incl. large recordings that aren't shown) to find out what it holds.
    - The BIDS folder would also tell VIDEPE which electrode positions belong to which recording directly, instead of looking up each BIDS acquisition's datasets.
 
-3. A T1 or segmentation imported as a processed dataset (the output of a processing, e.g. with the examination's EEG recording as input) isn't part of an acquisition: Shanoir lists it under that processing, below its input dataset in the study tree. So `datasets/examination/{id}` doesn't return it, and VIDEPE needs `?output=true`, which should also return the processed datasets, in one request. But `GET datasets/examination/{id}?output=true` answers 204 No Content for every examination (2.18.1, and `develop`/`master` at the time of writing): `DatasetRepository.findByIdsWithProcessingAncestorsAndExamination` uses an inner `JOIN FETCH` on both `datasetProcessing` and `datasetAcquisition`, so only datasets with both survive. A `LEFT JOIN FETCH` would fix it.
+3. A T1 or segmentation imported as a processed dataset (the output of a processing, e.g. with the examination's EEG recording as input) isn't part of an acquisition: Shanoir lists it under that processing, below its input dataset in the study tree. So `datasets/examination/{id}` doesn't return it, and VIDEPE needs `?output=true`, which should also return the processed datasets, in one request. But `GET datasets/examination/{id}?output=true` answers 204 No Content for every examination (seen in 2.18.1; the query is the same in 2.20.1 and on `develop` at the time of writing): `DatasetRepository.findByIdsWithProcessingAncestorsAndExamination` uses an inner `JOIN FETCH` on both `datasetProcessing` and `datasetAcquisition`, so only datasets with both survive. A `LEFT JOIN FETCH` would fix it.
    - VIDEPE works around it with the `datasetProcessing` requests (one per dataset), which would no longer be needed once this works.

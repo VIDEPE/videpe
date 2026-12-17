@@ -57,9 +57,39 @@ export const ESI_LAYER_URL = '__esi-source-power__';
 export const DEFAULT_NODE_SCALE = 4;
 export const DEFAULT_EDGE_SCALE = 0.5;
 
+// Bounds for the connectome Node/Edge size sliders. Node radius = node.sizeValue (0-1, data-
+// driven — see convertSourcePowersToConnectome) × nodeScale, so nodeScale is a plain multiplier,
+// not a 0-1 fraction like opacity — this range just covers a sensible on-screen sphere size.
+// Edge radius follows the same pattern from a typically-larger colorValue, hence the smaller range.
+export const NODE_SCALE_STEP = 0.1;
+export const NODE_SCALE_MIN = NODE_SCALE_STEP; // 0 makes NiiVue drop the mesh's 3D render entirely, not just shrink nodes to invisible
+export const NODE_SCALE_MAX = 10;
+export const EDGE_SCALE_STEP = 0.05;
+export const EDGE_SCALE_MIN = EDGE_SCALE_STEP; // same NiiVue quirk as NODE_SCALE_MIN
+export const EDGE_SCALE_MAX = 4;
+
+// The colormaps a layer card's dropdown offers
+export const COLORMAP_OPTIONS = [
+  { value: 'gray', label: 'Grayscale' },
+  { value: 'viridis', label: 'Viridis' },
+  { value: 'cividis', label: 'Cividis' },
+  { value: 'inferno', label: 'Inferno' },
+  { value: 'magma', label: 'Magma' },
+  { value: 'mako', label: 'Mako' },
+  { value: 'rocket', label: 'Rocket' },
+  { value: 'turbo', label: 'Turbo' },
+  { value: 'ct_skull', label: 'CT Skull' },
+  { value: 'ct_head', label: 'CT Head' },
+  { value: 'random', label: 'Random (NiiVue preset)' },
+  { value: 'randomised', label: 'Random (reshuffled each time)' },
+];
+
 // Mesh X-ray default — the starting value for a scene's first mesh/connectome. Exported for the
 // same reason as the scale defaults above: ImagingControls' double-click reset uses it.
-export const DEFAULT_MESH_XRAY = 0.75;
+export const DEFAULT_MESH_XRAY = 0.3;
+
+// The ESI's lower threshold default, as a fraction of its range. Never 0 (see getInitialLayerSettings)
+export const DEFAULT_ESI_CAL_MIN = 0.4;
 
 /**
  * Whether a file is a connectome file (.jcon/.json), by its name's extension.
@@ -178,6 +208,7 @@ export const getInitialLayerSettings = (
   layers.map((layer, index) => ({
     url: layer.url, // identifier to link this settings entry to its layer, since array position can shift
     visible: true, // eye-toggle state — hidden layers get their opacity forced to 0 downstream
+    expanded: false, // whether the layer's card is open — one at a time (kept by layerState.js)
     opacity:
       startIndex + index === 0
         ? 1.0 // first loaded layer is fully opaque, others slightly transparent by default
@@ -193,14 +224,78 @@ export const getInitialLayerSettings = (
     ...(layer.url === ESI_LAYER_URL ? { isEsiVolume: isEsiVolumeMode } : {}), // ESI layer's Connectome/Volume mode toggle
     // The Threshold slider's floor always allows dragging down to 0 (so users can always
     // see every power value, however low — see getCalBounds in NiiViewer.jsx), but the
-    // ESI layer starts at a small positive default instead of 0: NiiVue's transparent-
-    // below-threshold shader ramp only kicks in when cal_min > 0, so a literal 0 would
-    // leave the whole ESI volume opaque on first render. Other volumes have no such
-    // shader quirk, so they default to showing everything (0) with no thresholding.
-    cal_min: layer.url === ESI_LAYER_URL ? 0.01 : 0,
+    // ESI layer starts higher, to show only the strongest sources. It can't default to 0
+    // either: NiiVue's transparent-below-threshold shader ramp only kicks in when
+    // cal_min > 0, so a literal 0 would leave the whole ESI volume opaque on first render.
+    // Other volumes have no such shader quirk, so they default to showing everything (0)
+    // with no thresholding.
+    cal_min: layer.url === ESI_LAYER_URL ? DEFAULT_ESI_CAL_MIN : 0,
     cal_max: 1,
     ...(layer.url === ELECTRODE_LAYER_URL ? { electrodeDisplayMode: 'none' } : {}), // Electrodes layer's display-mode dropdown
   }));
+
+const isBoolean = (value) => typeof value === 'boolean';
+const isBetween = (min, max) => (value) =>
+  typeof value === 'number' && value >= min && value <= max;
+
+// The settings a scene can give a layer, and the values each can have: those its card's controls
+// can show
+const SETTING_CHECKS = {
+  visible: isBoolean,
+  expanded: isBoolean,
+  opacity: isBetween(0, 1),
+  colormap: (value) => COLORMAP_OPTIONS.some((option) => option.value === value),
+  invert: isBoolean,
+  showColorbar: isBoolean,
+  cal_min: isBetween(0, 1),
+  cal_max: isBetween(0, 1),
+  meshXRay: isBetween(0, 1),
+  nodeScale: isBetween(NODE_SCALE_MIN, NODE_SCALE_MAX),
+  edgeScale: isBetween(EDGE_SCALE_MIN, EDGE_SCALE_MAX),
+  isEsiVolume: isBoolean, // ESI only
+  electrodeDisplayMode: (value) => typeof value === 'string', // electrodes only: 'none', 'voltage' or a metric of the electrodes (checked by PatientView, which knows them)
+};
+
+/**
+ * The usable part of a layer's settings in a scene file, which can be edited by hand: unknown
+ * settings and values out of range are left out, so the layer gets its default for those.
+ *
+ * @param   {Object}  [settings]  e.g. { colormap: 'inferno', opacity: 0.5 }
+ * @return  {Object}              The valid ones, {} when there are none
+ */
+export function cleanLayerSettings(settings) {
+  const cleaned = Object.fromEntries(
+    Object.entries(settings ?? {}).filter(([key, value]) => SETTING_CHECKS[key]?.(value))
+  );
+  // A lower threshold above the upper one: leave out both, as there's no telling which is wrong
+  if (cleaned.cal_min > cleaned.cal_max) {
+    delete cleaned.cal_min;
+    delete cleaned.cal_max;
+  }
+  return cleaned;
+}
+
+/**
+ * The settings of a layer that go in a scene: those its card has controls for.
+ *
+ * @param   {Object}  layer     The layer
+ * @param   {Object}  settings  All its settings (see getInitialLayerSettings)
+ * @return  {Object}            The ones to save, readable by cleanLayerSettings
+ */
+export function getSavedLayerSettings(layer, settings) {
+  const keys = ['visible'];
+  if (settings.expanded) keys.push('expanded'); // only one card is open, so left out of the others
+  if (isImageVolumeLayer(layer)) {
+    keys.push('opacity', 'colormap', 'invert', 'showColorbar', 'cal_min', 'cal_max');
+  } else {
+    keys.push('meshXRay');
+  }
+  if (layer.kind === 'connectome') keys.push('nodeScale', 'edgeScale');
+  if (layer.url === ELECTRODE_LAYER_URL) keys.push('electrodeDisplayMode', 'showColorbar');
+  // The ESI has a threshold as a connectome too (as a volume it's already in the list)
+  if (layer.url === ESI_LAYER_URL) keys.push('isEsiVolume', 'cal_min', 'cal_max');
+  return Object.fromEntries(keys.map((key) => [key, settings[key]]));
+}
 
 // ─── Colormaps, thresholds + colorbars ──────────────────────────────────────
 
@@ -359,20 +454,52 @@ export function isAnyColorbarActive(layerSettings) {
 // ─── Syncing layers into NiiVue ─────────────────────────────────────────────
 
 /**
+ * A layer's volume in nv.volumes, or undefined while it isn't loaded. Looked up by url: a file's
+ * volume keeps its layer's url, and only the ESI volume has its raw bytes as url.
+ *
+ * @param   {Object}  nv     The Niivue instance
+ * @param   {Object}  layer  An image-volume layer
+ * @return  {Object|undefined}
+ */
+const findNvVolume = (nv, layer) =>
+  nv.volumes.find((volume) =>
+    layer.url === ESI_LAYER_URL ? typeof volume.url !== 'string' : volume.url === layer.url
+  );
+
+/**
+ * Puts nv.volumes in the order of the layers. The order decides which volume is drawn on top,
+ * and the settings are applied by position (see selectNvVolumeIndex). Volumes load at
+ * different times, so one can end up at the wrong place. Does nothing when the order is right.
+ *
+ * @param   {Object}    nv      The Niivue instance
+ * @param   {Object[]}  layers  All layers, in card order; those without a loaded volume are skipped
+ */
+export function orderNvVolumes(nv, layers) {
+  layers
+    .filter(isImageVolumeLayer)
+    .map((layer) => findNvVolume(nv, layer))
+    .filter(Boolean)
+    .forEach((volume, index) => {
+      if (nv.volumes[index] !== volume) nv.setVolume(volume, index);
+    });
+}
+
+/**
  * Loads only new image volumes into nv (existing ones stay) and applies all settings.
- * Connectome/mesh layers are excluded — they're tracked separately by the build effects.
+ * Connectome/mesh layers are excluded — they're tracked separately by the build effects. So is
+ * loading the ESI volume, but its settings are applied here too once it's there.
  *
  * @param   {Object}    nv             The Niivue instance
- * @param   {Object[]}  layers         The image-volume layers, in nv.volumes order. Those past
- *                                     the ones already in nv.volumes are loaded
+ * @param   {Object[]}  layers         The image-volume layers. Those not in nv.volumes are loaded
  * @param   {Object[]}  layerSettings  The settings for `layers`, matching them 1:1 by index
  * @return  {Promise<void>}            Resolves once the new volumes are loaded and redrawn
  */
 export async function syncVolumesAndApplySettings(nv, layers, layerSettings) {
-  const indexOffset = nv.volumes.length; // Volumes before this index are already loaded into nv.
-  const newLayers = layers.slice(indexOffset);
+  const newLayers = layers.filter(
+    (layer) => layer.url !== ESI_LAYER_URL && !findNvVolume(nv, layer)
+  );
   if (newLayers.length > 0) {
-    if (indexOffset === 0) {
+    if (nv.volumes.length === 0) {
       await nv.loadVolumes(newLayers);
     } else {
       await nv.addVolumesFromUrl(newLayers);
@@ -381,9 +508,10 @@ export async function syncVolumesAndApplySettings(nv, layers, layerSettings) {
     revokeLayerUrls(newLayers);
   }
 
-  // nv.volumes now matches layers 1:1, so settings can be applied by index directly.
-  layerSettings.forEach((layerSetting, index) => {
-    const nvVolume = nv.volumes[index];
+  layerSettings.forEach((layerSetting, i) => {
+    const nvVolume = findNvVolume(nv, layers[i]);
+    if (!nvVolume) return; // the ESI volume is still loading
+    const index = nv.volumes.indexOf(nvVolume);
     applyColormap(nv, nvVolume, layerSetting.colormap);
     nv.setOpacity(index, layerSetting.visible ? layerSetting.opacity : 0);
     if (layerSetting.invert) nvVolume.colormapInvert = true;
@@ -393,7 +521,7 @@ export async function syncVolumesAndApplySettings(nv, layers, layerSettings) {
     // Applied after setColormap, same requirement as the ESI volume build effect below:
     // setColormap's internal updateGLVolume() re-triggers NiiVue's own cal_min/cal_max
     // auto-scan, which would otherwise silently overwrite these right after they're set.
-    const { boundMin, boundMax } = getCalBounds(layers[index], nvVolume);
+    const { boundMin, boundMax } = getCalBounds(layers[i], nvVolume, layerSetting.colormap);
     nvVolume.cal_min = fractionToCalValue(layerSetting.cal_min, boundMin, boundMax);
     nvVolume.cal_max = fractionToCalValue(layerSetting.cal_max, boundMin, boundMax);
   });
@@ -521,21 +649,38 @@ async function dicomFilesToLayers(dicomFiles) {
   return converted.map(({ name, data }) => {
     const url = URL.createObjectURL(new Blob([data]));
     const { type, subtype } = detectVolumeType(name);
-    return { url, name, type, subtype };
+    return { url, name, type, subtype, files: dicomFiles };
   });
 }
 
 /**
  * Convert a FileList (from input or drag-and-drop) to an array of layer objects with
  * { url, name, type, subtype } for image volumes, plus { kind: 'mesh' } for surface meshes and
- * { kind: 'connectome' } for connectome files.
+ * { kind: 'connectome' } for connectome files. Each also has the `files` it came from, for saving a
+ * scene.
  * DICOM files are converted to NIfTI as a group (see isDicomFile/dicomFilesToLayers).
  *
  * @param   {FileList|File[]}  files  The dropped or selected files
- * @return  {Promise<Object[]>}       The layers, each with a blob: url; the other files' layers
- *                                    first, then the converted DICOM series
+ * @param   {{ files: File[], settings: Object }[]}  [sceneImages]  The images among `files` that
+ *                                    a scene lists (see getSceneImages)
+ * @return  {Promise<Object[]>}       The layers, each with a blob: url: the scene's images in its
+ *                                    order, with its settings as `initialSettings`, then the
+ *                                    other files' layers, then the converted DICOM series
  */
-export async function filesToLayers(files) {
+export async function filesToLayers(files, sceneImages = []) {
+  if (sceneImages.length > 0) {
+    // One image at a time, as a converted DICOM series no longer tells which files it came from
+    const layers = [];
+    for (const image of sceneImages) {
+      const initialSettings = cleanLayerSettings(image.settings);
+      const imageLayers = await filesToLayers(image.files);
+      layers.push(...imageLayers.map((layer) => ({ ...layer, initialSettings })));
+    }
+    const sceneFiles = new Set(sceneImages.flatMap((image) => image.files));
+    const otherFiles = Array.from(files).filter((file) => !sceneFiles.has(file));
+    return [...layers, ...(await filesToLayers(otherFiles))];
+  }
+
   const fileArray = Array.from(files);
   const dicomFlags = await Promise.all(fileArray.map(isDicomFile)); // real true/false values, resolved
 
@@ -555,6 +700,7 @@ export async function filesToLayers(files) {
           type: 'Connectome',
           subtype: nameWithoutExtension(f.name),
           kind: 'connectome',
+          files: [f],
         };
       }
       // Surface meshes (GIFTI/PLY/OBJ/STL/…) are rendered as 3D meshes, not sliceable volumes,
@@ -568,10 +714,11 @@ export async function filesToLayers(files) {
           type: 'Mesh',
           subtype: nameWithoutExtension(f.name),
           kind: 'mesh',
+          files: [f],
         };
       }
       const { type, subtype } = detectVolumeType(f.name);
-      return { url, name: f.name, type, subtype };
+      return { url, name: f.name, type, subtype, files: [f] };
     });
 
   const dicomLayers = dicomFiles.length > 0 ? await dicomFilesToLayers(dicomFiles) : [];

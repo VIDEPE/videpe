@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { zipSync, strToU8 } from 'fflate';
 import { getDroppedEntries, expandDroppedFiles } from '@/loaders/expandDroppedFiles';
 
@@ -231,6 +231,135 @@ describe('expandDroppedFiles — zips', () => {
     const { items, errors } = await expandDroppedFiles([zip]);
     expect(errors).toEqual([]);
     expect(items).toHaveLength(1);
+  });
+});
+
+describe('expandDroppedFiles — large datasets', () => {
+  it('keeps the order of the folders: each folder with its subfolders, then the next', async () => {
+    const { items } = await expandDroppedFiles([
+      dirEntry('a', [dirEntry('a/sub', [fileEntry('a/sub/1.nii')]), fileEntry('a/2.nii')]),
+      fileEntry('3.nii'),
+    ]);
+    expect(items.map((item) => item.path)).toEqual(['a/sub/1.nii', 'a/2.nii', '3.nii']);
+  });
+
+  it('does not get the files of a BIDS dataset with several subjects that are never used', async () => {
+    const getUnused = vi.fn((resolve) => resolve(new File(['x'], 'unused')));
+    const unused = (path) => ({ ...fileEntry(path), file: getUnused });
+    const { items, errors } = await expandDroppedFiles([
+      dirEntry('study', [
+        fileEntry('study/dataset_description.json'), // tells where the dataset starts
+        unused('study/participants.tsv'),
+        dirEntry('study/sub-01', [
+          fileEntry('study/sub-01/rest.edf'),
+          fileEntry('study/sub-01/T1w.nii.gz'),
+          unused('study/sub-01/results.zip'), // usually archived results, slow to unpack
+          fileEntry('study/sub-01/sub-01_desc-onset.videpe.json'),
+          fileEntry('study/sub-01/IM0001'), // DICOM without extension
+          unused('study/sub-01/rest.json'),
+          unused('study/sub-01/lh.aparc.label'),
+        ]),
+        dirEntry('study/sub-02', [fileEntry('study/sub-02/rest.edf')]),
+      ]),
+    ]);
+    expect(getUnused).not.toHaveBeenCalled();
+    expect(errors).toEqual([]);
+    expect(items.map((item) => item.path)).toEqual([
+      'study/dataset_description.json',
+      'study/sub-01/rest.edf',
+      'study/sub-01/T1w.nii.gz',
+      'study/sub-01/sub-01_desc-onset.videpe.json',
+      'study/sub-01/IM0001',
+      'study/sub-02/rest.edf',
+    ]);
+  });
+
+  it('unpacks a zip dropped next to a BIDS dataset with several subjects', async () => {
+    const { items } = await expandDroppedFiles([
+      dirEntry('study', [
+        dirEntry('study/sub-01', [fileEntry('study/sub-01/rest.edf')]),
+        dirEntry('study/sub-02', [fileEntry('study/sub-02/rest.edf')]),
+      ]),
+      makeZipFile('extra.zip', { 'sub-01/T1w.nii': 'data' }),
+    ]);
+    expect(items.map((item) => item.path)).toContain('extra.zip/sub-01/T1w.nii');
+  });
+
+  // Without a selection screen everything is loaded, e.g. a connectome .json
+  it('gets every file of a folder that is not BIDS, or has only one subject', async () => {
+    const { items } = await expandDroppedFiles([
+      dirEntry('case', [fileEntry('case/network.json'), fileEntry('case/figure.png')]),
+    ]);
+    expect(sortedPaths(items)).toEqual(['case/figure.png', 'case/network.json']);
+
+    const oneSubject = await expandDroppedFiles([
+      dirEntry('sub-01', [fileEntry('sub-01/rest.edf'), fileEntry('sub-01/network.json')]),
+    ]);
+    expect(sortedPaths(oneSubject.items)).toEqual(['sub-01/network.json', 'sub-01/rest.edf']);
+  });
+
+  it('skips hidden files and folders inside a folder, without listing them', async () => {
+    const git = { ...dirEntry('study/.git', []), createReader: vi.fn() };
+    const { items } = await expandDroppedFiles([
+      dirEntry('study', [git, fileEntry('study/._rest.edf'), fileEntry('study/rest.edf')]),
+    ]);
+    expect(git.createReader).not.toHaveBeenCalled();
+    expect(sortedPaths(items)).toEqual(['study/rest.edf']);
+  });
+
+  it('does not open the FreeSurfer folders without images, only next to mri and surf', async () => {
+    const label = { ...dirEntry('fs/sub-01/label', []), createReader: vi.fn() };
+    const { items } = await expandDroppedFiles([
+      dirEntry('fs', [
+        dirEntry('fs/sub-01', [
+          label,
+          dirEntry('fs/sub-01/mri', [fileEntry('fs/sub-01/mri/T1.mgz')]),
+          dirEntry('fs/sub-01/surf', [fileEntry('fs/sub-01/surf/lh.pial')]),
+        ]),
+        // Not a FreeSurfer folder: it just has the same name
+        dirEntry('fs/label', [fileEntry('fs/label/atlas.nii')]),
+      ]),
+    ]);
+    expect(label.createReader).not.toHaveBeenCalled();
+    expect(sortedPaths(items)).toEqual([
+      'fs/label/atlas.nii',
+      'fs/sub-01/mri/T1.mgz',
+      'fs/sub-01/surf/lh.pial',
+    ]);
+  });
+
+  it('reports a folder that cannot be listed, and still returns the others', async () => {
+    const locked = {
+      ...dirEntry('study/locked', []),
+      createReader: () => ({ readEntries: (_resolve, reject) => reject(new Error('denied')) }),
+    };
+    const { items, errors } = await expandDroppedFiles([
+      dirEntry('study', [locked, fileEntry('study/rest.edf')]),
+    ]);
+    expect(errors).toEqual([{ name: 'study/locked', message: 'denied' }]);
+    expect(sortedPaths(items)).toEqual(['study/rest.edf']);
+  });
+});
+
+describe('expandDroppedFiles — progress', () => {
+  it('reports the files found, then how many of them are read, then the unpacking', async () => {
+    const onProgress = vi.fn();
+    await expandDroppedFiles(
+      [
+        dirEntry('study', [fileEntry('study/rec.vhdr'), fileEntry('study/rec.eeg')]),
+        makeZipFile('package.zip', { 'T1w.nii': 'data' }),
+      ],
+      { onProgress }
+    );
+    expect(onProgress.mock.calls.map(([progress]) => progress)).toEqual([
+      { step: 'finding', count: 1 },
+      { step: 'finding', count: 2 },
+      { step: 'finding', count: 3 },
+      { step: 'reading', count: 0, total: 3 },
+      { step: 'reading', count: 1, total: 3 },
+      { step: 'reading', count: 2, total: 3 },
+      { step: 'unpacking', name: 'package.zip' },
+    ]);
   });
 });
 

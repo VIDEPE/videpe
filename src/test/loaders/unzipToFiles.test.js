@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { zipSync, strToU8 } from 'fflate';
 import { extractZip } from '@/loaders/unzipToFiles';
 
@@ -43,6 +43,12 @@ describe('extractZip', () => {
 
   it('rejects when the data is not a zip', async () => {
     await expect(extractZip(new Blob(['not a zip']))).rejects.toThrow();
+  });
+
+  it('rejects a zip of more than 2 GB without reading it', async () => {
+    const zip = { size: 2 * 1024 ** 3 + 1, arrayBuffer: vi.fn() };
+    await expect(extractZip(zip)).rejects.toThrow(/too large/i);
+    expect(zip.arrayBuffer).not.toHaveBeenCalled();
   });
 
   it('rejects a zip that unpacks to more than maxBytes', async () => {

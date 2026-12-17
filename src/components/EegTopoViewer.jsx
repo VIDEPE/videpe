@@ -1,10 +1,11 @@
-import { useRef, useEffect, useMemo, useState } from 'react';
+import { useRef, useEffect, useImperativeHandle, useMemo, useState } from 'react';
 import { NVMesh, NVMeshUtilities, SLICE_TYPE } from '@niivue/niivue';
 import { TrafficLightButtons } from './TrafficLightButtons';
 import { WindowResizeHandles } from './WindowResizeHandles';
 import { useFloatingWindow } from '@/hooks/useFloatingWindow';
 import {
   buildElectrodeMesh,
+  MIN_MESH_ELECTRODES,
   interpolateMeshVoltages,
   buildElectrodeMarkers,
 } from '@/utils/eegTopographyUtils';
@@ -29,6 +30,15 @@ import { useColorBlindMode } from '@/hooks/useColorBlindMode';
 import { cn } from '@/utils/utils';
 import { TYPE_LIST, TYPE_ORDER } from '@/utils/channelTypes';
 import { formatFilterSummary } from '@/utils/eegFilters';
+
+// ─── Window sizing constants ────────────────────────────────────────────────
+
+// Default position and default/minimum window size in px
+const WINDOW_LAYOUT = {
+  defaultPosition: { x: 220, y: 100 },
+  defaultSize: { width: 500, height: 400 },
+  minSize: { width: 220, height: 220 },
+};
 
 // ─── Electrode marker layer builder ────────────────────────────────────────
 
@@ -81,15 +91,6 @@ function addElectrodeMarkers(nv, markers, calMax, colorBlindMode) {
   }
 }
 
-// ─── Window sizing constants ────────────────────────────────────────────────
-
-// Default position and default/minimum window size in px
-const WINDOW_LAYOUT = {
-  defaultPosition: { x: 80, y: 80 },
-  defaultSize: { width: 500, height: 400 },
-  minSize: { width: 220, height: 220 },
-};
-
 export function EegTopoViewer({
   nvRef,
   electrodes,
@@ -110,6 +111,10 @@ export function EegTopoViewer({
   globalFilters, // Record<type, {highPass, lowPass, notch}> — the filters the voltages went through; no filter row without it
   channelCountByType, // Record<type, number> — only types with channels are listed in the filter row
   hasMontageRowFilters = false, // whether any montage row has its own filters, which don't apply here
+  openingLayout = null, // where a scene has this window (see useFloatingWindow); null for the default place
+  openingTab = null, // the tab a scene opens this window on, 'mesh' or 'matrix'; null for the default one
+  openingZoom, // a scene's 3D zoom for the mesh; left out for the default one
+  getTopographySceneRef, // hands EegViewer a function that gives what a scene saves of this window
 }) {
   // ─── Refs ───────────────────────────────────────────────────────────────────
   const canvasRef = useRef(null);
@@ -118,18 +123,43 @@ export function EegTopoViewer({
 
   // ─── State ──────────────────────────────────────────────────────────────────
   // Floating window position, size and maximize state, with title bar drag and edge resize
-  const { isMaximized, toggleMaximize, windowProps, handleDragStart, handleResizeStart } =
-    useFloatingWindow(WINDOW_LAYOUT);
+  const {
+    isMaximized,
+    toggleMaximize,
+    windowProps,
+    getLayout,
+    handleDragStart,
+    handleResizeStart,
+  } = useFloatingWindow({ ...WINDOW_LAYOUT, openingLayout });
   // App-wide colorblind colormap mode, toggled in the PatientView header (ColorBlindToggle)
   const { isColorBlindMode: colorBlindMode } = useColorBlindMode();
   // Which of the two views (3D mesh / electrode matrix) the user last picked, via the title
   // bar tabs below. Seeded from the majority-SEEG heuristic so the window opens on whichever
-  // view is most likely relevant, same as the old auto-switching behaviour.
-  const [selectedView, setSelectedView] = useState(isIntracranial ? 'matrix' : 'mesh');
+  // view is most likely relevant, unless a scene sets the tab.
+  const [selectedView, setSelectedView] = useState(
+    openingTab ?? (isIntracranial ? 'matrix' : 'mesh')
+  );
   // Derived, not stored: falls back to the matrix whenever the mesh is unavailable (e.g.
   // every channel is retyped away from EEG in the Montage Editor) instead of leaving a dead
   // tab selected — and remembers the user's mesh choice if EEG channels reappear later.
   const activeView = hasEegChannels ? selectedView : 'matrix';
+
+  // What a scene saves of this window
+  useImperativeHandle(getTopographySceneRef, () => () => {
+    const { scene, volScaleMultiplier } = nvRef.current;
+    return {
+      tab: activeView,
+      // Without EEG channels there's no 3D view
+      camera: hasEegChannels
+        ? {
+            azimuth: scene.renderAzimuth,
+            elevation: scene.renderElevation,
+            zoom: volScaleMultiplier,
+          }
+        : undefined,
+      window: getLayout(),
+    };
+  });
 
   // Filter row entries, shown as 'Global Filters: EEG 0.5–40 Hz, notch 50 Hz | SEEG unfiltered' —
   // only the types that have channels, since a type's filters affect nothing without them.
@@ -167,19 +197,26 @@ export function EegTopoViewer({
     nv.opts.colorbarWidth = 0.5;
     // Attach to a canvas and signal PatientView it is ready for synchronising to the EegTopoViewer
     nv.attachToCanvas(canvasRef.current);
-    nv.volScaleMultiplier = 0.85;
+    nv.volScaleMultiplier = openingZoom ?? 0.85;
     onTopoNvReady?.();
-  }, [nvRef, onTopoNvReady, hasEegChannels]);
+  }, [nvRef, onTopoNvReady, hasEegChannels, openingZoom]);
 
   // ─── Derived values ─────────────────────────────────────────────────────────
   // The convex-hull triangulation only depends on the electrode template, not on the
   // per-timepoint voltages — caching it here avoids re-triangulating on every topo
   // timepoint click, when only the voltage interpolation below actually needs to change.
   // Skipped when there are no EEG channels, where there's no mesh to triangulate.
-  const electrodeMesh = useMemo(
-    () => (hasEegChannels ? buildElectrodeMesh(electrodes) : null),
-    [electrodes, hasEegChannels]
-  );
+  // Also null when no surface can be made from the positions (e.g. three electrodes, or a flat layout):
+  // an error thrown here, while rendering, would take down the whole app.
+  const electrodeMesh = useMemo(() => {
+    if (!hasEegChannels) return null;
+    try {
+      return buildElectrodeMesh(electrodes);
+    } catch (err) {
+      console.warn('[EegTopoViewer] no 3D map:', err.message);
+      return null;
+    }
+  }, [electrodes, hasEegChannels]);
 
   // ─── Hooks: mesh loading ──────────────────────────────────────────────────────
   // Rebuild and reload the mesh whenever electrodes, matched channels, voltages, or
@@ -200,7 +237,7 @@ export function EegTopoViewer({
     meshLoadRef.current = loadToken;
     nv.meshes = [];
 
-    if (!electrodes?.length || !voltages?.length) {
+    if (!electrodeMesh || !voltages?.length) {
       nv.updateGLVolume();
       return;
     }
@@ -342,6 +379,13 @@ export function EegTopoViewer({
             >
               µV
             </span>
+            {/* Covers the empty canvas when there's no surface to show */}
+            {!electrodeMesh && (
+              <div className="absolute inset-0 flex items-center justify-center p-4 bg-surface text-sm text-center text-foreground">
+                Can&apos;t make a 3D map from these electrode positions. It needs at least{' '}
+                {MIN_MESH_ELECTRODES} electrodes that aren&apos;t all in one plane.
+              </div>
+            )}
           </div>
         )}
         {activeView === 'matrix' && (

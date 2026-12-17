@@ -13,8 +13,8 @@ import { cn } from '@/utils/utils';
 // Default position and default/minimum window size in px — much smaller than the montage
 // editor, since this window only holds one row per channel type
 const WINDOW_LAYOUT = {
-  defaultPosition: { x: 100, y: 250 },
-  defaultSize: { width: 440, height: 300 }, // wide enough for the harmonics column too
+  defaultPosition: { x: 250, y: 320 },
+  defaultSize: { width: 450, height: 300 }, // wide enough for the harmonics column too
   minSize: { width: 300, height: 245 },
 };
 

@@ -19,6 +19,8 @@ import {
  * @param {Object|null} params.electrodeLayer - connectome data to show (nodes/edges/calMax/
  *   name), or null to remove it. Kept separate from `layers` so a voltage-driven refresh
  *   never resets other layers' settings.
+ * @param {Object} [params.initialSettings] - the settings a scene gives this layer, for when its
+ *   card is made; anything left out gets its default.
  * @param {React.RefObject} params.nvRef - the shared NiiVue instance ref; both effects
  *   no-op until it's set.
  * @param {Object} params.layerState - NiiViewer's layer state (see layerState.js), read for
@@ -39,6 +41,7 @@ import {
  */
 export function useElectrodeConnectome({
   electrodeLayer,
+  initialSettings,
   nvRef,
   layerState,
   dispatchLayers,
@@ -83,8 +86,9 @@ export function useElectrodeConnectome({
       type: SYNC_GENERATED_LAYER,
       url: ELECTRODE_LAYER_URL,
       layer: effectiveElectrodeLayer,
+      initialSettings,
     });
-  }, [electrodeLayer, layerState, dispatchLayers]);
+  }, [electrodeLayer, initialSettings, layerState, dispatchLayers]);
 
   // ─── Effect: build/rebuild/remove the NiiVue mesh ───────────────────────────
   useEffect(() => {

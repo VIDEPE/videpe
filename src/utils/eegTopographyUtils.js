@@ -77,6 +77,9 @@ export function matchChannelsToPositions(channelNames, electrodes) {
 // Builds the triangulated scalp surface and colours it (and per-electrode
 // markers) from matched channel voltages.
 
+// A closed surface needs at least four points: three only make a flat triangle
+export const MIN_MESH_ELECTRODES = 4;
+
 /**
  * Build a triangulated scalp mesh from electrode positions.
  *
@@ -94,12 +97,13 @@ export function matchChannelsToPositions(channelNames, electrodes) {
  * @param {{ label, x, y, z }[]} electrodes - at least four electrode positions
  * @returns {{ vertices: Float32Array, indices: Uint32Array }}
  * @throws {Error} when there are fewer than four electrodes, when all electrodes are at
- *   (nearly) the same position, or when an electrode lies at the fitted sphere's centre
+ *   (nearly) the same position or in one plane, or when an electrode lies at the fitted
+ *   sphere's centre
  */
 export function buildElectrodeMesh(electrodes) {
   const n = electrodes.length;
 
-  if (n < 4) {
+  if (n < MIN_MESH_ELECTRODES) {
     throw new Error('At least four electrodes are required.');
   }
 
@@ -142,6 +146,11 @@ export function buildElectrodeMesh(electrodes) {
 
   // Compute convex hull on the projected spherical points
   const faces = convexHull(projected);
+
+  // Points in one plane (e.g. a flat 2D layout) don't enclose anything, so there are no triangles
+  if (faces.length === 0) {
+    throw new Error('All electrodes lie in one plane.');
+  }
 
   // Sanity check: on a sphere every electrode should end up in a triangle.
   // Only when a template has two electrodes in the same direction from the

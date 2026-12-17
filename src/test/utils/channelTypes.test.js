@@ -5,6 +5,7 @@ import {
   TYPE_ORDER,
   DEFAULT_GLOBAL_FILTERS,
   countChannelsByType,
+  getReferenceChannelsByType,
 } from '@/utils/channelTypes';
 
 describe('TYPE_ORDER', () => {
@@ -58,5 +59,38 @@ describe('countChannelsByType', () => {
   it('ignores channels in channelSettings that are not in channelNames', () => {
     const channelSettings = { Fp1: { type: 'eeg' }, Old: { type: 'seeg' } };
     expect(countChannelsByType(['Fp1'], channelSettings)).toEqual({ eeg: 1, seeg: 0, other: 0 });
+  });
+});
+
+describe('getReferenceChannelsByType', () => {
+  const noneBad = [false, false, false, false, false];
+
+  it('gives EEG and SEEG channels the good channels of their own type', () => {
+    const types = ['eeg', 'seeg', 'eeg', 'seeg', 'other'];
+    const { eeg, seeg } = getReferenceChannelsByType(types, noneBad);
+    expect(eeg).toEqual([0, 2]);
+    expect(seeg).toEqual([1, 3]);
+  });
+
+  it('leaves out bad channels', () => {
+    const types = ['eeg', 'eeg', 'eeg', 'seeg', 'seeg'];
+    const { eeg } = getReferenceChannelsByType(types, [false, true, false, false, false]);
+    expect(eeg).toEqual([0, 2]);
+  });
+
+  it('has nothing for Other, as those channels do not measure the same kind of signal', () => {
+    const types = ['eeg', 'eeg', 'other', 'other', 'other'];
+    expect(getReferenceChannelsByType(types, noneBad)).not.toHaveProperty('other');
+  });
+
+  it('has nothing for a type without good channels', () => {
+    const types = ['eeg', 'eeg', 'seeg', 'other', 'other'];
+    const result = getReferenceChannelsByType(types, [true, true, false, false, false]);
+    expect(result).toEqual({ seeg: [2] });
+  });
+
+  it('counts a channel without a type as EEG', () => {
+    const types = [undefined, 'eeg', 'seeg', 'seeg', 'other'];
+    expect(getReferenceChannelsByType(types, noneBad).eeg).toEqual([0, 1]);
   });
 });

@@ -1,3 +1,4 @@
+import { DEFAULT_GLOBAL_FILTERS } from './channelTypes.js'; // relative, so benchmarkEegFilters.js runs in plain Node
 import Fili from 'fili';
 
 /**
@@ -152,9 +153,10 @@ export function getTukeyWindow(M, alpha = 0.5) {
 }
 
 /**
- * Applies a biquad cascade to a full signal via fili's built-in forward-backward
- * `IirFilter.filtfilt` (zero-phase, but with no edge padding of its own — see below). A no-op
- * fast path returns `samples` unchanged when `sections` is empty (nothing to filter).
+ * Applies a biquad cascade to a full signal, forward and then backward (`filtfilt`: zero-phase, but
+ * with no edge padding of its own — see below). A no-op fast path returns `samples` unchanged when
+ * `sections` is empty (nothing to filter). Gives exactly the same values as fili's own
+ * `IirFilter.filtfilt`, which was slower (see filterOneDirection).
  *
  * If `window` is given (a precomputed Tukey/Hann taper, e.g. flat 1s across the middle with
  * cosine-tapered edges), `samples` is zero-padded out to `window.length` — split as evenly as
@@ -166,44 +168,74 @@ export function getTukeyWindow(M, alpha = 0.5) {
  * @param {Float32Array|number[]} samples - The full signal to filter.
  * @param {Array<{ z: number[], a: number[], b: number[], a0: number, k: number }>} sections - Cascade sections, e.g. from buildFilterSections.
  * @param {number[]} [window] - Optional taper window, at least as long as `samples`; skips padding/windowing entirely when omitted.
- * @returns {number[]} Filtered signal, same length as `samples`.
+ * @returns {Float64Array|Float32Array|number[]} Filtered signal, same length as `samples`: a new Float64Array, or `samples` itself when there's nothing to filter.
  */
-export function applyFilterSections(samples, sections, window) {
+export function filterBothDirections(samples, sections, window) {
   // empty sections check => return unfiltered signal
   if (sections.length === 0) return samples;
 
   if (window && window.length < samples.length) {
-    throw new Error('applyFilterSections: window must be at least as long as samples');
+    throw new Error('filterBothDirections: window must be at least as long as samples');
   }
 
-  // zero-padding — pad samples out to the window's length, split as evenly as possible
-  let padLengthBefore = 0;
-  let padLengthAfter = 0; // default no padding when no window is set
-  if (window) {
-    padLengthBefore = Math.ceil((window.length - samples.length) / 2);
-    padLengthAfter = Math.floor((window.length - samples.length) / 2);
-  }
-  const padded = new Array(padLengthBefore)
-    .fill(0)
-    .concat(Array.from(samples))
-    .concat(new Array(padLengthAfter).fill(0));
+  // zero-padding — pad samples out to the window's length, split as evenly as possible (a new
+  // Float64Array is all zeros, so only the samples need filling in); no padding without a window
+  const paddedLength = window ? window.length : samples.length;
+  const padLengthBefore = Math.ceil((paddedLength - samples.length) / 2);
+  const signal = new Float64Array(paddedLength);
+  signal.set(samples, padLengthBefore);
 
   // apply Tukey/Hann window, if given
-  const window_padded = window ? padded.map((value, index) => value * window[index]) : padded;
+  if (window) {
+    for (let i = 0; i < paddedLength; i++) signal[i] *= window[i];
+  }
 
-  const iirFilter = new Fili.IirFilter(sections); // fresh instance — don't reuse (delay state z isn't reset between filtfilt calls)
-  const filtered = iirFilter.filtfilt(window_padded); // apply forward-backward filter to padded signal
+  // forward, then backward over the result, so the phase shifts of both passes cancel out
+  const delays = sections.map(() => [0, 0]); // each section's last two values; the backward pass continues with them, like fili
+  filterOneDirection(signal, sections, delays, false);
+  filterOneDirection(signal, sections, delays, true);
 
   // slice away padding
-  return filtered.slice(padLengthBefore, padLengthBefore + samples.length);
+  return signal.slice(padLengthBefore, padLengthBefore + samples.length);
+}
+
+/**
+ * Runs a signal through a biquad cascade once, in one direction. Same calculation as fili's
+ * IirFilter, but in place on a typed array and one section at a time, which is several times faster.
+ *
+ * @param {Float64Array} signal - The signal to filter; overwritten with the result.
+ * @param {Array<{ a: number[], b: number[], k: number }>} sections - Cascade sections, e.g. from buildFilterSections.
+ * @param {number[][]} delays - The last two values of each section, `[0, 0]` to start; updated in place.
+ * @param {boolean} backward - Run from the last sample to the first.
+ */
+function filterOneDirection(signal, sections, delays, backward) {
+  const step = backward ? -1 : 1;
+  const firstIndex = backward ? signal.length - 1 : 0;
+
+  sections.forEach((section, iSection) => {
+    // plain local variables instead of object properties: this is what makes the loop fast
+    const k = section.k;
+    const [a1, a2] = section.a;
+    const [b0, b1, b2] = section.b;
+    let [z0, z1] = delays[iSection];
+
+    for (let n = 0, i = firstIndex; n < signal.length; n++, i += step) {
+      const z = signal[i] * k - a1 * z0 - a2 * z1;
+      signal[i] = b0 * z + b1 * z0 + b2 * z1;
+      z1 = z0;
+      z0 = z;
+    }
+
+    delays[iSection] = [z0, z1];
+  });
 }
 
 /**
  * Resolves one montage row's highPass/lowPass/notch settings into a filter cascade, then
  * applies it to the row's full signal — the row-aware, safe-by-default entry point on top of
- * the pure buildFilterSections/applyFilterSections primitives.
+ * the pure buildFilterSections/filterBothDirections primitives.
  *
- * Unlike applyFilterSections, omitting `window` here does NOT mean "no padding": a default
+ * Unlike filterBothDirections, omitting `window` here does NOT mean "no padding": a default
  * Tukey window (1 second of padding split before/after, alpha=0.1) is built automatically
  * whenever this row actually has a filter set, so callers get edge-transient protection
  * without having to think about it. Pass an explicit `window` instead when you already have
@@ -214,7 +246,7 @@ export function applyFilterSections(samples, sections, window) {
  * @param {{highPass: number|null, lowPass: number|null, notch: number|null}} row - A montage row.
  * @param {number} fs - Sampling frequency in Hz.
  * @param {number[]} [window] - Optional taper window, at least as long as `samples`; a default is built when omitted.
- * @returns {number[]} Filtered signal, same length as `samples`.
+ * @returns {Float64Array|Float32Array|number[]} Filtered signal, same length as `samples`: a new Float64Array, or `samples` itself when there's nothing to filter.
  */
 export function applyMontageRowFilter(samples, row, fs, window) {
   const sections = buildFilterSections(
@@ -226,7 +258,7 @@ export function applyMontageRowFilter(samples, row, fs, window) {
   );
   if (sections.length === 0) return samples; // nothing to filter — skip building a default window too
   const resolvedWindow = window ?? getTukeyWindow(samples.length + fs, 0.1);
-  return applyFilterSections(samples, sections, resolvedWindow);
+  return filterBothDirections(samples, sections, resolvedWindow);
 }
 
 /**
@@ -265,6 +297,82 @@ export function resolveRowFilters(row, typeFilters) {
     notch: row.notch ?? typeFilters?.notch ?? null,
     notchHarmonics: typeFilters?.notchHarmonics ?? false,
   };
+}
+
+/**
+ * Turns the global filters of a scene file into complete ones for a recording. Scenes can be
+ * edited by hand, so the values are kept within the limits of the Global Filters window.
+ *
+ * @param {Record<string, {highPass?: number, lowPass?: number, notch?: number, notchHarmonics?: boolean}>} saved -
+ *   The saved filters per channel type; anything left out or not usable is off.
+ * @param {number} fs - Sampling frequency in Hz.
+ * @returns {Record<string, {highPass: number|null, lowPass: number|null, notch: number|null, notchHarmonics: boolean}>}
+ *   Filters for every channel type.
+ */
+export function toGlobalFilters(saved, fs) {
+  const nyquist = fs / 2;
+  const frequencyOrNull = (value) =>
+    Number.isFinite(value) && value >= 0 ? Math.min(value, nyquist) : null;
+  return Object.fromEntries(
+    Object.keys(DEFAULT_GLOBAL_FILTERS).map((type) => {
+      const highPass = frequencyOrNull(saved[type]?.highPass);
+      const lowPass = frequencyOrNull(saved[type]?.lowPass);
+      return [
+        type,
+        {
+          highPass,
+          lowPass: lowPass === null ? null : Math.max(lowPass, highPass ?? 0),
+          notch: frequencyOrNull(saved[type]?.notch) || null, // 0 is off too
+          notchHarmonics: saved[type]?.notchHarmonics === true,
+        },
+      ];
+    })
+  );
+}
+
+/**
+ * The global filters as a scene saves them: the opposite of toGlobalFilters.
+ *
+ * @param {Record<string, {highPass: number|null, lowPass: number|null, notch: number|null, notchHarmonics: boolean}>} globalFilters -
+ *   The filters per channel type.
+ * @returns {Record<string, Object>} Only what's on, so {} without any filter.
+ */
+export function getSavedGlobalFilters(globalFilters) {
+  return Object.fromEntries(
+    Object.entries(globalFilters)
+      .map(([type, filters]) => [
+        type,
+        // Off is null, or false for the harmonics. Not falsy: 0 Hz is a filter setting too
+        Object.fromEntries(
+          Object.entries(filters).filter(([, value]) => value !== null && value !== false)
+        ),
+      ])
+      .filter(([, filters]) => Object.keys(filters).length > 0)
+  );
+}
+
+/**
+ * Clears the filters of a loaded montage's rows that equal their type's global filter, so those
+ * rows follow the global one. For a scene's montage, whose global filters are known: a montage
+ * file holds each row's effective filters (see extractGlobalFilters, which guesses them instead).
+ *
+ * @param {Array<{channel: string, highPass: number|null, lowPass: number|null, notch: number|null}>} rows -
+ *   The montage rows, in the recording's channel spelling.
+ * @param {Record<string, {type: string}>} channelSettings - Per-channel settings, with the
+ *   montage's own channel types already applied; a channel without settings counts as eeg.
+ * @param {Record<string, {highPass: number|null, lowPass: number|null, notch: number|null}>} globalFilters -
+ *   The global filters per channel type.
+ * @returns {Array} Copies of `rows`; other values are kept, as the row's own filters.
+ */
+export function clearGlobalRowFilters(rows, channelSettings, globalFilters) {
+  return rows.map((row) => {
+    const typeFilters = globalFilters[channelSettings[row.channel]?.type ?? 'eeg'];
+    const clearedRow = { ...row };
+    for (const field of ['highPass', 'lowPass', 'notch']) {
+      if (row[field] === typeFilters?.[field]) clearedRow[field] = null;
+    }
+    return clearedRow;
+  });
 }
 
 /**

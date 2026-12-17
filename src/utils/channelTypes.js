@@ -10,6 +10,10 @@ export const TYPE_LIST = {
 // other), not alphabetical (which would separate seeg from eeg).
 export const TYPE_ORDER = Object.keys(TYPE_LIST);
 
+// The types that can have the average or median as their reference. Not Other: it's a mix of
+// different signals (ECG, EOG, triggers), so an average of those has no meaning.
+export const AVERAGE_REFERENCE_TYPES = ['eeg', 'seeg'];
+
 // all filters off for every known channel type
 export const DEFAULT_GLOBAL_FILTERS = Object.fromEntries(
   Object.keys(TYPE_LIST).map((type) => [
@@ -35,4 +39,25 @@ export function countChannelsByType(channelNames, channelSettings) {
     if (type in counts) counts[type] += 1; // skip a type not in TYPE_LIST instead of making NaN
   });
   return counts;
+}
+
+/**
+ * Finds the channels that make up the average or median reference, per channel type: the good
+ * channels of that type. Used for the traces and for the topography/3D electrodes/ESI snapshot.
+ *
+ * @param {(string|undefined)[]} channelTypes - One type per channel; undefined counts as eeg.
+ * @param {boolean[]} badChannelFlags - One bad flag per channel.
+ * @returns {{ eeg?: number[], seeg?: number[] }} The channel indices per type. A type that has no
+ *   such reference is left out: Other, or one without good channels. Its channels are then used as
+ *   they are.
+ */
+export function getReferenceChannelsByType(channelTypes, badChannelFlags) {
+  const indicesByType = {};
+  for (const type of AVERAGE_REFERENCE_TYPES) {
+    const indices = channelTypes.flatMap((channelType, index) =>
+      (channelType ?? 'eeg') === type && !badChannelFlags[index] ? [index] : []
+    );
+    if (indices.length > 0) indicesByType[type] = indices;
+  }
+  return indicesByType;
 }

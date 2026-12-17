@@ -32,6 +32,12 @@ describe('sortDroppedFiles — EEG files (strict, by name)', () => {
     const { skippedFiles } = await sortDroppedFiles([file('rec.vmrk')]);
     expect(names(skippedFiles)).toEqual(['rec.vmrk']);
   });
+
+  it("skips BrainVision Analyzer's display and filter files", async () => {
+    const files = [file('rec.vhdr.display'), file('rec.vhdr.flt')];
+    const { skippedFiles } = await sortDroppedFiles(files);
+    expect(names(skippedFiles)).toEqual(names(files));
+  });
 });
 
 describe('sortDroppedFiles — .tsv files, by their header', () => {
@@ -78,6 +84,14 @@ describe('sortDroppedFiles — .json files, by their content', () => {
   it('sends a .jcon connectome to the imaging viewer without reading it', async () => {
     const { imagingFiles } = await sortDroppedFiles([file('network.jcon', 'not read')]);
     expect(names(imagingFiles)).toEqual(['network.jcon']);
+  });
+});
+
+describe('sortDroppedFiles — photos', () => {
+  it('sends .jpg and .png files to the imaging viewer (NiiVue shows them as a picture)', async () => {
+    const files = [file('photo.jpg'), file('scan.JPEG'), file('figure.png')];
+    const { imagingFiles } = await sortDroppedFiles(files);
+    expect(names(imagingFiles)).toEqual(names(files));
   });
 });
 

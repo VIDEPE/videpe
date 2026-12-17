@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, within, fireEvent, act, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import toast from 'react-hot-toast'; // the vi.fn mock below
 import { EegViewer } from '@/components/EegViewer';
 import { EegTopoViewer } from '@/components/EegTopoViewer'; // the vi.fn mock below
 import { parseAnyWaveMontage } from '@/loaders/parseMontageAnywave';
@@ -168,6 +169,18 @@ const makeProvider = (tMax = TMAX) => ({
     return {
       timestamps: Float32Array.from(indices.map((i) => TIMESTAMPS[i])),
       channels: CHANNEL_DATA.map((values) => Float32Array.from(indices.map((i) => values[i]))),
+    };
+  }),
+});
+
+// A recording too long to load at once: 1000 s, each channel its own multiple of the time
+const makeLongProvider = () => ({
+  ...makeProvider(1000),
+  getChunk: vi.fn(async (start, end) => {
+    const times = Array.from({ length: Math.floor(end - start) }, (_, i) => start + i);
+    return {
+      timestamps: Float32Array.from(times),
+      channels: [1, 2, 6].map((gain) => Float32Array.from(times, (time) => gain * time)),
     };
   }),
 });
@@ -786,7 +799,7 @@ describe('EegViewer — ESI toggle wiring', () => {
         channelNames={provider.channelNames}
         inverseSolutionFileName="my_inverse_solution"
         isEsiChannelMatchGoodForLed={false}
-        esiSeegChannelNames={['1', '2']}
+        esiNonEegChannelNames={['1', '2']}
       />
     );
     await act(async () => {
@@ -1900,6 +1913,22 @@ describe('EegViewer — topography always uses the common-average reference', ()
     // channels are non-bad by default) → EEG1: 4-7=-3, EEG2: 7-7=0.
     expect(screen.getByTestId('topo-voltages').textContent).toBe('-3,0');
   });
+
+  it('keeps the voltages of the clicked moment after moving far away', async () => {
+    // the end of the recording needs another buffer, without the clicked 5 s
+    const provider = makeLongProvider();
+    await renderViewer(provider);
+    await enableTopoAndClick(); // at 5 s: 5, 10, 30 with average 15
+    expect(screen.getByTestId('topo-voltages').textContent).toBe('-10,-5');
+
+    fireEvent.keyDown(screen.getByTestId('eeg-viewer-container'), { key: 'End' });
+    await waitFor(() => expect(provider.getChunk).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.getByTestId('topo-voltages').textContent).toBe('-10,-5');
+  });
 });
 
 // ── Channel-name auto-detection (EEG vs SEEG) ─────────────────────────────────
@@ -2076,6 +2105,39 @@ describe('EegViewer — customElectrodes prop', () => {
   });
 });
 
+// PatientView links the rotation of the topography and the images only while both show something
+describe('EegViewer — onTopoHasContentChange prop', () => {
+  const POSITIONS = [
+    { label: 'EEG1', x: 80, y: 0, z: 0 },
+    { label: 'EEG2', x: 0, y: 80, z: 0 },
+    { label: 'EEG3', x: -80, y: 0, z: 0 },
+    { label: 'Cz', x: 0, y: 0, z: 80 },
+  ];
+
+  it.each([
+    ['true with enough electrodes for the 3D map', POSITIONS, true],
+    ['false with fewer than 4 electrodes, where there is no map', POSITIONS.slice(0, 3), false],
+  ])('reports %s', async (_, customElectrodes, expected) => {
+    const onTopoHasContentChange = vi.fn();
+    const provider = makeProvider();
+    render(
+      <EegViewer
+        provider={provider}
+        channelNames={provider.channelNames}
+        customElectrodes={customElectrodes}
+        onTopoHasContentChange={onTopoHasContentChange}
+      />
+    );
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    await enableTopoAndClick();
+
+    expect(onTopoHasContentChange).toHaveBeenLastCalledWith(expected);
+  });
+});
+
 describe('EegViewer — persistent electrode position dropzone', () => {
   it('renders a dropzone for electrode positions, inverse solution and montage even while the topography window is closed', async () => {
     await renderViewer();
@@ -2104,7 +2166,9 @@ describe('EegViewer — persistent electrode position dropzone', () => {
       .closest('div[class]');
     fireEvent.drop(zone, { dataTransfer: { files: [mtgFile] } });
 
-    await waitFor(() => expect(onFiles).toHaveBeenCalledWith([mtgFile]));
+    await waitFor(() =>
+      expect(onFiles).toHaveBeenCalledWith([{ file: mtgFile, path: 'my_montage.mtg' }])
+    );
   });
 
   it('hands a picked file to onFiles', async () => {
@@ -2122,7 +2186,7 @@ describe('EegViewer — persistent electrode position dropzone', () => {
     const input = document.querySelector('input[type="file"]');
     await userEvent.upload(input, file);
 
-    await waitFor(() => expect(onFiles).toHaveBeenCalledWith([file]));
+    await waitFor(() => expect(onFiles).toHaveBeenCalledWith([{ file, path: 'custom.elc' }]));
   });
 
   // StatusLed's own props→color/title mapping is unit-tested directly in
@@ -2391,7 +2455,7 @@ describe('EegViewer — persistent electrode position dropzone', () => {
 
   it('does not grey out the inverse solution LED for a majority-SEEG recording — reflects the channel match instead', async () => {
     // A majority-SEEG recording can still have a full, correctly-typed match for the
-    // channels the model actually needs (see findSeegChannelsAmongNeeded) — majority alone
+    // channels the model actually needs (see findNonEegChannelsAmongNeeded) — majority alone
     // must not grey the LED out the way it used to.
     const provider = makeIntracranialProvider();
     render(
@@ -2441,7 +2505,13 @@ describe('EegViewer — persistent electrode position dropzone', () => {
       .closest('div[class]');
     fireEvent.drop(zone, { dataTransfer: { files: [elcFile, matFile, niiFile] } });
 
-    await waitFor(() => expect(onFiles).toHaveBeenCalledWith([elcFile, matFile, niiFile]));
+    await waitFor(() =>
+      expect(onFiles).toHaveBeenCalledWith([
+        { file: elcFile, path: 'positions.elc' },
+        { file: matFile, path: 'sub-19_inversefilters.mat' },
+        { file: niiFile, path: 'sub-01_T1w.nii' },
+      ])
+    );
     expect(onFiles).toHaveBeenCalledOnce();
     expect(toast.error).not.toHaveBeenCalled();
   });
@@ -2649,17 +2719,17 @@ describe('EegViewer — 3D mesh only includes EEG-typed channels', () => {
     expect(screen.getByText('2 / 3 channels mapped')).toBeTruthy();
     expect(screen.getByTestId('topo-voltages').textContent).toBe('-3,0');
 
-    // Retype EEG1 to SEEG — unlike marking a channel bad, this doesn't remove it from the
-    // reference calc, only from what the scalp mesh is built from.
+    // Retype EEG1 to SEEG — like marking a channel bad, this removes it from the average of the
+    // EEG channels, and from what the scalp mesh is built from.
     await userEvent.click(screen.getByRole('button', { name: 'Montage' }));
     await userEvent.selectOptions(screen.getByTestId('channel-type-EEG1'), 'seeg');
     await userEvent.click(screen.getByRole('button', { name: 'OK' }));
 
-    // Only EEG2 (still typed eeg) remains — same voltage as before (0), since the average
-    // reference is unaffected by the type change. Denominator drops to 2 (EEG2+EEG3, the
+    // Only EEG2 (still typed eeg) remains, now minus the average of EEG2 and EEG3 (1.5 higher
+    // than the average of all three). Denominator drops to 2 (EEG2+EEG3, the
     // now-eeg-typed channels), not 3 — EEG1 no longer counts once it's retyped away from eeg.
     expect(screen.getByText('1 / 2 channels mapped')).toBeTruthy();
-    expect(screen.getByTestId('topo-voltages').textContent).toBe('0');
+    expect(screen.getByTestId('topo-voltages').textContent).toBe('-1.5');
   });
 });
 
@@ -2868,6 +2938,65 @@ describe('EegViewer — file-backed montage templates', () => {
     montageTemplatesMock.current = [makeTemplate(TEMPLATE_MTG_TEXT)];
   });
 
+  // A scene names its template by id (see useEegFileIntake's handleMontageTemplate)
+  it('applies the template a scene names, and says so when this recording has none by that id', async () => {
+    const { default: toast } = await import('react-hot-toast');
+    toast.mockClear();
+    const provider = makeProvider();
+    const viewer = (templateId) => (
+      <EegViewer
+        provider={provider}
+        channelNames={provider.channelNames}
+        droppedMontage={{ templateId }}
+      />
+    );
+    const { rerender } = render(viewer('test-template'));
+    await act(async () => {});
+    expect(screen.getByTestId('montage-template-select')).toHaveValue('test-template');
+    expect(toast).not.toHaveBeenCalledWith(
+      expect.stringMatching(/isn't available/),
+      expect.anything()
+    );
+
+    rerender(viewer('other-template'));
+    expect(toast).toHaveBeenCalledWith(
+      expect.stringMatching(/other-template.*isn't available/),
+      expect.anything()
+    );
+    expect(screen.getByTestId('montage-template-select')).toHaveValue('test-template');
+  });
+
+  it('applies Common Average Reference for a scene that names it', async () => {
+    const provider = makeProvider();
+    render(
+      <EegViewer
+        provider={provider}
+        channelNames={provider.channelNames}
+        droppedMontage={{ templateId: 'average' }}
+      />
+    );
+    await act(async () => {});
+    expect(screen.getByTestId('montage-template-select')).toHaveValue('average');
+  });
+
+  it('gives a scene the name of the template in use', async () => {
+    const provider = makeProvider();
+    const getEegSceneRef = { current: null };
+    render(
+      <EegViewer
+        provider={provider}
+        channelNames={provider.channelNames}
+        getEegSceneRef={getEegSceneRef}
+      />
+    );
+    await act(async () => {});
+    expect(getEegSceneRef.current().montage).toBeNull();
+    for (const template of ['test-template', 'average']) {
+      await userEvent.selectOptions(screen.getByTestId('montage-template-select'), template);
+      expect(getEegSceneRef.current().montage).toEqual({ template });
+    }
+  });
+
   const optionValues = () =>
     Array.from(screen.getByTestId('montage-template-select').options).map((o) => o.value);
 
@@ -2943,6 +3072,262 @@ describe('EegViewer — file-backed montage templates', () => {
   });
 });
 
+// The time position and topography a scene opens its recording with (see getRecordingView)
+describe("EegViewer — a scene's recording view", () => {
+  const renderWithView = async (
+    recordingView,
+    provider = makeProvider(),
+    droppedMontage = null,
+    props = {}
+  ) => {
+    render(
+      <EegViewer
+        {...props}
+        provider={provider}
+        channelNames={provider.channelNames}
+        droppedMontage={droppedMontage}
+        recordingView={{
+          startTime: null,
+          windowSize: null,
+          snapshotTime: null,
+          topographyEnabled: false,
+          ...recordingView,
+        }}
+      />
+    );
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+  };
+  const topographyToggle = () => screen.getByRole('button', { name: /topograph map/i });
+
+  it('opens at its window, with the snapshot marker and the topography', async () => {
+    await renderWithView({
+      startTime: 5,
+      windowSize: 10,
+      snapshotTime: 10,
+      topographyEnabled: true,
+    });
+    expect(screen.getByDisplayValue('10')).toBeInTheDocument(); // the window size input
+    expect(screen.getByTestId('snapshot-marker')).toBeInTheDocument();
+    expect(topographyToggle()).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('keeps the defaults for what the scene leaves out', async () => {
+    await renderWithView({});
+    expect(screen.getByDisplayValue('20')).toBeInTheDocument();
+    expect(screen.queryByTestId('snapshot-marker')).not.toBeInTheDocument();
+    expect(topographyToggle()).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('keeps its range instead of fitting it to the data', async () => {
+    await renderWithView({ range: 4.321 });
+    expect(screen.getByLabelText('Range (µV)')).toHaveValue(4.321);
+  });
+
+  it('fits the range to the data when the scene has none', async () => {
+    await renderWithView({});
+    expect(screen.getByLabelText('Range (µV)')).toHaveValue(AUTO_FIT_Y_SCALE);
+  });
+
+  it('pans by its time step', async () => {
+    await renderWithView({ timeStep: 3 });
+    expect(screen.getByLabelText(/time step/i)).toHaveValue(3);
+  });
+
+  it('shows its number of channels', async () => {
+    await renderWithView({ visibleChannelCount: 2 });
+    expect(screen.getByLabelText('Number of channels displayed')).toHaveValue(2);
+  });
+
+  describe('scrolled to its first visible channel', () => {
+    const scrollArea = () => screen.getByText('EEG1').closest('.overflow-y-auto');
+    // The plot area is 600 px high in these tests
+    const VIEW = { visibleChannelCount: 1, firstVisibleChannel: 2 };
+    const showMoreChannels = () =>
+      userEvent.click(screen.getByRole('button', { name: 'Show more channels' })); // all 3
+
+    it('starts with that channel at the top', async () => {
+      await renderWithView(VIEW);
+      expect(scrollArea().scrollTop).toBe(600);
+    });
+
+    it('can start halfway a channel', async () => {
+      await renderWithView({ ...VIEW, firstVisibleChannel: 2.5 });
+      expect(scrollArea().scrollTop).toBe(900);
+    });
+
+    it('stays there when the channels get another height', async () => {
+      await renderWithView(VIEW);
+      await showMoreChannels();
+      expect(scrollArea().scrollTop).toBe(200);
+    });
+
+    it('leaves the scroll position alone once the user takes over', async () => {
+      await renderWithView(VIEW);
+      fireEvent.wheel(scrollArea());
+      scrollArea().scrollTop = 50;
+      await showMoreChannels();
+      expect(scrollArea().scrollTop).toBe(50);
+    });
+  });
+
+  it('opens the topography window at its place and on its tab', async () => {
+    const topographyWindow = { x: 10, y: 20, width: 30, height: 40, maximized: false };
+    await renderWithView({
+      snapshotTime: 10,
+      topographyEnabled: true,
+      topographyWindow,
+      topographyTab: 'matrix',
+      topographyCamera: { azimuth: 30, elevation: 60, zoom: 1.3 },
+    });
+    expect(EegTopoViewer.mock.lastCall[0]).toMatchObject({
+      openingLayout: topographyWindow,
+      openingTab: 'matrix',
+      openingZoom: 1.3,
+    });
+  });
+
+  describe('getEegSceneRef (for saving a scene)', () => {
+    const getSaved = async (view) => {
+      const getEegSceneRef = { current: null };
+      await renderWithView(view, makeProvider(), null, { getEegSceneRef });
+      return getEegSceneRef.current();
+    };
+
+    it('gives the view it was opened with', async () => {
+      const view = {
+        startTime: 5,
+        windowSize: 10,
+        timeStep: 3,
+        snapshotTime: 10,
+        range: 4.321,
+        visibleChannelCount: 1,
+        firstVisibleChannel: 2.5,
+        stacked: false,
+        badChannels: ['EEG3'],
+        globalFilters: { eeg: { highPass: 0.1, notch: 0.3, notchHarmonics: true } },
+      };
+      const { recording, topography } = await getSaved(view);
+      expect(recording).toEqual(view);
+      expect(topography).toEqual({ enabled: false });
+    });
+
+    it('gives the montage and channel types it was opened with', async () => {
+      const getEegSceneRef = { current: null };
+      const rows = [
+        { channel: 'EEG1', reference: 'EEG2', color: 'red', highPass: 0.1, lowPass: 0.4 },
+        { channel: 'EEG2', reference: null, color: null, highPass: 0.2, lowPass: 0.4 },
+      ].map((row) => ({ ...row, notch: null }));
+      const montage = { fileName: 'a.mtg', rows, channelTypes: { EEG1: 'eeg', EEG2: 'other' } };
+      const view = { channelTypes: { EEG3: 'seeg' }, globalFilters: { eeg: { lowPass: 0.4 } } };
+      await renderWithView(view, makeProvider(), montage, { getEegSceneRef });
+      const saved = getEegSceneRef.current();
+      expect(parseAnyWaveMontage(saved.montage.text)).toEqual({
+        rows,
+        channelTypes: montage.channelTypes,
+      });
+      expect(saved.recording.channelTypes).toEqual({ EEG3: 'seeg' });
+    });
+
+    it("adds the topography window's own part while it is open", async () => {
+      const getEegSceneRef = { current: null };
+      const view = { snapshotTime: 10, topographyEnabled: true };
+      await renderWithView(view, makeProvider(), null, { getEegSceneRef });
+      // what the real EegTopoViewer hands over
+      EegTopoViewer.mock.lastCall[0].getTopographySceneRef.current = () => ({ tab: 'matrix' });
+      expect(getEegSceneRef.current().topography).toEqual({ enabled: true, tab: 'matrix' });
+    });
+
+    it('leaves out the scroll position of stacked channels, which have none', async () => {
+      const { recording } = await getSaved({ stacked: true });
+      expect(recording.stacked).toBe(true);
+      expect(recording.firstVisibleChannel).toBeUndefined();
+    });
+  });
+
+  it('opens stacked when the scene says so', async () => {
+    await renderWithView({ stacked: true });
+    expect(screen.getByRole('button', { name: 'Unstack EEG Plots' })).toBeInTheDocument();
+    expect(screen.getByTitle(/Stacked EEG\/Montage channels/i)).toBeInTheDocument();
+  });
+
+  it('opens with its bad channels left out', async () => {
+    await renderWithView({ badChannels: ['EEG2'] });
+    expect(screen.getByText('EEG1')).toBeInTheDocument();
+    expect(screen.queryByText('EEG2')).not.toBeInTheDocument();
+  });
+
+  it("opens with its channel types, which go before the montage's", async () => {
+    const onChannelTypesChange = vi.fn();
+    const rows = ['EEG1', 'EEG2'].map((channel) => ({ channel, reference: null, color: null }));
+    const montage = { fileName: 'a.mtg', rows, channelTypes: { EEG1: 'eeg', EEG2: 'other' } };
+    await renderWithView({ channelTypes: { EEG1: 'seeg' } }, makeProvider(), montage, {
+      onChannelTypesChange,
+    });
+    expect(onChannelTypesChange).toHaveBeenLastCalledWith(['seeg', 'other', 'eeg']);
+  });
+
+  describe('global filters', () => {
+    const globalFilters = { eeg: { highPass: 0.1, notch: 0.3, notchHarmonics: true } }; // fs is 1
+    // All rows share one low-pass, which would become the global one without a scene
+    const montage = {
+      fileName: 'scene.mtg',
+      rows: ['EEG1', 'EEG2'].map((channel) => ({
+        channel,
+        reference: null,
+        color: null,
+        highPass: 0.1,
+        lowPass: 0.4,
+        notch: 0.3,
+      })),
+      channelTypes: { EEG1: 'eeg', EEG2: 'eeg' },
+    };
+    const openGlobalFilters = () =>
+      userEvent.click(screen.getByRole('button', { name: 'Filters' }));
+
+    it('opens with its global filters', async () => {
+      await renderWithView({ globalFilters });
+      await openGlobalFilters();
+      expect(screen.getByTestId('global-highPass-eeg')).toHaveValue(0.1);
+      expect(screen.getByTestId('global-lowPass-eeg')).toHaveValue(null);
+      expect(screen.getByTestId('global-notch-eeg')).toHaveValue(0.3);
+      expect(screen.getByTestId('global-notchHarmonics-eeg')).toBeChecked();
+    });
+
+    it("keeps them when the scene's montage has filters too", async () => {
+      await renderWithView({ globalFilters }, makeProvider(), montage);
+      expect(screen.queryByText('EEG3')).not.toBeInTheDocument(); // the montage is applied
+      await openGlobalFilters();
+      expect(screen.getByTestId('global-highPass-eeg')).toHaveValue(0.1);
+      expect(screen.getByTestId('global-lowPass-eeg')).toHaveValue(null); // the rows' own
+    });
+
+    it("takes them from the scene's montage when the scene has none", async () => {
+      await renderWithView({}, makeProvider(), montage);
+      await openGlobalFilters();
+      expect(screen.getByTestId('global-lowPass-eeg')).toHaveValue(0.4);
+    });
+  });
+
+  it('shows a snapshot of a time far outside the window', async () => {
+    const provider = makeLongProvider();
+    await renderWithView(
+      { startTime: 0, windowSize: 10, snapshotTime: 900, topographyEnabled: true },
+      provider
+    );
+    // at 900 s: 900, 1800, 5400 with average 2700
+    await waitFor(() => expect(screen.getByTestId('topo-voltages').textContent).toBe('-1800,-900'));
+    expect(screen.queryByTestId('snapshot-marker')).not.toBeInTheDocument();
+  });
+
+  it('leaves out a snapshot time after the end of the recording', async () => {
+    await renderWithView({ snapshotTime: TMAX + 1, topographyEnabled: true });
+    expect(screen.queryByTestId('topo-voltages')).not.toBeInTheDocument();
+  });
+});
+
 // A montage file dropped in a dropzone (see useEegFileIntake) arrives as the droppedMontage
 // prop — already parsed, but still in the file's own channel spelling.
 describe('EegViewer — dropped montage files', () => {
@@ -3010,6 +3395,46 @@ describe('EegViewer — dropped montage files', () => {
 
     expect(screen.getByText('EEG2 - EEG1')).toBeTruthy();
     expect(screen.queryByText('EEG3')).toBeNull();
+  });
+
+  // The messages of all toasts shown after dropping a montage with these [channel, reference] rows
+  const getToastsForRows = async (rows) => {
+    toast.mockClear();
+    const provider = makeProvider();
+    const droppedMontage = {
+      fileName: 'my_montage.mtg',
+      rows: rows.map(([channel, reference]) => ({ channel, reference, color: null })),
+      channelTypes: {},
+    };
+    render(
+      <EegViewer
+        provider={provider}
+        channelNames={provider.channelNames}
+        droppedMontage={droppedMontage}
+      />
+    );
+    await flush();
+    return toast.mock.calls.map(([message]) => message);
+  };
+
+  it.each([
+    ['average', 'Avg'],
+    ['median', 'Med'],
+  ])('does not warn that the reference "%s" is a missing channel', async (reference, label) => {
+    const messages = await getToastsForRows([['EEG1', reference]]);
+    expect(screen.getByText(`EEG1 - ${label}`)).toBeTruthy();
+    expect(messages.join()).not.toMatch(/recording is missing/i);
+  });
+
+  it('warns about channels and references that really are missing, without "average"', async () => {
+    const messages = await getToastsForRows([
+      ['EEG1', 'average'],
+      ['Fp1', 'average'],
+      ['EEG2', 'Cz'],
+    ]);
+    const warning = messages.find((message) => /recording is missing/i.test(message));
+    expect(warning).toContain('missing 2 channels');
+    expect(warning).toContain('(Fp1, Cz)');
   });
 
   it('does not re-apply the same dropped montage over a later edit', async () => {

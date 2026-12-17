@@ -9,11 +9,11 @@
  * slice is returned as-is (no copy).
  *
  * @param {Float32Array} timestamps  Monotonically-increasing x values.
- * @param {Float32Array} values      Y values aligned with timestamps.
+ * @param {Float32Array|Float64Array|number[]} values Y values aligned with timestamps.
  * @param {number}       startTime   Start of the visible window.
  * @param {number}       endTime     End of the visible window.
  * @param {number}       pixelWidth  Width of the plot in pixels.
- * @returns {[Float32Array, Float32Array]} [downsampled timestamps, downsampled values]
+ * @returns {[Float32Array, Float32Array|Float64Array|number[]]} [downsampled timestamps, downsampled values]
  */
 export function minMaxDownsample(timestamps, values, startTime, endTime, pixelWidth) {
   const targetPoints = pixelWidth * 2;

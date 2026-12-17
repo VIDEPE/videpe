@@ -1,4 +1,12 @@
-﻿import { useRef, useState, useEffect, useLayoutEffect, useMemo, useCallback } from 'react';
+﻿import {
+  useRef,
+  useState,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useCallback,
+  useImperativeHandle,
+} from 'react';
 import { createPortal } from 'react-dom';
 import UplotReact from 'uplot-react';
 import { cn } from '../utils/utils';
@@ -29,7 +37,7 @@ import {
 import { minMaxDownsample } from '@/utils/downsample';
 import {
   buildMontageDisplayRows,
-  computeReferenceSeries,
+  computeReferenceSeriesByType,
   getNeededReferenceSeries,
   getRowCrosshairPosition,
   filterMontageRows,
@@ -39,8 +47,17 @@ import {
   formatTimelineTime,
   clampTooltipCenter,
   EEG_LOADING_TOAST_ID,
+  SPECIAL_REFERENCES,
 } from '@/utils/eegViewerUtils';
-import { hasActiveFilters, extractGlobalFilters } from '@/utils/eegFilters';
+import { MIN_MESH_ELECTRODES } from '@/utils/eegTopographyUtils';
+import {
+  hasActiveFilters,
+  extractGlobalFilters,
+  clearGlobalRowFilters,
+  toGlobalFilters,
+  getSavedGlobalFilters,
+} from '@/utils/eegFilters';
+import { getSavedMontage } from '@/utils/savedMontage';
 import { useEegBuffer } from '@/loaders/eegBuffer';
 import { useContainerResize } from '@/hooks/useContainerResize';
 import { useEegPlotControls } from '@/hooks/useEegPlotControls';
@@ -51,6 +68,7 @@ import { useMontageChannels } from '@/hooks/useMontage';
 import { useMontageTemplates } from '@/hooks/useMontageTemplates';
 import { useTimepointSnapshot } from '@/hooks/useTimepointSnapshot';
 import { useRowResize } from '@/hooks/useRowResize';
+import { useSceneChannelScroll } from '@/hooks/useSceneChannelScroll';
 import { DEFAULT_GLOBAL_FILTERS, countChannelsByType } from '@/utils/channelTypes';
 
 import { EegTopoViewer } from '@/components/EegTopoViewer';
@@ -195,8 +213,9 @@ export const EegViewer = ({
   esiChannelMatchCount, // how many of the inverse solution's own channels have a same-named match in this recording — owned by PatientView, passed down
   esiChannelTotalCount, // paired with esiChannelMatchCount for the Inverse Solution status LED
   isEsiChannelMatchGoodForLed = false, // true only for a *full* match — a partial match means ESI can't compute at all
-  esiSeegChannelNames = [], // which of the model's own channels are matched by name but themselves typed SEEG — explains an amber/disabled state a bare match count can't
-  droppedMontage = null, // {fileName, rows, channelTypes} — owned by PatientView (useEegFileIntake), the last .mtg file dropped; applied once per new drop
+  esiNonEegChannelNames = [], // which of the model's own channels are matched by name but not themselves typed EEG — explains an amber/disabled state a bare match count can't
+  droppedMontage = null, // {fileName, rows, channelTypes} — owned by PatientView (useEegFileIntake), the last .mtg file dropped, or {templateId} for a scene's montage template; applied once per new drop
+  recordingView = null, // how a scene shows this recording, e.g. {startTime, windowSize, range, ...} (see getRecordingView); starting values, so only read on mount
   onElecPosFile,
   onElectrodeSnapshotChange,
   onChannelSnapshotChange,
@@ -207,6 +226,7 @@ export const EegViewer = ({
   esiEnabled, // boolean — owned by PatientView => whether the Electrical Source Imaging layer is shown
   onEsiEnabledChange, // handle for esiEnabled changes
   onChannelPositionClick, // handle for clicking the channel label to move the NiiVue cursor to that electrode's location
+  getEegSceneRef, // hands PatientView a function that gives what a scene saves of this panel
   onFiles, // the shared intake (useFileIntake): routes this zone's drops to the EEG or imaging panel
 }) => {
   // ─── Theme + recording ──────────────────────────────────────────────────────
@@ -238,6 +258,7 @@ export const EegViewer = ({
     setStartTime,
     setWindowSize,
     setWindowSizeStr,
+    shiftTimeStepSize,
     shiftTimeStepSizeStr,
     yScale,
     yScaleStr,
@@ -255,7 +276,16 @@ export const EegViewer = ({
     decreaseWindowSize,
     forwardshiftStartTime,
     backwardshiftStartTime,
-  } = useEegPlotControls({ tMax, channelCount: channelNames.length, channelAreaHeight });
+  } = useEegPlotControls({
+    tMax,
+    channelCount: channelNames.length,
+    channelAreaHeight,
+    initialStartTime: recordingView?.startTime,
+    initialWindowSize: recordingView?.windowSize,
+    initialShiftTimeStepSize: recordingView?.timeStep,
+    initialVisibleChannelCount: recordingView?.visibleChannelCount,
+    initialYScale: recordingView?.range,
+  });
 
   const X_AXIS_HEIGHT = 45; // px reserved for the fixed x-axis strip below the scroll area
   const plotHeight =
@@ -310,8 +340,12 @@ export const EegViewer = ({
   // ─── View state: toggles, floating windows, snapshot timepoint ──────────────
   // Topography toggle, and the timepoint of the voltage snapshot (set by clicking the EEG plot)
   // shared by the topography, connectome, ESI and 3D-render views
-  const [topoEnabled, setTopoEnabled] = useState(false);
-  const [topoTimepoint, setTopoTimepoint] = useState(null);
+  const [topoEnabled, setTopoEnabled] = useState(recordingView?.topographyEnabled ?? false);
+  const [topoTimepoint, setTopoTimepoint] = useState(() => {
+    // A scene's snapshot can lie outside the window it opens with, but not after the recording
+    const time = recordingView?.snapshotTime ?? null;
+    return time !== null && time <= provider.tMax ? time : null;
+  });
 
   // hoveredLedHighlight indicates which StatusLED should light up when the disabled toggle
   // toggle (Topo/3D render/ESI) is hovered over => gives additional cue to user why it's disabled.
@@ -328,7 +362,7 @@ export const EegViewer = ({
   const [montageVisible, setMontageVisible] = useState(false);
 
   // Toggle stacked vs unStacked EEG plot
-  const [eegIsStacked, setEegIsStacked] = useState(false);
+  const [eegIsStacked, setEegIsStacked] = useState(recordingView?.stacked ?? false);
 
   // Index into displayRows the cursor is nearest to in the stacked overlay — null when
   // nothing's focused. Converted from uPlot's 1-based onSeriesFocus index right where it's
@@ -359,9 +393,12 @@ export const EegViewer = ({
   // channels are seeded from the whole-recording auto-detection above; from then on the
   // per-channel value (and the majorityIsSeeg aggregate derived from it, below) is what
   // the rest of this component reads — detectedIsSeeg itself is never read again below.
+  const defaultChannelType = detectedIsSeeg ? 'seeg' : 'eeg';
   const { channelSettings, applyChannelSettings } = useChannelSettings(
     channelNames,
-    detectedIsSeeg ? 'seeg' : 'eeg'
+    defaultChannelType,
+    recordingView?.badChannels,
+    recordingView?.channelTypes
   );
 
   // Channels per type — the per-type aggregates below are derived from it, and the Global
@@ -385,7 +422,7 @@ export const EegViewer = ({
 
   // One channelSettings type per channelNames index — the snapshot (see useTimepointSnapshot
   // below) filters each channel with its type's global filters, and ESI rejects a channel it
-  // needs that's itself typed SEEG, even if its name happens to match.
+  // needs that isn't itself typed EEG, even if its name happens to match.
   const channelTypes = useMemo(
     () => channelNames.map((name) => channelSettings[name]?.type),
     [channelNames, channelSettings]
@@ -440,7 +477,11 @@ export const EegViewer = ({
 
   // Global frequency filters per channel type, edited via the Filter window. A montage row's own
   // filter value overrides these per field (see buildMontageDisplayRows / resolveRowFilters).
-  const [globalFilters, setGlobalFilters] = useState(DEFAULT_GLOBAL_FILTERS);
+  const [globalFilters, setGlobalFilters] = useState(() =>
+    recordingView?.globalFilters
+      ? toGlobalFilters(recordingView.globalFilters, provider.fs)
+      : DEFAULT_GLOBAL_FILTERS
+  );
 
   // While a bundled 10-20 template is selected, its channels' 10-20 names are shown in brackets
   // after the recording's names (the other montages have no channelToTenTwenty)
@@ -481,19 +522,67 @@ export const EegViewer = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- updateVisibleChannelCount isn't memoized
   }, [visibleChannelCount, displayRows.length]);
 
+  // Opens the channel list scrolled to where a scene has it
+  useSceneChannelScroll({
+    containerRef,
+    firstVisibleChannel: recordingView?.firstVisibleChannel ?? null,
+    rowHeight: eegIsStacked ? 0 : plotHeight,
+    rowCount: displayRows.length,
+  });
+
+  // What a scene saves of this panel (see videpeScene.js for the names). Read when the user saves,
+  // so nothing has to be reported on every change
+  const getTopographySceneRef = useRef(null); // the topography window's part, while it's open
+  useImperativeHandle(getEegSceneRef, () => () => {
+    const { montage, channelTypes: savedChannelTypes } = getSavedMontage({
+      rows: montageChannels,
+      channelNames,
+      channelSettings,
+      globalFilters,
+      defaultType: defaultChannelType,
+      templates: montageTemplates,
+    });
+    return {
+      montage,
+      recording: {
+        startTime,
+        windowSize,
+        timeStep: shiftTimeStepSize,
+        snapshotTime: topoTimepoint ?? undefined, // undefined values are left out of the file
+        range: yScale,
+        visibleChannelCount,
+        // Stacked channels don't scroll. Rounded to less than a pixel
+        firstVisibleChannel:
+          eegIsStacked || plotHeight === 0
+            ? undefined
+            : Math.round((containerRef.current.scrollTop / plotHeight + 1) * 100) / 100,
+        stacked: eegIsStacked,
+        badChannels: channelNames.filter((name) => channelSettings[name]?.bad),
+        channelTypes: savedChannelTypes,
+        globalFilters: getSavedGlobalFilters(globalFilters),
+      },
+      topography: { enabled: topoEnabled, ...getTopographySceneRef.current?.() },
+    };
+  });
+
   // Applies a parsed montage file: a bundled template picked in the dropdown, or a file dropped
   // in a dropzone or passed on launch. `montage` is { name, rows, channelTypes }, already in the
-  // recording's spelling.
-  const applyMontageFile = (montage) => {
+  // recording's spelling. With keepGlobalFilters (a scene with its own global filters), filters in
+  // the montage don't replace the global ones. keepChannelTypes (a scene's channel types, by
+  // channel name) go before the montage's.
+  const applyMontageFile = (montage, { keepGlobalFilters = false, keepChannelTypes } = {}) => {
     // Warn about any channel/reference the montage names that this recording doesn't
     // have — those rows still get applied to montageChannels state below (so the dropdown
     // keeps reflecting "this is the montage, as loaded"), but buildMontageDisplayRows
     // silently drops them from the waveform, which otherwise looks like a mystery
     // empty/partial montage.
+    // 'average' and 'median' are references too, but not channels, so they can't be missing.
+    const knownReferences = [...channelNames, ...SPECIAL_REFERENCES];
     const missingNames = new Set();
     for (const row of montage.rows) {
       if (!channelNames.includes(row.channel)) missingNames.add(row.channel);
-      if (row.reference && !channelNames.includes(row.reference)) missingNames.add(row.reference);
+      if (row.reference && !knownReferences.includes(row.reference))
+        missingNames.add(row.reference);
     }
     if (missingNames.size > 0) {
       if (missingNames.size < 20) {
@@ -515,16 +604,19 @@ export const EegViewer = ({
     // Patch the type of every channel the montage names. A name not in this recording
     // still gets added (harmless — nothing reads channelSettings by iterating its keys).
     const nextChannelSettings = { ...channelSettings };
-    for (const [name, type] of Object.entries(montage.channelTypes)) {
+    const types = { ...montage.channelTypes, ...keepChannelTypes };
+    for (const [name, type] of Object.entries(types)) {
       nextChannelSettings[name] = { ...nextChannelSettings[name], type };
     }
     applyChannelSettings(nextChannelSettings);
 
     // Extract the Global Filters from the montage
-    const { clearedRows, extractedGlobalFilters } = extractGlobalFilters(
-      montage.rows,
-      nextChannelSettings
-    );
+    const { clearedRows, extractedGlobalFilters } = keepGlobalFilters
+      ? {
+          clearedRows: clearGlobalRowFilters(montage.rows, nextChannelSettings, globalFilters),
+          extractedGlobalFilters: {},
+        }
+      : extractGlobalFilters(montage.rows, nextChannelSettings);
 
     // Overwrite the current montage rows with the ones from the montage
     applyMontageChannels(
@@ -542,18 +634,43 @@ export const EegViewer = ({
     setGlobalFilters(nextGlobalFilters);
   };
 
+  // Applies the droppedMontage prop: a parsed file, or the template a scene names by id
+  const applyDroppedMontage = ({ fileName, templateId, ...montage }, options) => {
+    if (!templateId) {
+      applyMontageFile(
+        { name: fileName, ...remapMontageToRecording(montage, channelNames) },
+        options
+      );
+      return;
+    }
+    // Common Average Reference has no file: its rows are made from the recording's channels
+    if (templateId === 'average') {
+      applyMontageTemplate(templateId);
+      return;
+    }
+    const template = montageTemplates.find(({ id }) => id === templateId);
+    if (template)
+      applyMontageFile(template, options); // already in the recording's spelling
+    else
+      toast(`Montage template "${templateId}" isn't available for this recording.`, {
+        icon: '⚠️',
+      });
+  };
+
   // Applies a montage file dropped in either dropzone, through the same path as a bundled template:
   // converted to the recording's spelling first (like the montage editor's Load button), so a
   // file written with Fp1 works on a recording with FP1. Runs on mount too, for a file dropped
   // before this viewer existed. The ref makes sure each drop is applied only once — React's
   // StrictMode re-runs effects in development, which would otherwise repeat the toasts.
   const appliedDroppedMontageRef = useRef(null);
+  const [openingMontage] = useState(droppedMontage); // a scene's montage is there from the start
   useEffect(() => {
     if (!droppedMontage || appliedDroppedMontageRef.current === droppedMontage) return;
     appliedDroppedMontageRef.current = droppedMontage;
-    applyMontageFile({
-      name: droppedMontage.fileName,
-      ...remapMontageToRecording(droppedMontage, channelNames),
+    const isOpeningMontage = droppedMontage === openingMontage;
+    applyDroppedMontage(droppedMontage, {
+      keepGlobalFilters: isOpeningMontage && Boolean(recordingView?.globalFilters),
+      keepChannelTypes: isOpeningMontage ? recordingView?.channelTypes : undefined,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- apply once per new drop only, not on every channelNames/channelSettings change
   }, [droppedMontage]);
@@ -568,18 +685,18 @@ export const EegViewer = ({
 
   // ─── Signal pipeline: reference → filter → downsample ───────────────────────
   // Average/median reference series (see the diagram atop eegViewerUtils.js), computed once
-  // from the non-bad channels for the montage rows — the topography/connectome/ESI snapshot
+  // per channel type from its good channels, for the montage rows — the topography/connectome/ESI snapshot
   // takes its own average of the filtered channels (see useTimepointSnapshot). Only the series
   // in use are computed: median for Med rows, average for Avg rows. Booleans as memo
   // dependencies, so montage edits that don't change which references are used don't recompute.
   const { needsAverage, needsMedian } = getNeededReferenceSeries(displayRows);
   const referenceSeries = useMemo(() => {
     if (!channels) return null;
-    const nonBadChannels = channels.filter(
-      (_, index) => !channelSettings[channelNames[index]]?.bad
-    );
-    return computeReferenceSeries(nonBadChannels, { needsAverage, needsMedian });
-  }, [channels, channelSettings, channelNames, needsAverage, needsMedian]);
+    return computeReferenceSeriesByType(channels, channelTypes, badChannelFlags, {
+      needsAverage,
+      needsMedian,
+    });
+  }, [channels, channelTypes, badChannelFlags, needsAverage, needsMedian]);
 
   // Stage 1: derive (== subtract ref) + filter each buffered signal
   // - only re-runs on data/montage/filter-setting changes, not on pan/zoom/resize.
@@ -611,7 +728,8 @@ export const EegViewer = ({
   // between recordings, so a fixed default range is too flat or too clipped for most files.
   // Only once per mount (i.e. per loaded file): after that the range is the user's to set,
   // so later re-filters (pan to a new buffer, montage/filter edits) never touch it again.
-  const hasAutoFittedYScaleRef = useRef(false);
+  // A scene's own range is kept, so nothing is fitted then.
+  const hasAutoFittedYScaleRef = useRef(Boolean(recordingView?.range));
   useEffect(() => {
     if (hasAutoFittedYScaleRef.current || !filteredRows) return;
     hasAutoFittedYScaleRef.current = true; // set flag so this runs only once
@@ -668,7 +786,7 @@ export const EegViewer = ({
   // positions must stay aligned with channelNames/the inverse-solution model), only zeroed
   // out so they stop contributing real-looking data. Memoized so the onChannelSnapshotChange
   // wrapper below keeps a stable identity across renders — useTimepointSnapshot's effect
-  // deliberately fires only on topoTimepoint changes, not on every re-render.
+  // deliberately fires only when the snapshot changes, not on every re-render.
   const zeroBadChannelVoltages = useCallback(
     (voltages) => voltages.map((v, index) => (channelSettings[channelNames[index]]?.bad ? 0 : v)),
     [channelSettings, channelNames]
@@ -691,7 +809,9 @@ export const EegViewer = ({
     globalFilters,
     topoTimepoint,
     timestamps,
-    fs: provider.fs,
+    bufferStart,
+    bufferEnd,
+    provider,
     matched: visibleMatched,
     channelNames,
     channelTypes,
@@ -721,13 +841,16 @@ export const EegViewer = ({
   }, [visibleMatched, topoVoltages]);
 
   // Reports whether EegTopoViewer's NiiVue canvas currently has a mesh loaded — mirrors
-  // the guard in EegTopoViewer's mesh-loading effect (!hasEegChannels || !electrodes?.length
-  // || !voltages?.length skips the load) so PatientView can tell when the 3D scene it's
+  // the guard in EegTopoViewer's mesh-loading effect (no EEG channels, too few electrodes for a
+  // surface, or no voltages skips the load) so PatientView can tell when the 3D scene it's
   // synced to is genuinely empty and disable the cross-panel rotation link accordingly. The
   // mesh stays loaded even while the matrix tab is the one showing (see EegTopoViewer), so
   // this doesn't need to track which of the two tabs is currently active.
   const topoHasContent =
-    topoEnabled && hasEegChannels && electrodes?.length > 0 && eegMesh.voltages.length > 0;
+    topoEnabled &&
+    hasEegChannels &&
+    electrodes?.length >= MIN_MESH_ELECTRODES &&
+    eegMesh.voltages.length > 0;
   useEffect(() => {
     onTopoHasContentChange?.(topoHasContent);
   }, [topoHasContent, onTopoHasContentChange]);
@@ -1215,7 +1338,7 @@ export const EegViewer = ({
                     inverseSolutionFileName && isEsiChannelMatchGoodForLed
                       ? `${esiEnabled ? 'Disable Electrical Source Imaging' : 'Electrical Source Imaging. If enabled: click EEG plot to compute source power at selected timestamp'}`
                       : inverseSolutionFileName
-                        ? esiSeegChannelNames.length > 0
+                        ? esiNonEegChannelNames.length > 0
                           ? 'Electrical Source Imaging not available when not all required channels have type EEG'
                           : 'Electrical Source Imaging. Inverse solution channels do not fully match this recording'
                         : 'Electrical Source Imaging. Requires a loaded inverse solution'
@@ -1688,7 +1811,7 @@ export const EegViewer = ({
               totalCount={esiChannelTotalCount}
               isGoodMatch={isEsiChannelMatchGoodForLed}
               matchIssue={
-                esiSeegChannelNames.length > 0
+                esiNonEegChannelNames.length > 0
                   ? "Alert: some required channels don't have EEG type"
                   : undefined
               }
@@ -1732,6 +1855,10 @@ export const EegViewer = ({
           globalFilters={globalFilters}
           channelCountByType={channelCountByType}
           hasMontageRowFilters={hasMontageRowFilters}
+          openingLayout={recordingView?.topographyWindow}
+          openingTab={recordingView?.topographyTab}
+          openingZoom={recordingView?.topographyCamera?.zoom}
+          getTopographySceneRef={getTopographySceneRef}
         />
       )}
       {/* Floating EEG Global Filters Editor */}
