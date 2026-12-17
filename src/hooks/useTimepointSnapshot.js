@@ -1,13 +1,14 @@
 import { useMemo, useEffect, useState } from 'react';
 
 import { loadBufferAround } from '@/loaders/eegBuffer';
+import { getReferenceChannelsByType } from '@/utils/channelTypes';
 import { filterChannelsAtSample } from '@/utils/eegFilters';
 
 /**
  * Derives the per-electrode and per-channel voltage snapshots at the clicked topography
  * timepoint, filtered with the global filters of each channel's type (see
  * filterChannelsAtSample — montage rows' own filters don't apply here) and then referenced to
- * the common average of the good (non-bad) channels (only that one time point is filtered and
+ * the common average of the good (non-bad) channels of its own type (only that one time point is filtered and
  * referenced, not the whole buffer) — and lifts both upward so PatientView can build the intracranial
  * connectome layer (fires regardless of whether the topography window is open) and drive
  * Electrical Source Imaging.
@@ -39,7 +40,8 @@ import { filterChannelsAtSample } from '@/utils/eegFilters';
  * @param {string[]} params.channelNames - all channel names, used for the lifted
  *   per-channel snapshot (which isn't limited to position-matched channels).
  * @param {(string|undefined)[]} params.channelTypes - one channelSettings type
- *   ('eeg'|'seeg'|'other'|undefined) per channelNames index — lets ESI reject a channel
+ *   ('eeg'|'seeg'|'other'|undefined) per channelNames index — decides which channels are
+ *   averaged together and which filters apply, and lets ESI reject a channel
  *   the inverse solution needs but that isn't itself typed EEG, even if the name matches.
  * @param {boolean} params.isIntracranial - whether the majority of channels are currently
  *   typed SEEG (see EegViewer.jsx's majorityIsSeeg); passed through unchanged to both
@@ -180,11 +182,12 @@ export function useTimepointSnapshot({
 }
 
 // One voltage per channel at `sampleIndex`: filtered with its type's global filters, then
-// referenced to the common average of the good channels at that sample. Filtering first and
+// referenced to the average of the good channels of its own type at that sample, so an ECG or
+// SEEG channel doesn't shift the EEG channels. Filtering first and
 // referencing after gives the same result as the other way round, since both are linear.
 // Only this one time point is referenced (a few hundred subtractions) instead of the whole buffer.
-// There is no average only when every channel is marked bad; the filtered voltages are returned
-// unreferenced then, but callers hide/zero bad channels anyway, so they never reach the screen.
+// Channels of a type without an average (Other, or one without good channels, see
+// getReferenceChannelsByType) keep their filtered voltage.
 // A missing channel/sample gives 0 before referencing (see filterChannelsAtSample).
 function snapshotVoltagesAt(
   channels,
@@ -195,8 +198,13 @@ function snapshotVoltagesAt(
   fs
 ) {
   const filtered = filterChannelsAtSample(channels, sampleIndex, channelTypes, globalFilters, fs);
-  const goodValues = filtered.filter((_, index) => !badChannelFlags?.[index]);
-  if (goodValues.length === 0) return filtered; // no average (0 / 0 = NaN) — callers hide/zero bad channels, so these values never reach the screen
-  const average = goodValues.reduce((sum, value) => sum + value, 0) / goodValues.length;
-  return filtered.map((value) => value - average);
+  const averageByType = Object.fromEntries(
+    Object.entries(getReferenceChannelsByType(channelTypes, badChannelFlags)).map(
+      ([type, indices]) => [
+        type,
+        indices.reduce((sum, index) => sum + filtered[index], 0) / indices.length,
+      ]
+    )
+  );
+  return filtered.map((value, index) => value - (averageByType[channelTypes[index] ?? 'eeg'] ?? 0));
 }

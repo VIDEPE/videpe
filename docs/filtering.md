@@ -21,7 +21,7 @@ Filters only change what you see. Your files are never changed.
 | Notch harmonics | The same band-stop at 2 and 3 times the notch frequency    | Stopband 7 Hz wide at 100 Hz and 10.4 Hz at 150 Hz; only below half the sampling rate |
 
 - **Zero-phase.** All filters are IIR filters that run forward and backward, so waves aren't shifted in time. This doubles the attenuation in dB, which is why the cutoff is at −6 dB instead of the usual −3 dB. The high-pass and low-pass work like 8th-order filters.
-- **Re-referencing.** Traces are re-referenced first and filtered afterwards. For the topography, the 3D connectome and ESI, the channels are filtered first and then referenced to the average of the good channels.
+- **Re-referencing.** Traces are re-referenced first and filtered afterwards. For the topography, the 3D connectome and ESI, the channels are filtered first and then referenced to the average of the good channels of the same type.
 
 ### Example for a methods section
 

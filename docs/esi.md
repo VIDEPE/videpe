@@ -36,7 +36,7 @@ Keep these points in mind:
 ## How it's calculated
 
 1. Each channel is filtered with the global filters of its type. See [filtering.md](filtering.md). Filters of single montage rows aren't used.
-2. The average of all good channels is subtracted. ESI always does this, whichever montage you're looking at.
+2. The average of all good EEG channels is subtracted. ESI always does this, whichever montage you're looking at.
 3. The inverse solution turns the channel values into a strength in three directions (x, y and z) for every source.
 4. The power of a source is the sum of the squares of these three strengths.
 
@@ -50,9 +50,7 @@ Bad channels don't count in the average. If the inverse solution needs a bad cha
 
 ### ECG and other non-EEG channels
 
-**Mark channels that aren't scalp EEG, such as ECG, as bad before you use ESI.** You do this in the Montage Editor. Their traces are then hidden too, until you undo it. Changing their type to Other isn't enough: they still count in the average, and a large ECG can shift it by a lot. This is a [known issue](known-issues.md#ecg-and-other-non-eeg-channels-count-in-the-average-reference).
-
-If your inverse solution was made for average-referenced EEG, such a shift mostly cancels out. It doesn't when some of the channels it needs are bad, or when it was made for another reference.
+**Set channels that aren't scalp EEG, such as ECG, to type Other before you use ESI.** You do this in the [Montage Editor](montage-editor.md#setting-up-the-channels). VIDEPE doesn't recognize these channels by itself: as long as they have type EEG, they count in the average, and a large ECG can shift it by a lot.
 
 ### Example for a methods section
 

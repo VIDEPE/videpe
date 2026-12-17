@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   computeReferenceSeries,
+  computeReferenceSeriesByType,
   getNeededReferenceSeries,
   buildMontageDisplayRows,
   deriveMontageRowSamples,
@@ -244,6 +245,47 @@ describe('computeReferenceSeries', () => {
 });
 
 // ---------------------------------------------------------------------------
+// computeReferenceSeriesByType
+// ---------------------------------------------------------------------------
+
+describe('computeReferenceSeriesByType', () => {
+  // three EEG channels, two SEEG channels and a large ECG
+  const channels = [
+    [1, 2],
+    [2, 4],
+    [6, 6],
+    [100, 200],
+    [300, 400],
+    [900, -900],
+  ];
+  const types = ['eeg', 'eeg', 'eeg', 'seeg', 'seeg', 'other'];
+  const noneBad = types.map(() => false);
+
+  it('only uses channels of the same type, so the ECG and SEEG do not change the EEG reference', () => {
+    const series = computeReferenceSeriesByType(channels, types, noneBad);
+    expect(series.eeg).toEqual({ average: [3, 4], median: [2, 4] });
+    expect(series.seeg).toEqual({ average: [200, 300], median: [200, 300] });
+  });
+
+  it('has no series for Other channels', () => {
+    expect(computeReferenceSeriesByType(channels, types, noneBad).other).toBeUndefined();
+  });
+
+  it('leaves out bad channels', () => {
+    const badFlags = [false, false, true, true, true, false];
+    const series = computeReferenceSeriesByType(channels, types, badFlags);
+    expect(series.eeg.average).toEqual([1.5, 3]);
+    expect(series.seeg).toBeUndefined(); // no good SEEG channels left
+  });
+
+  it('only computes the requested series', () => {
+    const needed = { needsAverage: true, needsMedian: false };
+    const series = computeReferenceSeriesByType(channels, types, noneBad, needed);
+    expect(series.eeg).toEqual({ average: [3, 4], median: null });
+  });
+});
+
+// ---------------------------------------------------------------------------
 // getNeededReferenceSeries
 // ---------------------------------------------------------------------------
 
@@ -309,6 +351,7 @@ describe('buildMontageDisplayRows', () => {
         channelIndex: 0,
         referenceIndex: null,
         referenceMode: null,
+        channelType: 'eeg',
         color: null,
         highPass: null,
         lowPass: null,
@@ -321,6 +364,7 @@ describe('buildMontageDisplayRows', () => {
         channelIndex: 1,
         referenceIndex: null,
         referenceMode: null,
+        channelType: 'eeg',
         color: null,
         highPass: null,
         lowPass: null,
@@ -333,6 +377,7 @@ describe('buildMontageDisplayRows', () => {
         channelIndex: 2,
         referenceIndex: null,
         referenceMode: null,
+        channelType: 'eeg',
         color: null,
         highPass: null,
         lowPass: null,
@@ -340,6 +385,33 @@ describe('buildMontageDisplayRows', () => {
         notchHarmonics: false,
       },
     ]);
+  });
+
+  describe('with Average or Median as the reference', () => {
+    const names = ['Fp1', 'Fp2', 'ECG'];
+    const settings = {
+      Fp1: { bad: false, type: 'eeg' },
+      Fp2: { bad: false, type: 'eeg' },
+      ECG: { bad: false, type: 'other' },
+    };
+    const montageWith = (reference) =>
+      names.map((channel) => ({ id: channel, channel, reference, color: null }));
+
+    it('shows a channel of type Other without a reference', () => {
+      for (const [reference, label] of [
+        ['average', 'Avg'],
+        ['median', 'Med'],
+      ]) {
+        const rows = buildMontageDisplayRows(names, settings, montageWith(reference));
+        expect(rows.map((row) => row.name)).toEqual([`Fp1 - ${label}`, `Fp2 - ${label}`, 'ECG']);
+        expect(rows.map((row) => row.referenceMode)).toEqual([reference, reference, null]);
+      }
+    });
+
+    it('keeps another channel as the reference of a channel of type Other', () => {
+      const rows = buildMontageDisplayRows(names, settings, montageWith('Fp1'));
+      expect(rows.at(-1)).toMatchObject({ name: 'ECG - Fp1', referenceIndex: 0 });
+    });
   });
 
   it('excludes bad channels from the fallback row list', () => {
@@ -615,6 +687,7 @@ describe('deriveMontageRowSamples', () => {
     [1, 2, 3], // EEG1
     [4, 5, 6], // EEG2
   ];
+  const eegRow = { referenceIndex: null, channelType: 'eeg' };
 
   it('returns the channel samples unchanged when the row has no reference', () => {
     const row = { channelIndex: 0, referenceIndex: null, referenceMode: null };
@@ -627,21 +700,32 @@ describe('deriveMontageRowSamples', () => {
   });
 
   it('subtracts the average reference series when the row is in average mode', () => {
-    const row = { channelIndex: 0, referenceIndex: null, referenceMode: 'average' };
-    const referenceSeries = { average: [1, 1, 1], median: null };
+    const row = { ...eegRow, channelIndex: 0, referenceMode: 'average' };
+    const referenceSeries = { eeg: { average: [1, 1, 1], median: null } };
     expect(deriveMontageRowSamples(channels, row, referenceSeries)).toEqual([0, 1, 2]);
   });
 
   it('subtracts the median reference series when the row is in median mode', () => {
-    const row = { channelIndex: 1, referenceIndex: null, referenceMode: 'median' };
-    const referenceSeries = { average: null, median: [4, 4, 4] };
+    const row = { ...eegRow, channelIndex: 1, referenceMode: 'median' };
+    const referenceSeries = { eeg: { average: null, median: [4, 4, 4] } };
     expect(deriveMontageRowSamples(channels, row, referenceSeries)).toEqual([0, 1, 2]);
+  });
+
+  it("subtracts the series of the row's own channel type", () => {
+    const referenceSeries = {
+      eeg: { average: [1, 1, 1], median: null },
+      seeg: { average: [2, 2, 2], median: null },
+    };
+    const row = { ...eegRow, channelIndex: 0, referenceMode: 'average' };
+    expect(deriveMontageRowSamples(channels, row, referenceSeries)).toEqual([0, 1, 2]);
+    const seegRow = { ...row, channelType: 'seeg' };
+    expect(deriveMontageRowSamples(channels, seegRow, referenceSeries)).toEqual([-1, 0, 1]);
   });
 
   it("falls back to the raw channel when the row's reference mode has no series available", () => {
     // e.g. every channel is currently marked bad, so computeReferenceSeries returned nulls.
-    const row = { channelIndex: 0, referenceIndex: null, referenceMode: 'average' };
-    const referenceSeries = { average: null, median: null };
+    const row = { ...eegRow, channelIndex: 0, referenceMode: 'average' };
+    const referenceSeries = { eeg: { average: null, median: null } };
     expect(deriveMontageRowSamples(channels, row, referenceSeries)).toEqual([1, 2, 3]);
   });
 

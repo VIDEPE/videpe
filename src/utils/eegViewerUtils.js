@@ -2,7 +2,7 @@ import { parseElectrodeContactName } from './intracranialDetection';
 import { normalizeChannelName } from './eegTopographyUtils';
 import { getTukeyWindow, applyMontageRowFilter, resolveRowFilters } from './eegFilters';
 import { yieldToMain } from './yieldToMain';
-import { DEFAULT_GLOBAL_FILTERS } from './channelTypes';
+import { DEFAULT_GLOBAL_FILTERS, getReferenceChannelsByType } from './channelTypes';
 import { filterRowsInWorkers } from './eegFilterWorkerPool';
 
 // Once a filtering pass has worked this long without pausing, it yields to the browser — keeps
@@ -18,22 +18,25 @@ export const EEG_LOADING_TOAST_ID = 'eeg-buffer-loading';
 //
 // Two independent pipelines re-reference EEG channels, each in its own way:
 //
-//              raw channels + channelSettings (bad flags)
+//              raw channels + channelSettings (types, bad flags)
 //                 │                                │
 //                 ▼                                ▼
-//   computeReferenceSeries(nonBad)        filterChannelsAtSample (eegFilters.js)
-//   → { average, median } over the        (each channel, only around the clicked
-//   whole buffer, computed ONCE (only      sample, with its type's global filters)
-//   the series in use — see                        │
+//   computeReferenceSeriesByType          filterChannelsAtSample (eegFilters.js)
+//   → { average, median } per type, over  (each channel, only around the clicked
+//   the whole buffer, computed ONCE        sample, with its type's global filters)
+//   (only the series in use — see                  │
 //   getNeededReferenceSeries)                      ▼
-//                 │                        subtract the average of the good
-//                 ▼                        channels at that one sample
+//                 │                        subtract the average of the good channels
+//                 ▼                        of the same type at that one sample
 //   deriveMontageRowSamples               (always, via useTimepointSnapshot)
 //   (subtract from ONE row's channel,              │
 //    per-row reference/mode), then filter          │
 //                 │                                │
 //                 ▼                                ▼
 //            waveform plot             topoVoltages / connectome / ESI
+//
+// Both use the same channels for the average (see getReferenceChannelsByType): the good ones of
+// the channel's own type. Channels of type Other are never average- or median-referenced.
 //
 // Neither side knows about the other's output — montage rows never feed topography/
 // connectome/ESI, which always uses the common-average reference (never user-selectable).
@@ -44,7 +47,8 @@ export const EEG_LOADING_TOAST_ID = 'eeg-buffer-loading';
  * Computes the shared reference series everything below subtracts from channels set to
  * 'average'/'median' — one series per mode, computed once from `nonBadChannels` (the
  * caller has already excluded bad channels, since a bad channel's own noise/artifacts
- * shouldn't skew what everything else is referenced against).
+ * shouldn't skew what everything else is referenced against, and channels of another type, see
+ * computeReferenceSeriesByType).
  *
  * Each series is only computed when requested (see getNeededReferenceSeries) — on a large
  * buffer the median in particular is expensive, so skipping an unused one matters.
@@ -66,6 +70,30 @@ export function computeReferenceSeries(
     average: needsAverage ? computeAverageSeries(nonBadChannels) : null,
     median: needsMedian ? computeMedianSeries(nonBadChannels) : null,
   };
+}
+
+/**
+ * Computes the reference series (see computeReferenceSeries) separately for each channel type,
+ * so an ECG or SEEG channel doesn't end up in the reference of the EEG channels.
+ *
+ * @param {number[][]} channels - one array of samples per channel, including bad ones.
+ * @param {(string|undefined)[]} channelTypes - one type per channel.
+ * @param {boolean[]} badChannelFlags - one bad flag per channel.
+ * @param {{ needsAverage?: boolean, needsMedian?: boolean }} [needed] - see computeReferenceSeries.
+ * @returns {Object<string, {average: number[]|null, median: number[]|null}>} the series per type,
+ *   only for the types that have a reference (see getReferenceChannelsByType).
+ */
+export function computeReferenceSeriesByType(channels, channelTypes, badChannelFlags, needed) {
+  const indicesByType = getReferenceChannelsByType(channelTypes, badChannelFlags);
+  return Object.fromEntries(
+    Object.entries(indicesByType).map(([type, indices]) => [
+      type,
+      computeReferenceSeries(
+        indices.map((index) => channels[index]),
+        needed
+      ),
+    ])
+  );
 }
 
 // Channel-by-channel (not time-point-by-time-point), so each channel's samples are read in
@@ -165,7 +193,7 @@ function selectKthSmallest(values, k) {
 }
 
 /**
- * Decides which reference series are actually used right now, so computeReferenceSeries
+ * Decides which reference series are actually used right now, so computeReferenceSeriesByType
  * can skip the rest.
  *
  * Only the montage rows use these series — the topography/connectome/ESI snapshot takes its
@@ -184,7 +212,7 @@ export function getNeededReferenceSeries(displayRows) {
 }
 
 // Reference values a montage row can carry besides a real channel name — resolved against
-// computeReferenceSeries's shared series, not a channel index (see deriveMontageRowSamples).
+// computeReferenceSeriesByType's shared series, not a channel index (see deriveMontageRowSamples).
 const REFERENCE_LABELS = { average: 'Avg', median: 'Med' };
 export const SPECIAL_REFERENCES = Object.keys(REFERENCE_LABELS);
 
@@ -295,6 +323,9 @@ export function buildRecordingMontageTemplates(montages = [], channelNames) {
  * loaded montage file) name a channel not in channelNames — indexOf would return -1 there,
  * which deriveMontageRowSamples would crash on.
  *
+ * A row with the average or median as its reference is shown without one when its channel's type
+ * has none (see getReferenceChannelsByType), such as Other.
+ *
  * Also resolves each row's effective filters (see resolveRowFilters): a montage row's own
  * highPass/lowPass/notch value wins, and every unset one (all of them, for the fallback rows
  * without a montage) comes from the global filters of the row's channel type. A bipolar row
@@ -324,6 +355,7 @@ export function buildRecordingMontageTemplates(montages = [], channelNames) {
  *   channelIndex: number,
  *   referenceIndex: number|null,
  *   referenceMode: 'average'|'median'|null,
+ *   channelType: string,
  *   color: string|null,
  *   highPass: number|null,
  *   lowPass: number|null,
@@ -351,6 +383,7 @@ export function buildMontageDisplayRows(
         channelIndex: index, // channel index
         referenceIndex: null, // channel index of the reference (if reference not n/a, average or median)
         referenceMode: null, // if reference is average / median, this field will indicate so
+        channelType: channelSettings[name]?.type ?? 'eeg', // eeg when unset
         color: null, // without montage the channels don't have a colour set
         // no montage row, so nothing overrides the global filters: they apply for this channel's type (eeg when unset)
         ...resolveRowFilters(
@@ -362,6 +395,11 @@ export function buildMontageDisplayRows(
   }
 
   // Montage is set:
+  // the types whose channels can have the average / median as their reference
+  const referenceChannelsByType = getReferenceChannelsByType(
+    channelNames.map((name) => channelSettings[name]?.type),
+    channelNames.map((name) => !!channelSettings[name]?.bad)
+  );
   return (
     montageChannels
       // - filter out bad channels and bad references
@@ -373,17 +411,20 @@ export function buildMontageDisplayRows(
       //   if row.reference === 'average'/'median': [channel] - Avg / Med
       //   each channel name followed by its 10-20 name, if it has one: E37 (Fp1) - E18 (F7)
       .map((row) => {
-        const isSpecialReference = SPECIAL_REFERENCES.includes(row.reference);
         const type = channelSettings[row.channel]?.type ?? 'eeg'; // the channel's type (not the reference's), default to eeg when unset
+        const isSpecialReference = SPECIAL_REFERENCES.includes(row.reference);
+        // no average / median for this type (e.g. Other): show the channel without a reference
+        const reference =
+          isSpecialReference && !referenceChannelsByType[type] ? null : row.reference;
         return {
           id: row.id,
-          name: row.reference
-            ? `${withTenTwentyName(row.channel)} - ${REFERENCE_LABELS[row.reference] ?? withTenTwentyName(row.reference)}`
+          name: reference
+            ? `${withTenTwentyName(row.channel)} - ${REFERENCE_LABELS[reference] ?? withTenTwentyName(reference)}`
             : withTenTwentyName(row.channel),
           channelIndex: channelNames.indexOf(row.channel),
-          referenceIndex:
-            row.reference && !isSpecialReference ? channelNames.indexOf(row.reference) : null,
-          referenceMode: isSpecialReference ? row.reference : null,
+          referenceIndex: reference && !isSpecialReference ? channelNames.indexOf(reference) : null,
+          referenceMode: isSpecialReference ? reference : null,
+          channelType: type,
           color: row.color,
           // effective highPass/lowPass/notch (Hz, null = off): the row's own value, else the global one for its type
           ...resolveRowFilters(row, globalFilters[type]),
@@ -398,10 +439,10 @@ export function buildMontageDisplayRows(
  * reference.
  *
  * @param {number[][]} channels - one array of samples per channel.
- * @param {{channelIndex: number, referenceIndex: number|null, referenceMode: string|null}} row -
+ * @param {{channelIndex: number, referenceIndex: number|null, referenceMode: string|null, channelType: string}} row -
  *   one row from buildMontageDisplayRows.
- * @param {{average: number[]|null, median: number[]|null}} [referenceSeries] - from
- *   computeReferenceSeries; resolves rows whose reference is 'average'/'median'. A
+ * @param {Object<string, {average: number[]|null, median: number[]|null}>|null} [referenceSeries] -
+ *   from computeReferenceSeriesByType; resolves rows whose reference is 'average'/'median'. A
  *   channel-name reference instead looks the other channel up directly via `referenceIndex`.
  * @returns {number[]} the row's re-referenced samples, or the raw channel samples when
  *   there's no reference to apply (or no series available for the row's referenceMode).
@@ -413,8 +454,8 @@ export function deriveMontageRowSamples(channels, row, referenceSeries) {
 
   // if reference mode is set (average / median), substract the corresponding referenceSeries from the channel
   if (row.referenceMode) {
-    const series = referenceSeries?.[row.referenceMode];
-    if (!series) return channelSamples; // no non-bad channels to reference against — fall back to raw
+    const series = referenceSeries?.[row.channelType]?.[row.referenceMode];
+    if (!series) return channelSamples; // no channels to reference against — fall back to raw
     return channelSamples.map((v, i) => v - series[i]);
   }
 
@@ -435,8 +476,8 @@ export function deriveMontageRowSamples(channels, row, referenceSeries) {
  * @param {Float32Array[]} channels - the raw buffered samples, one array per channel.
  * @param {{ id: string, highPass: number|null, lowPass: number|null, notch: number|null }[]} displayRows -
  *   from buildMontageDisplayRows.
- * @param {{ average: number[]|null, median: number[]|null }|null} referenceSeries - from
- *   computeReferenceSeries.
+ * @param {Object<string, {average: number[]|null, median: number[]|null}>|null} referenceSeries -
+ *   from computeReferenceSeriesByType.
  * @param {number} fs - sampling frequency in Hz.
  * @param {{ signal?: AbortSignal, frameBudgetMs?: number }} [options] - `signal` cancels the pass:
  *   workers stop right away, the main thread stops at its next pause. `frameBudgetMs` is how long

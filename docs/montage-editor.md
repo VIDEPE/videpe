@@ -8,16 +8,16 @@ A montage only changes the traces. The topography, the 3D electrodes and ESI alw
 
 Often you don't need the editor. Pick a montage from the dropdown below the **Montage** button, at the bottom left of the EEG viewer. It's applied straight away.
 
-| In the dropdown                    | What you see                                                                                                                              |
-| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| **No montage**                     | Every channel that isn't bad, with the reference it was recorded with                                                                     |
-| **Custom montage**                 | The last montage you built or loaded yourself, see [Keeping your montage](#keeping-your-montage)                                          |
-| **CAR (Common Average Reference)** | Every channel minus the average of all good channels. Not offered for SEEG, where an average over all depth electrodes has little meaning |
-| **Downsampled (10-20)**            | 25 electrodes of the 10-20 system, without re-referencing. Useful for high-density EEG                                                    |
-| **Long. Bipolar (10-20)**          | Front-to-back chains, including the lower temporal electrodes (F9/F10, T9/T10, P9/P10)                                                    |
-| **Trans. Bipolar (10-20)**         | Left-to-right chains                                                                                                                      |
-| **Double Banana (10-20)**          | Front-to-back chains without the lower temporal electrodes, with a full midline (Fpz to Oz)                                               |
-| **From recording**                 | Montages saved in the recording itself. Only Micromed TRC files can have them                                                             |
+| In the dropdown                    | What you see                                                                                                                                                                                            |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **No montage**                     | Every channel that isn't bad, with the reference it was recorded with                                                                                                                                   |
+| **Custom montage**                 | The last montage you built or loaded yourself, see [Keeping your montage](#keeping-your-montage)                                                                                                        |
+| **CAR (Common Average Reference)** | Every EEG channel minus the average of all good EEG channels. Channels of type Other are shown without a reference. Not offered for SEEG, where an average over all depth electrodes has little meaning |
+| **Downsampled (10-20)**            | 25 electrodes of the 10-20 system, without re-referencing. Useful for high-density EEG                                                                                                                  |
+| **Long. Bipolar (10-20)**          | Front-to-back chains, including the lower temporal electrodes (F9/F10, T9/T10, P9/P10)                                                                                                                  |
+| **Trans. Bipolar (10-20)**         | Left-to-right chains                                                                                                                                                                                    |
+| **Double Banana (10-20)**          | Front-to-back chains without the lower temporal electrodes, with a full midline (Fpz to Oz)                                                                                                             |
+| **From recording**                 | Montages saved in the recording itself. Only Micromed TRC files can have them                                                                                                                           |
 
 The 10-20 montages are only listed if they fit your recording's channel names. They also work for EGI 256 recordings, where the 10-20 name is shown in brackets, such as `E18 (Fp2)`. Are they missing? See [Is your recording already covered?](channel-mapping.md#is-your-recording-already-covered)
 
@@ -38,7 +38,7 @@ While the editor is open, the dropdown is disabled.
 
 Do this first, because it affects the whole montage and also the topography, the 3D electrodes and ESI.
 
-- **Type** (EEG, SEEG or Other) decides which global filters a channel gets, and how it's used outside the montage. VIDEPE gives every channel the same type when you load a recording, EEG or SEEG. Set channels such as ECG, EMG or triggers to **Other** yourself.
+- **Type** (EEG, SEEG or Other) decides which global filters a channel gets, which channels it's averaged with, and how it's used outside the montage. VIDEPE gives every channel the same type when you load a recording, EEG or SEEG. Set channels such as ECG, EMG or triggers to **Other** yourself.
 - **Bad** hides a channel and leaves it out of the average and median. Rows that use a bad channel, also as their reference, aren't shown. They stay in the montage, and come back when you uncheck **Bad**.
 - **Pos** shows whether VIDEPE knows the electrode's position. Hover over it to see which electrode it matched. You can't change it here.
 
@@ -63,18 +63,22 @@ As soon as a montage has one row, you only see the rows of the montage. Channels
 
 Pick a reference in the row's **Ref** column. The trace is the row's channel minus its reference:
 
-| Reference       | The trace shows                                      | Its name in the viewer |
-| --------------- | ---------------------------------------------------- | ---------------------- |
-| **— n/a —**     | The channel, with the reference it was recorded with | `Fp1`                  |
-| **Average**     | The channel minus the average of all good channels   | `Fp1 - Avg`            |
-| **Median**      | The channel minus the median of all good channels    | `Fp1 - Med`            |
-| Another channel | The difference between the two channels (bipolar)    | `Fp1 - F3`             |
+| Reference       | The trace shows                                                | Its name in the viewer |
+| --------------- | -------------------------------------------------------------- | ---------------------- |
+| **— n/a —**     | The channel, with the reference it was recorded with           | `Fp1`                  |
+| **Average**     | The channel minus the average of all good channels of its type | `Fp1 - Avg`            |
+| **Median**      | The channel minus the median of all good channels of its type  | `Fp1 - Med`            |
+| Another channel | The difference between the two channels (bipolar)              | `Fp1 - F3`             |
 
 **Example:** for the chain Fp1-F3, F3-C3, C3-P3, add Fp1, F3 and C3. Then set their references to F3, C3 and P3.
 
 To give all rows the same reference, pick it at the top of the **Ref** column and click the checkmark.
 
-**Average and Median use every good channel of the recording**, whatever its type and whether or not it's in the montage. A large ECG therefore ends up in every averaged trace, also when its type is Other. You can mark it as bad, but then you can't see it either. If you want to keep it in view, use **Median**, which a few large channels affect much less. Either way, set the reference of the ECG row itself to **— n/a —**.
+**Average and Median are calculated per type**, and only for EEG and SEEG. EEG channels use all good EEG channels of the recording, and SEEG channels all good SEEG channels, whether or not they're in the montage.
+
+- **Set channels such as ECG to type Other.** Otherwise they count as EEG, and a large ECG ends up in every averaged trace.
+- **Channels of type Other can't use Average or Median**, because they don't measure the same kind of signal. They're shown without a reference, also if you set all rows to Average. You can still use another channel as their reference.
+- **A type with only one good channel becomes a flat line**, because that channel is its own average. Set its reference to **— n/a —**.
 
 ### 3. Order and color the rows
 

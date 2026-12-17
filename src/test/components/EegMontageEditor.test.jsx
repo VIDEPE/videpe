@@ -678,6 +678,24 @@ describe('EegMontageEditor', () => {
       expect(screen.getByTestId('reference-FP1')).toHaveValue('');
     });
 
+    it('does not offer Average and Median for a channel of type Other, and shows n/a', () => {
+      const montageChannels = MONTAGE_CHANNELS.map((row) => ({ ...row, reference: 'average' }));
+      const channelSettings = { ...CHANNEL_SETTINGS, FP3: { type: 'other', bad: false } };
+      render(
+        <EegMontageEditor
+          {...defaultProps}
+          montageChannels={montageChannels}
+          channelSettings={channelSettings}
+        />
+      );
+      const getOptions = (name) =>
+        Array.from(screen.getByTestId(`reference-${name}`).options).map((option) => option.value);
+      expect(getOptions('FP3')).toEqual(['', ...CHANNEL_NAMES]);
+      expect(screen.getByTestId('reference-FP3')).toHaveValue('');
+      expect(getOptions('FP1')).toEqual(['', 'average', 'median', ...CHANNEL_NAMES]);
+      expect(screen.getByTestId('reference-FP1')).toHaveValue('average');
+    });
+
     it('Apply commits an edited reference and color to onApplyMontageChannels', async () => {
       const onApplyMontageChannels = vi.fn();
       render(
