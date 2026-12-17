@@ -186,7 +186,7 @@ export function getNeededReferenceSeries(displayRows) {
 // Reference values a montage row can carry besides a real channel name — resolved against
 // computeReferenceSeries's shared series, not a channel index (see deriveMontageRowSamples).
 const REFERENCE_LABELS = { average: 'Avg', median: 'Med' };
-const SPECIAL_REFERENCES = Object.keys(REFERENCE_LABELS);
+export const SPECIAL_REFERENCES = Object.keys(REFERENCE_LABELS);
 
 /**
  * Whether a montage row can be drawn for this recording: its channel exists, and so does its

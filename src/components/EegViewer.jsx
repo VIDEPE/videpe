@@ -47,6 +47,7 @@ import {
   formatTimelineTime,
   clampTooltipCenter,
   EEG_LOADING_TOAST_ID,
+  SPECIAL_REFERENCES,
 } from '@/utils/eegViewerUtils';
 import { MIN_MESH_ELECTRODES } from '@/utils/eegTopographyUtils';
 import {
@@ -575,10 +576,13 @@ export const EegViewer = ({
     // keeps reflecting "this is the montage, as loaded"), but buildMontageDisplayRows
     // silently drops them from the waveform, which otherwise looks like a mystery
     // empty/partial montage.
+    // 'average' and 'median' are references too, but not channels, so they can't be missing.
+    const knownReferences = [...channelNames, ...SPECIAL_REFERENCES];
     const missingNames = new Set();
     for (const row of montage.rows) {
       if (!channelNames.includes(row.channel)) missingNames.add(row.channel);
-      if (row.reference && !channelNames.includes(row.reference)) missingNames.add(row.reference);
+      if (row.reference && !knownReferences.includes(row.reference))
+        missingNames.add(row.reference);
     }
     if (missingNames.size > 0) {
       if (missingNames.size < 20) {
