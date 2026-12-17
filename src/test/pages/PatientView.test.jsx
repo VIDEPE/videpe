@@ -130,7 +130,7 @@ vi.mock('@/components/EegViewer', () => ({
             EegViewer does this via its own onChannelTypesChange effect on every montage-
             editor edit) — channel "1" (one of the default parseInverseSolutionFieldtrip
             mock's inverseSolutionChannelNames, ['1','2']) is itself typed SEEG here, the
-            scenario findSeegChannelsAmongNeeded/the ESI toast and LED now check. */}
+            scenario findNonEegChannelsAmongNeeded/the ESI toast and LED now check. */}
         <button
           type="button"
           data-testid="trigger-channel-types-seeg"
@@ -140,7 +140,7 @@ vi.mock('@/components/EegViewer', () => ({
         </button>
         {/* Same as above, but channel "1" (one of the default parseInverseSolutionFieldtrip
             mock's inverseSolutionChannelNames, ['1','2']) is itself typed SEEG — the scenario
-            findSeegChannelsAmongNeeded/the ESI toast now checks, scoped to just the
+            findNonEegChannelsAmongNeeded/the ESI toast now checks, scoped to just the
             channels the model needs rather than the recording's overall majority type. */}
         <button
           type="button"

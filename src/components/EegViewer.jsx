@@ -212,7 +212,7 @@ export const EegViewer = ({
   esiChannelMatchCount, // how many of the inverse solution's own channels have a same-named match in this recording — owned by PatientView, passed down
   esiChannelTotalCount, // paired with esiChannelMatchCount for the Inverse Solution status LED
   isEsiChannelMatchGoodForLed = false, // true only for a *full* match — a partial match means ESI can't compute at all
-  esiSeegChannelNames = [], // which of the model's own channels are matched by name but themselves typed SEEG — explains an amber/disabled state a bare match count can't
+  esiNonEegChannelNames = [], // which of the model's own channels are matched by name but not themselves typed EEG — explains an amber/disabled state a bare match count can't
   droppedMontage = null, // {fileName, rows, channelTypes} — owned by PatientView (useEegFileIntake), the last .mtg file dropped, or {templateId} for a scene's montage template; applied once per new drop
   recordingView = null, // how a scene shows this recording, e.g. {startTime, windowSize, range, ...} (see getRecordingView); starting values, so only read on mount
   onElecPosFile,
@@ -421,7 +421,7 @@ export const EegViewer = ({
 
   // One channelSettings type per channelNames index — the snapshot (see useTimepointSnapshot
   // below) filters each channel with its type's global filters, and ESI rejects a channel it
-  // needs that's itself typed SEEG, even if its name happens to match.
+  // needs that isn't itself typed EEG, even if its name happens to match.
   const channelTypes = useMemo(
     () => channelNames.map((name) => channelSettings[name]?.type),
     [channelNames, channelSettings]
@@ -1334,7 +1334,7 @@ export const EegViewer = ({
                     inverseSolutionFileName && isEsiChannelMatchGoodForLed
                       ? `${esiEnabled ? 'Disable Electrical Source Imaging' : 'Electrical Source Imaging. If enabled: click EEG plot to compute source power at selected timestamp'}`
                       : inverseSolutionFileName
-                        ? esiSeegChannelNames.length > 0
+                        ? esiNonEegChannelNames.length > 0
                           ? 'Electrical Source Imaging not available when not all required channels have type EEG'
                           : 'Electrical Source Imaging. Inverse solution channels do not fully match this recording'
                         : 'Electrical Source Imaging. Requires a loaded inverse solution'
@@ -1807,7 +1807,7 @@ export const EegViewer = ({
               totalCount={esiChannelTotalCount}
               isGoodMatch={isEsiChannelMatchGoodForLed}
               matchIssue={
-                esiSeegChannelNames.length > 0
+                esiNonEegChannelNames.length > 0
                   ? "Alert: some required channels don't have EEG type"
                   : undefined
               }

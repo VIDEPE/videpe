@@ -40,7 +40,7 @@ import { filterChannelsAtSample } from '@/utils/eegFilters';
  *   per-channel snapshot (which isn't limited to position-matched channels).
  * @param {(string|undefined)[]} params.channelTypes - one channelSettings type
  *   ('eeg'|'seeg'|'other'|undefined) per channelNames index — lets ESI reject a channel
- *   the inverse solution needs but that's itself typed SEEG, even if the name matches.
+ *   the inverse solution needs but that isn't itself typed EEG, even if the name matches.
  * @param {boolean} params.isIntracranial - whether the majority of channels are currently
  *   typed SEEG (see EegViewer.jsx's majorityIsSeeg); passed through unchanged to both
  *   lifted snapshots.

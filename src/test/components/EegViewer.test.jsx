@@ -798,7 +798,7 @@ describe('EegViewer — ESI toggle wiring', () => {
         channelNames={provider.channelNames}
         inverseSolutionFileName="my_inverse_solution"
         isEsiChannelMatchGoodForLed={false}
-        esiSeegChannelNames={['1', '2']}
+        esiNonEegChannelNames={['1', '2']}
       />
     );
     await act(async () => {
@@ -2454,7 +2454,7 @@ describe('EegViewer — persistent electrode position dropzone', () => {
 
   it('does not grey out the inverse solution LED for a majority-SEEG recording — reflects the channel match instead', async () => {
     // A majority-SEEG recording can still have a full, correctly-typed match for the
-    // channels the model actually needs (see findSeegChannelsAmongNeeded) — majority alone
+    // channels the model actually needs (see findNonEegChannelsAmongNeeded) — majority alone
     // must not grey the LED out the way it used to.
     const provider = makeIntracranialProvider();
     render(

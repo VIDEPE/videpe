@@ -6,6 +6,8 @@ VIDEPE doesn't create the inverse solution. You make it beforehand, for example 
 
 **Using FieldTrip? Add the channel names yourself.** FieldTrip doesn't automatically put them in `elec.label`, and without them VIDEPE can't load the file. See [Making the inverse solution file](#making-the-inverse-solution-file).
 
+**ESI only works with scalp EEG for now.** All channels the inverse solution needs must have the type EEG. An inverse solution made for SEEG can't be used yet. Developers can read [what that would need](eeg-viewer.md#what-esi-for-seeg-would-need).
+
 To try it without your own files, click **EEG Demo**: it comes with an eLORETA inverse solution.
 
 ## Showing the sources
@@ -94,14 +96,14 @@ save('sub-01_desc-eloreta_inversefilters.mat', 'inverse_filters', '-v7');
 
 ## When something isn't right
 
-| What you see                                                   | What to do                                                                                                                                                                      |
-| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The ESI button is disabled and the light is red                | No inverse solution is loaded.                                                                                                                                                  |
-| The ESI button is disabled and the light is amber              | Some channels of the inverse solution aren't in the recording, or have the type SEEG. Hover over the light to see which of the two. You can change types in the Montage Editor. |
-| ESI is on, but nothing appears                                 | Click a moment in the EEG. Also check that the layer isn't hidden, and that its opacity and threshold aren't at an extreme.                                                     |
-| The sources are outside the brain, or far too small or large   | `pos` isn't in mm, or isn't in the same space as the MRI. For example, it's in MNI space while the MRI is the patient's own.                                                    |
-| The volume looks scattered or has gaps                         | The sources aren't on a regular grid. Switch **Volume** off.                                                                                                                    |
-| **does not contain an inverse_filters struct**                 | The variable in the file has another name. Rename it to `inverse_filters` and save it again.                                                                                    |
-| **has a missing/empty 'elec.label' array**                     | The file has no channel names, as FieldTrip doesn't add them automatically. Add them as shown in [Making the inverse solution file](#making-the-inverse-solution-file).         |
-| **Matlab v7.3 MAT-files are not supported**                    | Save the file again with `-v7`.                                                                                                                                                 |
-| **Cannot read properties of undefined** when you load the file | The sources probably don't have three directions each.                                                                                                                          |
+| What you see                                                   | What to do                                                                                                                                                                           |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| The ESI button is disabled and the light is red                | No inverse solution is loaded.                                                                                                                                                       |
+| The ESI button is disabled and the light is amber              | Some channels of the inverse solution aren't in the recording, or don't have the type EEG. Hover over the light to see which of the two. You can change types in the Montage Editor. |
+| ESI is on, but nothing appears                                 | Click a moment in the EEG. Also check that the layer isn't hidden, and that its opacity and threshold aren't at an extreme.                                                          |
+| The sources are outside the brain, or far too small or large   | `pos` isn't in mm, or isn't in the same space as the MRI. For example, it's in MNI space while the MRI is the patient's own.                                                         |
+| The volume looks scattered or has gaps                         | The sources aren't on a regular grid. Switch **Volume** off.                                                                                                                         |
+| **does not contain an inverse_filters struct**                 | The variable in the file has another name. Rename it to `inverse_filters` and save it again.                                                                                         |
+| **has a missing/empty 'elec.label' array**                     | The file has no channel names, as FieldTrip doesn't add them automatically. Add them as shown in [Making the inverse solution file](#making-the-inverse-solution-file).              |
+| **Matlab v7.3 MAT-files are not supported**                    | Save the file again with `-v7`.                                                                                                                                                      |
+| **Cannot read properties of undefined** when you load the file | The sources probably don't have three directions each.                                                                                                                               |
