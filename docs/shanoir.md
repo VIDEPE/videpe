@@ -69,6 +69,7 @@ If VIDEPE leaves something out, it shows a message at the top left with the name
 ## Good to know
 
 - **Scenes aren't available.** You can't save your view as a [scene](scenes.md), so there's no **Save Scene** button. VIDEPE also doesn't use a scene file that you add to the examination, and doesn't always tell you so. This is a [known issue](known-issues.md#scenes-dont-work-when-videpe-is-opened-from-shanoir-or-another-app). To use scenes, download the data from Shanoir and open it in [VIDEPE without Shanoir](https://videpe.github.io/videpe/).
+- **Very large recordings don't open.** Shanoir can't send a recording in parts yet (streaming), so VIDEPE has to download all of it and keep it in memory. More than 2 GB isn't possible: you get the message **Zip is too large to open**, and the images don't open either. A smaller recording can also fail, if your browser runs out of memory. In both cases, download the recording from Shanoir, unzip it, and drop the files on [VIDEPE without Shanoir](https://videpe.github.io/videpe/). VIDEPE then only reads the part you're looking at.
 - **Reloading the tab resets your view.** The examination opens again, without your filters, montage and other settings. You can save a montage as a file in the [Montage Editor](montage-editor.md).
 - **About VIDEPE** opens in a new tab, so your data stays open.
 
