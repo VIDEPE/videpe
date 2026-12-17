@@ -179,9 +179,9 @@ export const AboutPage = () => {
             .
           </p>
           <hr className="mt-4 mb-3" />
-          <p className="text-sm" style={{ color: 'var(--c-alert)', opacity: 0.7 }}>
-            VIDEPE is currently under active development. Features and interfaces may change, and
-            some functionality may be incomplete or subject to revision.
+          <p className="text-sm" style={{ color: 'var(--c-foreground)' }}>
+            VIDEPE has left its beta phase with version 1.0. New versions will keep bringing
+            improvements and fixes.
           </p>
         </Section>
 
@@ -474,7 +474,7 @@ export const AboutPage = () => {
                     be in the recording and typed EEG; a status LED shows the match
                   </li>
                   <li>
-                    <strong>Bad channels</strong> — left out of the source computation
+                    <strong>Bad channels</strong> — set to 0 µV in the source computation
                   </li>
                   <li>
                     <strong>Any montage</strong> — ESI always uses the common-average reference,
@@ -545,6 +545,11 @@ export const AboutPage = () => {
                     recordings, derivatives, or many images), VIDEPE asks what to load: pick a
                     subject and session, then its recording, electrode positions, inverse solution,
                     montage and images
+                  </li>
+                  <li>
+                    <strong>Scenes</strong> — save which files are open and how they're shown (time
+                    window, filters, montage, layers, 3D view) as a small file next to your data,
+                    and open the same view again later by dropping the dataset
                   </li>
                   <li>
                     <strong>EEG</strong> — BrainVision (<code>.vhdr</code> + <code>.eeg</code>),

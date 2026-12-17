@@ -1,6 +1,6 @@
 # VIDEPE
 
-![Version](https://img.shields.io/badge/version-0.28.0-blue)
+![Version](https://img.shields.io/badge/version-1.0.0-blue)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.23312820.svg)](https://doi.org/10.5281/zenodo.23312820)
 
 **V**isualization & **I**ntegration of **D**ata for **E**pilepsy **P**resurgical **E**valuation
@@ -9,11 +9,20 @@ A web-based viewer for EEG and neuroimaging data (MRI, PET, SPECT), developed at
 
 **No installation needed** — just open [https://videpe.github.io/videpe](https://videpe.github.io/videpe/) in your browser and start exploring.
 
-> **Note:** VIDEPE is currently under active development. Features and interfaces may change, and some functionality may be incomplete or subject to revision.
+**Want to know how something works?** The [user guides](docs/README.md#using-videpe) explain how to save your view as a scene, how to build a montage, how the filters and source imaging work, and whether your channel names are recognised.
+
+> **Note:** VIDEPE has left its beta phase with version 1.0. New versions will keep bringing improvements and fixes. Found a problem or missing something? Let us know on [GitHub](https://github.com/VIDEPE/videpe/issues).
+
+## Contents
+
+- **About VIDEPE:** [Research use only](#disclaimer-research-use-only) · [Privacy](#privacy-first-100-local-processing) · [Shanoir integration](#shanoir-integration)
+- **Features:** [EEG viewer](#eeg-viewer) · [Neuroimaging viewer](#neuroimaging-viewer) · [Demo](#built-in-demo) · [Additional features](#additional-features) · [Supported formats](#supported-formats)
+- **For developers:** [Tech stack](#tech-stack) · [Development](#development) · [Docker image](#docker-image) · [CI/CD](#cicd)
+- **Project:** [Team](#team) · [Funding](#funding--support) · [How to cite](#how-to-cite-videpe) · [Links](#links)
 
 ## Disclaimer: Research Use Only
 
-VIDEPE is a research software tool intended exclusively for scientific research and investigational purposes. It is not a medical device and has not been certified or approved for clinical use. VIDEPE is not intended to be used for medical diagnosis, treatment decisions, : patient management. The software is provided “AS IS”, without warranties of any kind, express or implied, including but not limited to warranties of accuracy, reliability, fitness for a particular purpose, or clinical suitability. The developers and institutions involved in its development accept no liability for any direct or indirect damages arising from its use. All clinical decisions must be made independently by qualified healthcare professionals using validated clinical tools and procedures.
+VIDEPE is a research software tool intended exclusively for scientific research and investigational purposes. It is not a medical device and has not been certified or approved for clinical use. VIDEPE is not intended to be used for medical diagnosis, treatment decisions, or patient management. The software is provided “AS IS”, without warranties of any kind, express or implied, including but not limited to warranties of accuracy, reliability, fitness for a particular purpose, or clinical suitability. The developers and institutions involved in its development accept no liability for any direct or indirect damages arising from its use. All clinical decisions must be made independently by qualified healthcare professionals using validated clinical tools and procedures.
 
 ## Privacy-first: 100% local processing
 
@@ -39,7 +48,7 @@ High-performance multichannel viewer built on [uPlot](https://github.com/leeoniy
   - Interactive timeline scrubber for fast navigation across the full recording
   - Keyboard navigation — arrow keys for range/panning, Page Up/Down and Space for window jumps, Home/End to jump to the start/end
   - Configurable number of simultaneously visible channels.
-  - Global frequency filters — high-pass, low-pass and mains notch (zero-phase Butterworth) per channel type (EEG, SEEG, Other), set from the Filters button, optionally also notching the 2nd and 3rd harmonic. They also apply to the topography, 3D connectome and ESI.
+  - Global frequency filters — high-pass, low-pass and mains notch (zero-phase Butterworth) per channel type (EEG, SEEG, Other), set from the Filters button, optionally also notching the 2nd and 3rd harmonic. They also apply to the topography, 3D connectome and ESI. See [docs/filtering.md](docs/filtering.md) for the filter details, e.g. for a methods section.
 - **Built for big recordings** — only part of the file is kept in memory, and drawing and filtering run in the background, so hour-long, high-channel-count recordings stay smooth
 
 - **Montage Editor** — a dedicated window for channel selection, re-referencing and building custom EEG montages.
@@ -49,6 +58,7 @@ High-performance multichannel viewer built on [uPlot](https://github.com/leeoniy
   - Per-row filter overrides — a row's own high-pass, low-pass or notch wins over the global filter of its channel type (e.g. for an ECG channel); empty fields show the global value greyed out.
   - Import montage files in AnyWave (XML) or Cartool (plain-text) format — auto-detected from file content, loaded in the editor or by dropping them on the EEG panel — and export back out as AnyWave XML, with each row's effective filters (its own or the global ones) included, and global filters saved this way load back as global filters.
   - Montages saved in a Micromed TRC recording are listed under "From recording" in the montage dropdown, ready to pick (none is applied on load).
+  - See [docs/montage-editor.md](docs/montage-editor.md) for how to build, load and save a montage.
 
 - EEG topography — a resizable panel showing a 3D voltage map at the selected time point using [NiiVue](https://niivue.com/) mesh rendering
   - Automatically selects the best-matching bundled electrode-position template; load custom positions via `.elc` or `*_electrodes.tsv` (BIDS specifications) file
@@ -61,7 +71,8 @@ High-performance multichannel viewer built on [uPlot](https://github.com/leeoniy
 - **Electrical Source Imaging** — load an inverse solution (currently only FieldTrip `*_inversefilters.mat`), enable ESI, and click the EEG plot to see the source power at that time point.
   - Rendered as either a 3D volumetric heatmap or a connectome
   - The crosshair jumps to the source with the highest power on every click
-  - Every channel in the inverse solution must be in the recording and typed EEG; bad channels are left out, and the common-average reference is always used, whatever montage the waveform shows
+  - Every channel in the inverse solution must be in the recording and typed EEG; bad channels are set to 0 µV, and the common-average reference is always used, whatever montage the waveform shows
+  - See [docs/esi.md](docs/esi.md) for how to read the result, how it's calculated and how to make the inverse solution file
 
 ### **Neuroimaging viewer**
 
@@ -116,6 +127,8 @@ Other volume and mesh formats NiiVue reads (e.g. `.nrrd`, `.mha`, `.stl`, `.vtk`
 | Testing                  | Vitest + React Testing Library                |
 
 ## Development
+
+Want to work on VIDEPE's code? The [developer guides](docs/README.md#working-on-the-code) explain how each part works and why. Start with [Maintaining VIDEPE](docs/maintaining.md) for the branches, pull requests and releases. To open VIDEPE from your own software, see the [integration guides](docs/README.md#opening-videpe-from-other-software).
 
 ### Prerequisites
 
@@ -180,7 +193,28 @@ Three GitHub Actions workflows handle testing and deployment:
 - This work received the Pépite Award from the [Innovation Center of the Geneva University Hospitals (HUG)](https://www.hug.ch/en/innovation-center).
 - Dr. Nicolas Roehri is supported by the [Swiss National Science Foundation](https://www.snf.ch/en) ([Ambizione grant 209120](https://data.snf.ch/grants/grant/209120)).
 
+## How to cite VIDEPE
+
+If you use VIDEPE in your work, please cite it, with the version you used (shown at the bottom of VIDEPE) and the year that version was released:
+
+> Buil, J., Vulliémoz, S., Rigoni, I., & Roehri, N. (2026). _VIDEPE: Visualization & Integration of Data for Epilepsy Presurgical Evaluation_ (Version 1.0.0) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.23312820
+
+```bibtex
+@software{videpe,
+  author    = {Buil, Jeroen and Vulliémoz, Serge and Rigoni, Isotta and Roehri, Nicolas},
+  title     = {{VIDEPE: Visualization \& Integration of Data for Epilepsy Presurgical Evaluation}},
+  year      = {2026},
+  version   = {1.0.0},
+  publisher = {Zenodo},
+  doi       = {10.5281/zenodo.23312820},
+  url       = {https://doi.org/10.5281/zenodo.23312820}
+}
+```
+
+This DOI covers all versions. Each version also has its own DOI, listed on the [Zenodo page](https://doi.org/10.5281/zenodo.23312820).
+
 ## Links
 
+- [All guides](docs/README.md), for users, developers and teams that integrate VIDEPE
 - [GitHub repository](https://github.com/VIDEPE/videpe)
 - [UNIGE Open Science page](https://www.unige.ch/medecine/neucli/groupes-de-recherche/serge-vulliemoz/open-science/videpe2)

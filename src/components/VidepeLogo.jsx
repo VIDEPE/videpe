@@ -37,8 +37,8 @@ const BADGE_SIZES = {
 
 /**
  * VIDEPE logo: the BrainCircuit icon, the name, the subtitle and the "For Research
- * Use Only - In Development" badge — the same on every page, so VIDEPE looks consistent
- * wherever it opens, and users always see it's for research use only and still in development.
+ * Use Only" badge — the same on every page, so VIDEPE looks consistent wherever it opens,
+ * and users always see it's for research use only.
  *
  * @param {Object} props
  * @param {'large'|'small'} [props.size='small'] - 'large' for the landing page's hero, 'small'
@@ -74,9 +74,9 @@ export function VidepeLogo({ size = 'small', asHeading = false }) {
 }
 
 /**
- * The "For Research Use Only - In Development" badge, shown with the VIDEPE name on every page
- * (VidepeLogo, and PatientView's header), so users always see VIDEPE's status. "For Research
- * Use Only" is the official RUO wording.
+ * The "For Research Use Only" badge, shown with the VIDEPE name on every page (VidepeLogo, and
+ * PatientView's header), so users always see it. "For Research Use Only" is the official RUO
+ * wording.
  *
  * Clicking it opens a card with the full disclaimer (the same text as the About page), like the
  * landing page's feature cards but on click instead of hover. A card rather than a link to the
@@ -125,10 +125,7 @@ export function ResearchUseBadge({ size = 'small', className = '' }) {
           'px-2 py-0.5'
         )}
       >
-        {/* Two unbreakable halves: when the badge has to wrap, it breaks only before
-            "- In Development", not in the middle of either half */}
-        <span className="whitespace-nowrap">For Research Use Only</span>{' '}
-        <span className="whitespace-nowrap">- In Development</span>
+        <span className="whitespace-nowrap">For Research Use Only</span>
       </button>
       {/* Disclaimer card — fades in below the badge on click, overlays the content below.
           aria-hidden/inert while closed, so screen readers and Tab skip the invisible card */}

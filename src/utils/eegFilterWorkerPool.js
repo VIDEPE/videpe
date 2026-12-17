@@ -3,7 +3,7 @@
 // these workers and filtering on the main thread.
 
 // Upper limit, also on computers with more cores. More workers made filtering slower, see "Number of
-// workers" in docs/filtering.md for the timings
+// workers" in docs/filtering-development.md for the timings
 const MAX_FILTER_WORKERS = 4;
 
 /**

@@ -2104,6 +2104,39 @@ describe('EegViewer — customElectrodes prop', () => {
   });
 });
 
+// PatientView links the rotation of the topography and the images only while both show something
+describe('EegViewer — onTopoHasContentChange prop', () => {
+  const POSITIONS = [
+    { label: 'EEG1', x: 80, y: 0, z: 0 },
+    { label: 'EEG2', x: 0, y: 80, z: 0 },
+    { label: 'EEG3', x: -80, y: 0, z: 0 },
+    { label: 'Cz', x: 0, y: 0, z: 80 },
+  ];
+
+  it.each([
+    ['true with enough electrodes for the 3D map', POSITIONS, true],
+    ['false with fewer than 4 electrodes, where there is no map', POSITIONS.slice(0, 3), false],
+  ])('reports %s', async (_, customElectrodes, expected) => {
+    const onTopoHasContentChange = vi.fn();
+    const provider = makeProvider();
+    render(
+      <EegViewer
+        provider={provider}
+        channelNames={provider.channelNames}
+        customElectrodes={customElectrodes}
+        onTopoHasContentChange={onTopoHasContentChange}
+      />
+    );
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    await enableTopoAndClick();
+
+    expect(onTopoHasContentChange).toHaveBeenLastCalledWith(expected);
+  });
+});
+
 describe('EegViewer — persistent electrode position dropzone', () => {
   it('renders a dropzone for electrode positions, inverse solution and montage even while the topography window is closed', async () => {
     await renderViewer();
