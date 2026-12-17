@@ -69,7 +69,7 @@ A map is only needed if your cap uses other names than the montages do. If it us
 **5. Connect them.** In `src/hooks/useMontageTemplates.js`, add the template's id to `MONTAGE_NAMING_SYSTEMS`:
 
 ```js
-template_MyCap: { namePrefix: 'MyCap - ', channelAliases: tenTwentyToMyCap },
+template_MyCap: { namePrefix: 'MyCap - ', tenTwentyToChannel: tenTwentyToMyCap },
 ```
 
 A template that isn't listed here gets no montages. That's deliberate: leaving a cap out is how you keep unverified montages away from it.
