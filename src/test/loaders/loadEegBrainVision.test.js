@@ -155,6 +155,169 @@ describe('loadEegBrainVision — getChunk', () => {
   });
 });
 
+// Number formats the .eeg file can hold, with the DataView setter that writes one value
+const NUMBER_FORMATS = {
+  INT_16: { bytes: 2, setter: 'setInt16' },
+  INT_32: { bytes: 4, setter: 'setInt32' },
+  IEEE_FLOAT_32: { bytes: 4, setter: 'setFloat32' },
+};
+
+// Files of a 2-channel recording in the given number format. `channelInfos` are the two values
+// after Ch1= and Ch2=, `extraLines` are added to [Common Infos].
+function makeFormatFiles({
+  format = 'INT_16',
+  channelInfos = ['Fp1,,1', 'Fp2,,1'],
+  values = [100, -400, 200, -500, 300, -600],
+  extraLines = '',
+}) {
+  const vhdr = `[Common Infos]
+NumberOfChannels=2
+SamplingInterval=5000
+${extraLines}
+
+[Binary Infos]
+BinaryFormat=${format}
+
+[Channel Infos]
+Ch1=${channelInfos[0]}
+Ch2=${channelInfos[1]}
+`;
+  const { bytes, setter } = NUMBER_FORMATS[format.toUpperCase()] ?? NUMBER_FORMATS.INT_16;
+  const buffer = new ArrayBuffer(values.length * bytes);
+  const view = new DataView(buffer);
+  values.forEach((value, i) => view[setter](i * bytes, value, true)); // little-endian
+  return [new File([vhdr], 'test.vhdr'), new File([buffer], 'test.eeg')];
+}
+
+describe('loadEegBrainVision — number formats', () => {
+  it.each(['INT_16', 'INT_32', 'IEEE_FLOAT_32', 'int_16'])(
+    'reads the values and duration of %s data',
+    async (format) => {
+      const provider = await loadEegBrainVision(...makeFormatFiles({ format }));
+      expect(provider.tMax).toBeCloseTo(3 / FS, 6);
+      const { channels } = await provider.getChunk(0, provider.tMax);
+      expect(Array.from(channels[0])).toEqual([100, 200, 300]);
+      expect(Array.from(channels[1])).toEqual([-400, -500, -600]);
+    }
+  );
+
+  it('reads an INT_16 chunk that starts mid-recording', async () => {
+    const provider = await loadEegBrainVision(...makeFormatFiles({ format: 'INT_16' }));
+    const { timestamps, channels } = await provider.getChunk(1 / FS, 3 / FS);
+    expect(Array.from(timestamps)).toEqual(f32([1 / FS, 2 / FS]));
+    expect(Array.from(channels[0])).toEqual([200, 300]);
+    expect(Array.from(channels[1])).toEqual([-500, -600]);
+  });
+
+  it('rejects a number format it cannot read, and names it', async () => {
+    const files = makeFormatFiles({ format: 'UINT_16' });
+    await expect(loadEegBrainVision(...files)).rejects.toThrow(/^BrainVision: .*UINT_16/);
+  });
+
+  it('rejects a header without a BinaryFormat', async () => {
+    const bad = VHDR.replace('BinaryFormat=IEEE_FLOAT_32\n', '');
+    await expect(loadEegBrainVision(...makeFiles(bad))).rejects.toThrow(
+      /^BrainVision: .*BinaryFormat/
+    );
+  });
+
+  it('rejects big-endian data', async () => {
+    const bad = VHDR.replace('[Binary Infos]\n', '[Binary Infos]\nUseBigEndianOrder=YES\n');
+    await expect(loadEegBrainVision(...makeFiles(bad))).rejects.toThrow(
+      /^BrainVision: .*big-endian/
+    );
+  });
+
+  it('rejects data stored as text (ASCII)', async () => {
+    const files = makeFormatFiles({ extraLines: 'DataFormat=ASCII' });
+    await expect(loadEegBrainVision(...files)).rejects.toThrow(/^BrainVision: .*ASCII/);
+  });
+
+  it('rejects data stored channel by channel (VECTORIZED)', async () => {
+    const files = makeFormatFiles({ extraLines: 'DataOrientation=VECTORIZED' });
+    await expect(loadEegBrainVision(...files)).rejects.toThrow(/^BrainVision: .*VECTORIZED/);
+  });
+
+  it('accepts a header that names the supported layout', async () => {
+    const files = makeFormatFiles({ extraLines: 'DataFormat=BINARY\nDataOrientation=MULTIPLEXED' });
+    await expect(loadEegBrainVision(...files)).resolves.toMatchObject({ fs: FS });
+  });
+});
+
+describe('loadEegBrainVision — resolution and unit', () => {
+  // The first sample of both channels, stored as 100 and -400
+  const loadFirstSamples = async (options) => {
+    const provider = await loadEegBrainVision(...makeFormatFiles(options));
+    const { channels } = await provider.getChunk(0, provider.tMax);
+    return channels.map((channel) => channel[0]);
+  };
+
+  it('multiplies each channel by its own resolution', async () => {
+    const samples = await loadFirstSamples({ channelInfos: ['Fp1,,0.5,µV', 'Fp2,,0.0488281,µV'] });
+    expect(samples[0]).toBeCloseTo(50, 4);
+    expect(samples[1]).toBeCloseTo(-19.53124, 4);
+  });
+
+  it('applies the resolution to float data too', async () => {
+    const samples = await loadFirstSamples({
+      format: 'IEEE_FLOAT_32',
+      channelInfos: ['Fp1,,0.5', 'Fp2,,1'],
+    });
+    expect(samples).toEqual([50, -400]);
+  });
+
+  it.each([
+    ['nV', 0.1],
+    ['µV', 100], // micro sign
+    ['μV', 100], // Greek mu
+    ['uV', 100],
+    ['mV', 1e5],
+    ['V', 1e8],
+  ])('converts %s to µV', async (unit, expected) => {
+    const samples = await loadFirstSamples({ channelInfos: [`Fp1,,1,${unit}`, 'Fp2,,1,µV'] });
+    expect(samples[0]).toBeCloseTo(expected, 4);
+    expect(samples[1]).toBe(-400);
+  });
+
+  it('keeps the unit of a channel that is not a voltage', async () => {
+    const samples = await loadFirstSamples({ channelInfos: ['Temp,,0.5,C', 'Fp2,,1,µV'] });
+    expect(samples[0]).toBe(50);
+  });
+
+  // Without a resolution the stored values are the physical ones, and without a unit they're µV
+  it.each(['Fp1', 'Fp1,,', 'Fp1,,,', 'Fp1,,1,', 'Fp1,,,µV'])(
+    'reads "%s" as a resolution of 1 µV',
+    async (channelInfo) => {
+      const samples = await loadFirstSamples({ channelInfos: [channelInfo, 'Fp2,,1'] });
+      expect(samples[0]).toBe(100);
+    }
+  );
+
+  // Older headers are written in Latin-1, where µ isn't valid UTF-8
+  it('reads µV in a Latin-1 header as µV', async () => {
+    const [headerFile, dataFile] = makeFormatFiles({
+      channelInfos: ['Fp1,,0.5,µV', 'Fp2,,1,µV'],
+    });
+    const text = await headerFile.text();
+    const latin1Bytes = Uint8Array.from(text, (character) => character.charCodeAt(0));
+    const provider = await loadEegBrainVision(new File([latin1Bytes], 'test.vhdr'), dataFile);
+    const { channels } = await provider.getChunk(0, provider.tMax);
+    expect(channels[0][0]).toBe(50);
+  });
+
+  it.each(['abc', '0'])('rejects a resolution of "%s", and names the channel', async (value) => {
+    const files = makeFormatFiles({ channelInfos: ['Fp1,,1', `Fp2,,${value}`] });
+    await expect(loadEegBrainVision(...files)).rejects.toThrow(/^BrainVision: .*resolution.*Fp2/);
+  });
+
+  it('rejects a header that describes fewer channels than NumberOfChannels', async () => {
+    const bad = VHDR.replace('Ch2=Fp2,,1\n', '');
+    await expect(loadEegBrainVision(...makeFiles(bad))).rejects.toThrow(
+      /^BrainVision: .*describes 1 of 2 channels/
+    );
+  });
+});
+
 describe('loadEegBrainVision — getChunk (large chunks and cancelling)', () => {
   // 2 channels × 25,000 time points; ch0 = 0, 1, 2, ...; ch1 = the negative of ch0.
   const N_LARGE = 25000;
