@@ -193,14 +193,26 @@ This work was funded by:
 
 ## Open points
 
-None of these are promised; they are known limits and ideas.
+### Known issues to fix
 
-- **Filtered traces fade in and out** at the very start and end of a recording, see [filtering.md](filtering.md#the-start-and-end-of-a-recording). Tapering only added, mirrored signal would solve it.
-- **ESI only works with a solid 3D grid of sources.** Sources on the cortical surface need another way to draw them. See `findSourceGridBasis` in `src/utils/electricalSourceImagingUtils.js`.
-- **SEEG uses the average of all channels** as the reference for the 3D connectome. An average per electrode shaft would make more sense.
+[known-issues.md](known-issues.md) tells users what goes wrong and how to avoid it. This is where to fix each one. Once it's fixed, remove it from both pages, and from the guides that mention it.
+
+- **[ECG and other non-EEG channels count in the average reference](known-issues.md#ecg-and-other-non-eeg-channels-count-in-the-average-reference).** The average should only use channels of the same type. It's calculated in two places: `snapshotVoltagesAt` in `src/hooks/useTimepointSnapshot.js` (topography, 3D electrodes and ESI), and `referenceSeries` in `src/components/EegViewer.jsx` (traces).
+- **[Some BrainVision recordings are read wrongly](known-issues.md#some-brainvision-recordings-are-read-wrongly-without-an-error).** `src/loaders/loadEegBrainVision.js` should use `BinaryFormat` and each channel's resolution and unit, and show an error for what it can't read.
+- **[Filtered traces fade in and out](known-issues.md#filtered-traces-fade-in-and-out-at-the-start-and-end-of-a-recording).** Adding mirrored signal at the edges, and tapering only that part, would solve it. See `applyMontageRowFilter` in `src/utils/eegFilters.js`.
+- **[ESI sources on the cortical surface are drawn in the wrong place](known-issues.md#esi-sources-on-the-cortical-surface-are-drawn-in-the-wrong-place).** At least check for a regular grid in `findSourceGridBasis` (`src/utils/electricalSourceImagingUtils.js`). Showing these sources as a surface needs another way to draw them.
+- **[Wrong warning about "average" or "median"](known-issues.md#wrong-warning-about-average-or-median-when-you-load-a-montage).** `applyMontageFile` in `src/components/EegViewer.jsx` should skip these two words when it looks for missing channels.
+
+### Limits and ideas
+
+None of these are promised.
+
+- **SEEG uses one average for all electrodes** as the reference for the 3D electrodes. An average per electrode shaft would make more sense.
 - **The electrodes and ESI cards don't show the active filters**, while the topography does.
 - **EGI 128 and ANT Waveguard caps have no montages yet**, because nobody has verified which electrodes match the 10-20 names. See [channel-mapping.md](channel-mapping.md).
 - **The word "layer" means two things in the code**: a whole card in the imaging panel, and only its data (`entry.layer`, `electrodeLayer`, `esiLayer`). Renaming the second to "data" would make it clearer.
+
+Some guides have their own list of smaller limits: [EEG viewer](eeg-viewer.md#known-limits) and [channel mapping](channel-mapping.md#known-limits).
 
 ## Where to find more
 

@@ -225,7 +225,7 @@ In a bipolar montage, a trace is the difference between two electrodes, so there
 
 ### Loaders reject instead of guess
 
-A recording with gaps or cuts would be drawn with the wrong times, and nobody would notice. So a loader that finds one shows an error. Do the same in new loaders.
+A recording with gaps or cuts would be drawn with the wrong times, and nobody would notice. So the EDF and TRC loaders show an error when they find one. Do the same in new loaders.
 
 ### Reloads are throttled, not debounced
 
@@ -237,7 +237,7 @@ ESI can only be drawn as a volume if the sources are on a regular 3D grid, which
 
 ### Blue – white – red has its own colormap
 
-NiiVue's `blue2red` goes through green and yellow, which makes values near zero stand out. The colormaps in `eegColormaps.js` have white at zero. The map, markers, matrix and 3D electrodes share them, so a color means the same everywhere.
+NiiVue's `blue2red` goes through green and yellow around zero, so the colormaps in `eegColormaps.js` have white there instead. The map, markers, matrix and 3D electrodes share them, so positive and negative look the same everywhere.
 
 ## Known limits
 
@@ -245,6 +245,7 @@ NiiVue's `blue2red` goes through green and yellow, which makes values near zero 
 
 - **BrainVision files with 16-bit integers are read wrongly, without an error.** The loader doesn't check `BinaryFormat`, and always reads 32-bit floats. It doesn't use the channel's resolution or unit either.
 - **Markers and annotations aren't shown**, for any format.
+- **Gaps in an XDF recording aren't noticed**, because its timestamps aren't used. Everything after a gap is shown too early.
 - **All channels need the same sampling rate.**
 - **Recordings saved as bipolar can be rejected:** `Fp1-F7` and `Fp1-C3` both become `fp1`.
 
