@@ -19,16 +19,6 @@ Problems in VIDEPE that we know about and haven't fixed yet, and what you can do
 - **For the traces:** use [Median instead of Average](montage-editor.md#2-choose-the-references) as the reference. A few large channels hardly change it, and the ECG stays in view. Bipolar montages and traces without a reference aren't affected.
 - **For the topography, 3D electrodes and ESI:** mark these channels as bad in the [Montage Editor](montage-editor.md#setting-up-the-channels). Their traces are then hidden too, until you undo it.
 
-## Some BrainVision recordings are read wrongly, without an error
-
-**Found in:** version 1.0.0
-
-**What you see:** a recording opens, but the signals make no sense, and it's only half as long as it should be. In another case, the signals look normal but their amplitudes are wrong, for example 10 times too high.
-
-**What's going on:** VIDEPE reads all BrainVision data as 32-bit decimal numbers (`IEEE_FLOAT_32`) in µV. Many recordings are stored as 16-bit integers (`INT_16`) instead, and some use another resolution or unit. VIDEPE doesn't check this.
-
-**What you can do:** open the `.vhdr` file in a text editor. Your recording is read correctly if it says `BinaryFormat=IEEE_FLOAT_32`, and if the channel lines (`Ch1=…`) have a resolution of 1 or none, and µV as the unit. Otherwise, convert the recording to EDF with other software.
-
 ## Filtered traces fade in and out at the start and end of a recording
 
 **Found in:** version 1.0.0

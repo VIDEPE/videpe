@@ -68,12 +68,12 @@ What the rest of the code expects from `getChunk`:
 
 ### The formats
 
-| Format      | Loader                  | Good to know                                                                                                                                                 |
-| ----------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| BrainVision | `loadEegBrainVision.js` | Reads only multiplexed 32-bit float data, see [Known limits](#known-limits). `.vmrk` isn't used                                                              |
-| EDF         | `loadEegEdf.js`         | Rejects recordings with gaps (EDF+D) and with different sampling rates. The number of records comes from the file size                                       |
-| TRC         | `loadEegTrc.js`         | Micromed, header type 4. Rejects recordings with cuts and with different sampling rates. Also reads the saved montages                                       |
-| XDF         | `loadEegXdf.js`         | Shows the first stream of type EEG, or else the first regular numeric one. Time is the sample number divided by the nominal rate; its timestamps aren't used |
+| Format      | Loader                  | Good to know                                                                                                                                                                 |
+| ----------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| BrainVision | `loadEegBrainVision.js` | Reads 16-bit and 32-bit integers and 32-bit floats, and applies each channel's resolution and unit. Rejects text (ASCII), vectorized and big-endian data. `.vmrk` isn't used |
+| EDF         | `loadEegEdf.js`         | Rejects recordings with gaps (EDF+D) and with different sampling rates. The number of records comes from the file size                                                       |
+| TRC         | `loadEegTrc.js`         | Micromed, header type 4. Rejects recordings with cuts and with different sampling rates. Also reads the saved montages                                                       |
+| XDF         | `loadEegXdf.js`         | Shows the first stream of type EEG, or else the first regular numeric one. Time is the sample number divided by the nominal rate; its timestamps aren't used                 |
 
 ### The buffer
 
@@ -225,7 +225,7 @@ In a bipolar montage, a trace is the difference between two electrodes, so there
 
 ### Loaders reject instead of guess
 
-A recording with gaps or cuts would be drawn with the wrong times, and nobody would notice. So the EDF and TRC loaders show an error when they find one. Do the same in new loaders.
+A recording with gaps or cuts would be drawn with the wrong times, and nobody would notice. So the EDF and TRC loaders show an error when they find one. The BrainVision loader does the same for number formats it can't read, because those would load as wrong signals. Do this in new loaders too.
 
 ### Reloads are throttled, not debounced
 
@@ -243,7 +243,6 @@ NiiVue's `blue2red` goes through green and yellow around zero, so the colormaps 
 
 **Recordings**
 
-- **BrainVision files with 16-bit integers are read wrongly, without an error.** The loader doesn't check `BinaryFormat`, and always reads 32-bit floats. It doesn't use the channel's resolution or unit either.
 - **Markers and annotations aren't shown**, for any format.
 - **Gaps in an XDF recording aren't noticed**, because its timestamps aren't used. Everything after a gap is shown too early.
 - **All channels need the same sampling rate.**
