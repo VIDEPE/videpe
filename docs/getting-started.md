@@ -2,7 +2,7 @@
 
 This page takes you through VIDEPE once, from opening files to saving your view. It takes about 10 minutes with the built-in demo, and you don't need any files of your own. Each step links to a guide with more details.
 
-VIDEPE runs in your browser, and your files stay on your computer. It's for research only, not for clinical use.
+VIDEPE runs in your browser, but your files will always stay on your computer, they are never uploaded anywhere. Lastly, VIDEPE is for research only, not for clinical use.
 
 ## 1. Open VIDEPE and load the demo
 
