@@ -150,7 +150,7 @@ export const PatientView = () => {
     esiChannelMatchCount,
     esiChannelTotalCount,
     isEsiChannelMatchGoodForLed,
-    esiSeegChannelNames,
+    esiNonEegChannelNames,
     esiLayer,
     handleInverseSolutionFile,
     resetInverseSolution,
@@ -755,7 +755,7 @@ export const PatientView = () => {
               esiChannelMatchCount={esiChannelMatchCount}
               esiChannelTotalCount={esiChannelTotalCount}
               isEsiChannelMatchGoodForLed={isEsiChannelMatchGoodForLed}
-              esiSeegChannelNames={esiSeegChannelNames}
+              esiNonEegChannelNames={esiNonEegChannelNames}
               droppedMontage={droppedMontage}
               recordingView={recordingView}
               onElecPosFile={handleElecPosFile}

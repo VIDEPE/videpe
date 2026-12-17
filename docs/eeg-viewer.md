@@ -201,7 +201,7 @@ The electrodes in the neuroimaging viewer use the same snapshot. `buildElectrode
 VIDEPE doesn't calculate the inverse solution. It loads one, and applies it to the snapshot. For the calculation, the fields of the file and how to make one, see [esi.md](esi.md#how-its-calculated).
 
 1. **Loading** (`parseInverseSolutionFieldtrip`): the sources inside the brain are kept, their filters are packed into one flat array, and the grid of the sources is found (`findSourceGridBasis`).
-2. **Matching** (`useElectricalSourceImaging`): every channel of the model has to be in the recording, and none can have the type SEEG. Otherwise the button is disabled.
+2. **Matching** (`useElectricalSourceImaging`): every channel of the model has to be in the recording, with the type EEG. Otherwise the button is disabled.
 3. **Calculating** (`electricalSourceImaging`): the values are put in the model's channel order, and `calculateSourcePower` gives one power per source.
 4. **Showing** (`useEsiLayer`): as a volume or a connectome, as a layer in the [neuroimaging viewer](neuroimaging-viewer.md#where-layers-come-from). Only the form on screen is built.
 
@@ -216,6 +216,18 @@ Two details in `useEsiLayer` are easy to break:
 2. Pick the parser in `handleInverseSolutionFile`, which now always uses the FieldTrip one.
 3. Accept the new `format` in `electricalSourceImaging`, which throws an error for any other.
 4. Add its extension to `INV_SOLUTIONS_EXTENSIONS` in `eegFormatRegistry.js`.
+
+### What ESI for SEEG would need
+
+ESI only accepts channels of type EEG. With an inverse solution made for the patient's own depth electrodes, the calculation (`calculateSourcePower`) would be the same for SEEG. These parts would have to change:
+
+1. **Type:** the file or the user has to say whether the inverse solution is for EEG or SEEG, and all its channels must have that type. Don't just allow both, because a file made for scalp EEG gives meaningless results with SEEG.
+2. **Reference:** it has to be the same as in the inverse solution. The snapshot now subtracts the average of all good channels, whatever their type.
+3. **Bad contacts:** these are now set to 0. One contact can decide the result near it, so it's safer to refuse the calculation.
+4. **Bipolar channels:** the snapshot only has values per contact. Also, `normalizeChannelName` removes everything after a dash, so `B1-B2` would match the contact `B1`.
+5. **Display:** SEEG only sees sources close to its contacts, so the result should show which parts of the brain aren't covered.
+
+Compare the result with FieldTrip for the same file and moment before anyone uses it.
 
 ## Development decisions
 

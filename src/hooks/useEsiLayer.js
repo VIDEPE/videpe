@@ -27,7 +27,7 @@ import { EEG_NODE_POS_KEY } from '@/utils/eegColormaps';
  * @param {Object} params
  * @param {Object|null} params.esiLayer - the layer carrying both representations of the
  *   current ESI click (`sourcePowerConnectomes` and `sourcePowerVolume`), or null when there's
- *   nothing to show (e.g. no inverse solution loaded, a needed channel typed SEEG, empty
+ *   nothing to show (e.g. no inverse solution loaded, a needed channel not typed EEG, empty
  *   flatSourceFilters).
  * @param {Object} [params.initialSettings] - the settings a scene gives this layer, for when its
  *   card is made; anything left out gets its default.
@@ -167,7 +167,7 @@ export function useEsiLayer({
       : esiLayer;
 
     if (!activeEsiLayer) {
-      // Nothing to show (e.g. no inverse solution loaded, a needed channel typed SEEG, or
+      // Nothing to show (e.g. no inverse solution loaded, a needed channel not typed EEG, or
       // empty flatSourceFilters) — tear down whichever of mesh/volume is currently in the
       // scene, if either actually is.
       const hadMesh = esiMeshRef.current;
