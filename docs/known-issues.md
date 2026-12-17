@@ -2,6 +2,24 @@
 
 Problems in VIDEPE that we know about and haven't fixed yet, and what you can do in the meantime. Found another one? Let us know on [GitHub](https://github.com/VIDEPE/videpe/issues).
 
+## Some recordings with a dash in their channel names can't be opened
+
+**Found in:** version 1.0.0
+
+**What you see:** the recording doesn't open, and you get an error such as "Duplicate channel name(s): fp1. Each channel must have a unique name.", although all names in the file are different.
+
+**What's going on:** to compare channel names, VIDEPE ignores everything after the first dash, so that `Fp1-Ref` is recognized as `Fp1`. Channels that only differ after the dash then look the same. This happens with:
+
+- **Scalp EEG saved as bipolar:** `Fp1-F7` and `Fp1-F3` both become `fp1`.
+- **Names with a dash before the number:** `A-1` and `A-2` both become `a`.
+
+SEEG saved as bipolar pairs of neighboring contacts, such as `A1-A2` and `A2-A3`, does open.
+
+**What you can do:**
+
+- **For scalp EEG saved as bipolar:** open the recording with its original reference if you have it, and choose a bipolar montage in the [Montage Editor](montage-editor.md).
+- **Otherwise:** rename the channels in other software, so that they don't have a dash.
+
 ## ECG and other non-EEG channels count in the average reference
 
 **Found in:** version 1.0.0

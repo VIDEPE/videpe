@@ -256,13 +256,13 @@ NiiVue's `blue2red` goes through green and yellow around zero, so the colormaps 
 **Recordings**
 
 - **Markers and annotations aren't shown**, for any format.
-- **Gaps in an XDF recording aren't noticed**, because its timestamps aren't used. Everything after a gap is shown too early.
+- **Gaps in an XDF recording aren't noticed**, because its timestamps aren't used (the timestamps are rebuilt in VIDEPE from the sampling frequency instead). This means if there was a gap in the recording, in VIDEPE everything after a gap would be shown too early.
 - **All channels need the same sampling rate.**
-- **Recordings saved as bipolar can be rejected:** `Fp1-F7` and `Fp1-C3` both become `fp1`.
+- **Some recordings with a dash in their channel names are rejected:** `Fp1-F7` and `Fp1-F3` both become `fp1`. See [known issues](known-issues.md#some-recordings-with-a-dash-in-their-channel-names-cant-be-opened).
 
 **Positions and topography**
 
-- **The label in a position file has to be the plain name.** `EEG Fp1` in the recording matches `Fp1` in the file, but not `EEG Fp1`.
+- **Position files need plain electrode names, such as `Fp1`.** VIDEPE only cleans up the names in the recording: `EEG Fp1` and `Fp1-Ref` both become `fp1`. The names in the position file are used as they are, so an electrode called `EEG Fp1` there never matches, even if the recording uses the same name.
 - **The 3D map needs at least 4 electrodes that aren't all in one plane**, because flat positions don't make a closed surface. Otherwise, `EegTopoViewer` shows a message instead of the map. The matrix still works.
 - **The topography button needs positions**, also for the matrix.
 
