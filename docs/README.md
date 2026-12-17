@@ -1,9 +1,10 @@
 # VIDEPE guides
 
-New to VIDEPE? Start with the [main README](../README.md), which lists the features and supported formats.
+New to VIDEPE? Start with [Getting started](getting-started.md). The [main README](../README.md) lists the features and supported formats.
 
 ## Using VIDEPE
 
+- [Getting started](getting-started.md): go through VIDEPE once, from loading files to saving your view
 - [Scenes](scenes.md): save which files are open and how they're shown, and open the same view again later
 - [Montage Editor](montage-editor.md): pick or build a montage, re-reference channels, set filters per row, and load and save montage files
 - [Filtering](filtering.md): set the EEG filters, and the filter details for a methods section
