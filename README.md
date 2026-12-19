@@ -1,6 +1,6 @@
 # VIDEPE
 
-![Version](https://img.shields.io/badge/version-1.0.0-blue)
+![Version](https://img.shields.io/badge/version-1.0.1-blue)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.23312820.svg)](https://doi.org/10.5281/zenodo.23312820)
 
 **V**isualization & **I**ntegration of **D**ata for **E**pilepsy **P**resurgical **E**valuation
@@ -200,14 +200,14 @@ Three GitHub Actions workflows handle testing and deployment:
 
 If you use VIDEPE in your work, please cite it, with the version you used (shown at the bottom of VIDEPE) and the year that version was released:
 
-> Buil, J., Vulliémoz, S., Rigoni, I., & Roehri, N. (2026). _VIDEPE: Visualization & Integration of Data for Epilepsy Presurgical Evaluation_ (Version 1.0.0) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.23312820
+> Buil, J., Vulliémoz, S., Rigoni, I., & Roehri, N. (2026). _VIDEPE: Visualization & Integration of Data for Epilepsy Presurgical Evaluation_ (Version 1.0.1) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.23312820
 
 ```bibtex
 @software{videpe,
   author    = {Buil, Jeroen and Vulliémoz, Serge and Rigoni, Isotta and Roehri, Nicolas},
   title     = {{VIDEPE: Visualization \& Integration of Data for Epilepsy Presurgical Evaluation}},
   year      = {2026},
-  version   = {1.0.0},
+  version   = {1.0.1},
   publisher = {Zenodo},
   doi       = {10.5281/zenodo.23312820},
   url       = {https://doi.org/10.5281/zenodo.23312820}
