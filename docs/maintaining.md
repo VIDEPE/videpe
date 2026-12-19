@@ -189,6 +189,7 @@ This work was funded by:
 
 - **Node.js** is version 24 in all three workflows that build or test VIDEPE. Change it in all of them and on your own computer together.
 - **`incremental-convex-hull` is patched** (`patches/`, applied by `npm install`). The original creates code at runtime, which a strict Content Security Policy blocks, such as the one recommended for Shanoir. Keep the patch when you update this package, and avoid other packages that use `eval` or `new Function`.
+- **NiiVue is patched too.** The original copies the colors of connectome nodes in a way that changes them in Firefox: white and light blue nodes turn strong blue. This affects the 3D electrodes, the electrodes in the topography and the ESI spheres. A patch only fits one version, so when you update NiiVue, check whether it still has the copy (`Float32Array.from(posNormClr)` in `nvconnectome.ts`) and make a new patch if it does. `niivueConnectomeColors.test.js` fails if the copy is back.
 - **NiiVue** is on 0.69. Version 1 was still a release candidate in December 2026, and changes much more than names: connectomes, building meshes and removing layers work differently. The branch `chore/niivue-v1-migration` only updates the dependency so far. Wait for the stable version, and start with WebGL2 before trying WebGPU.
 
 ## Open points
