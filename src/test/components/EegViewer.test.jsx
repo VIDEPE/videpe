@@ -3377,6 +3377,30 @@ describe('EegViewer — dropped montage files', () => {
     expect(screen.getByTestId('channel-type-EEG1')).toHaveValue('seeg');
   });
 
+  it("keeps a channel's current type when the montage has none for it", async () => {
+    const provider = makeProvider();
+    const viewer = (droppedMontage) => (
+      <EegViewer
+        provider={provider}
+        channelNames={provider.channelNames}
+        droppedMontage={droppedMontage}
+      />
+    );
+    const { rerender } = render(viewer(null));
+    await flush();
+    await userEvent.click(screen.getByRole('button', { name: 'Montage' }));
+    await userEvent.selectOptions(screen.getByTestId('channel-type-EEG1'), 'other');
+    await userEvent.click(screen.getByRole('button', { name: 'OK' }));
+
+    const withoutTypes = MTG_TEXT.replaceAll(/<type>.*<\/type>/g, '');
+    rerender(viewer({ fileName: 'no_types.mtg', ...parseAnyWaveMontage(withoutTypes) }));
+    expect(screen.getByText('EEG2 - EEG1')).toBeTruthy(); // the montage is applied
+
+    await userEvent.click(screen.getByRole('button', { name: 'Montage' }));
+    expect(screen.getByTestId('channel-type-EEG1')).toHaveValue('other'); // set by the user
+    expect(screen.getByTestId('channel-type-EEG2')).toHaveValue('eeg'); // the default
+  });
+
   it('applies a new montage dropped while the viewer is open', async () => {
     const provider = makeProvider();
     const { rerender } = render(

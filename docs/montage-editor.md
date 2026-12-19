@@ -169,7 +169,7 @@ You can also make a montage in a text editor or with a script, for example to us
 </Montage>
 ```
 
-- `type` is `EEG`, `SEEG` or `Other`. **Don't leave it out**, or the channel becomes Other.
+- `type` is `EEG`, `SEEG` or `Other`. Any other type, such as `ECG`, becomes Other. If you leave it out, loading the montage doesn't change the channel's type.
 - `reference` is a channel name, `average` or `median`. Empty means no reference.
 - `color` is a CSS color name. Empty, `black` and `white` all give the default color.
 - `filters` are in Hz. `-1` for `highPass` and `lowPass`, and `0` for `notch`, mean that the row has no filter of its own, so it follows the global one. You can leave the whole line out.

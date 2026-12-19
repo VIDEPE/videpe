@@ -74,8 +74,8 @@ describe('useMontageTemplates — bundled templates', () => {
         expect(row.channel).toBeTruthy();
         expect(row.reference === null || typeof row.reference === 'string').toBe(true);
       });
-      // channelTypes is always an object — empty for Cartool files, which carry no types
-      expect(typeof template.channelTypes).toBe('object');
+      // no types, so picking a template keeps the ones the user set (e.g. Other for an ECG on T7)
+      expect(template.channelTypes).toEqual({});
     }
   );
 

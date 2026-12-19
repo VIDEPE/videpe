@@ -5,7 +5,8 @@ const TYPE_MAP = { eeg: 'eeg', seeg: 'seeg' };
 // Returns:
 //   rows          – [{ channel, reference, color }], reference/color null when the
 //                    corresponding tag is empty
-//   channelTypes  – { channelName: 'eeg'|'seeg'|'other' }
+//   channelTypes  – { channelName: 'eeg'|'seeg'|'other' }, only for channels with a type in the
+//                    file: the others keep the type they have
 //
 // Throws on malformed input (bad XML, wrong root element, no channels, missing name) —
 // there's no sensible empty-result fallback for a montage file that doesn't parse.
@@ -62,7 +63,9 @@ export function parseAnyWaveMontage(text) {
     const highPass = !Number.isFinite(highPassNum) || highPassNum < 0 ? null : highPassNum;
     const notch = !Number.isFinite(notchNum) || notchNum <= 0 ? null : notchNum; // note <=0 as anywave saves empty notch as 0, instead of -1
 
-    channelTypes[name] = TYPE_MAP[typeText] ?? 'other';
+    // Only set a type that's in the file. Without one, the channel keeps its current type, so a
+    // montage doesn't undo a type the user set.
+    if (typeText) channelTypes[name] = TYPE_MAP[typeText] ?? 'other';
     rows.push({
       channel: name,
       reference: referenceText || null,
