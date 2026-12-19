@@ -2,7 +2,7 @@
 
 If your data is in [Shanoir](https://github.com/fli-iam/shanoir-ng), you can open the EEG and images of an examination in VIDEPE with one click, without downloading the files yourself. This page explains how, what VIDEPE opens, and what to do when something is missing. Setting this up on a Shanoir server? See [shanoir-integration.md](shanoir-integration.md).
 
-This page describes VIDEPE 1.0.0. Your Shanoir server can have an older version, which may open fewer files. To see the version, click **About VIDEPE** at the top left and scroll to the bottom of that page.
+This page describes VIDEPE 1.0.1. Your Shanoir server can have an older version, which may open fewer files. To see the version, click **About VIDEPE** at the top left and scroll to the bottom of that page.
 
 ## Opening an examination
 
