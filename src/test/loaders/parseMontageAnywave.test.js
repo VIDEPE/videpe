@@ -83,6 +83,18 @@ describe('parseAnyWaveMontage', () => {
     expect(channelTypes.A1).toBe(expected);
   });
 
+  // So that loading the montage leaves the type the channel has now
+  it.each([
+    ['no type tag', ''],
+    ['an empty type tag', '<type></type>'],
+  ])('gives no type for a channel with %s, but does give its row', (_, typeTag) => {
+    const { rows, channelTypes } = parseAnyWaveMontage(
+      `<Montage><Channel name="A1">${typeTag}</Channel><Channel name="A2"><type>SEEG</type></Channel></Montage>`
+    );
+    expect(rows.map((row) => row.channel)).toEqual(['A1', 'A2']);
+    expect(channelTypes).toEqual({ A2: 'seeg' });
+  });
+
   it('throws on non-XML text', () => {
     expect(() => parseAnyWaveMontage('hello world')).toThrow();
   });
