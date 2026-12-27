@@ -571,6 +571,7 @@ export function buildIntracranialConnectome(matched, voltages) {
     z: m.pos.z,
     colorValue: voltages[i] ?? 0,
     sizeValue: 1,
+    electrodeType: 'seeg',
     metrics: m.pos.metrics ?? {},
   }));
 
@@ -618,6 +619,7 @@ export function buildSurfaceEegConnectome(matched, voltages) {
     z: m.pos.z,
     colorValue: voltages[i] ?? 0,
     sizeValue: 1,
+    electrodeType: 'eeg',
     metrics: m.pos.metrics ?? {},
   }));
 
@@ -731,8 +733,9 @@ export function buildElectrodeLayer({ matched, voltages }) {
  *   see ImagingControls' Electrode Display dropdown). `'voltage'` keeps each node's
  *   existing colorValue and sizes it against the current snapshot's own max absolute
  *   voltage (voltages can swing negative, so this normalises by magnitude, not raw
- *   value); `'none'` resets to plain, uncoloured, fixed-size positions; anything else is
- *   looked up as a metric name in each node's `metrics`.
+ *   value); `'none'` resets to fixed size values using 1.0 for EEG and 0.5 for iEEG,
+ *   fixed color values using 0 for EEG and 0.5 for iEEG; anything else is looked up 
+ *   as a metric name in each node's `metrics`.
  * @param {Object<string, number>} metricMax - from buildElectrodeLayer, the max absolute
  *   value of each metric — used to normalise a metric mode's `sizeValue` into 0-1, the
  *   same range `sizeValue` uses everywhere else (see ImagingControls' Node Size slider).
@@ -756,10 +759,13 @@ export function applyElectrodeDisplayMode(nodes, electrodeDisplayMode, metricMax
     let colorValue;
     let sizeValue;
 
-    // 'none'-mode: node are fixed size and uncoloured (colorValue =0)
+    // 'none'-mode: nodes are fixed-size and uncoloured. Surface EEG nodes use
+    // the existing 1.0 baseline; intracranial nodes use 0.5.
     if (electrodeDisplayMode === 'none') {
-      colorValue = 0;
-      sizeValue = 1;
+      const fixedColorValue = node.electrodeType === 'seeg' ? 0.5 : 0;
+      colorValue = fixedColorValue;
+      const fixedSizeValue = node.electrodeType === 'seeg' ? 0.5 : 1;
+      sizeValue = fixedSizeValue;
     }
     // voltage mode: colorValue already voltage-coded (see default above), size relative to voltageMax, falback to 0
     else if (electrodeDisplayMode === 'voltage') {

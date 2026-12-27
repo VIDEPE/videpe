@@ -378,7 +378,7 @@ describe('useElectrodeConnectome', () => {
       expect(call.edgeColormapNegative).toBe(EEG_NODE_NEG_COLORBLIND_KEY);
     });
 
-    it('keeps the default colormaps for a non-voltage metric, which is not a voltage map', () => {
+    it('uses the colorblind colormaps for a non-voltage metric', () => {
       const electrodeLayer = makeElectrodeLayer();
       const { result } = renderHook((props) => useHarness(props), {
         initialProps: { electrodeLayer, nvRef, colorBlindMode: true },
@@ -386,8 +386,21 @@ describe('useElectrodeConnectome', () => {
       setDisplayMode(result, 'spike_count');
 
       const call = nv.loadConnectomeAsMesh.mock.calls.at(-1)[0];
-      expect(call.nodeColormap).toBe(EEG_NODE_POS_KEY);
-      expect(call.nodeColormapNegative).toBe(EEG_NODE_NEG_KEY);
+      expect(call.nodeColormap).toBe(EEG_NODE_POS_COLORBLIND_KEY);
+      expect(call.nodeColormapNegative).toBe(EEG_NODE_NEG_COLORBLIND_KEY);
+    });
+
+    it('uses the colorblind colormaps for the metric colorbar too', () => {
+      const electrodeLayer = makeElectrodeLayer();
+      const { result } = renderHook((props) => useHarness(props), {
+        initialProps: { electrodeLayer, nvRef, colorBlindMode: true },
+      });
+      setDisplayMode(result, 'spike_count');
+      setShowColorbar(result, true);
+
+      const call = nv.loadConnectomeAsMesh.mock.calls.at(-1)[0];
+      expect(call.edgeColormap).toBe(EEG_NODE_POS_COLORBLIND_KEY);
+      expect(call.edgeColormapNegative).toBe(EEG_NODE_NEG_COLORBLIND_KEY);
     });
 
     it('rebuilds the mesh with the colorblind colormaps when only colorblind mode changes', () => {

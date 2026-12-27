@@ -28,8 +28,8 @@ import {
  * @param {Function} params.dispatchLayers - layerState's dispatch, sent SYNC_GENERATED_LAYER
  *   whenever `electrodeLayer` changes.
  * @param {boolean} [params.colorBlindMode=false] - the app-wide colorblind mode (see
- *   useColorBlindMode); swaps the voltage node colormaps (and their colorbar) for the cividis
- *   variant. Metric display modes aren't voltage maps and keep the default colormaps.
+ *   useColorBlindMode); swaps the node/metric colormaps (and their colorbar) for the
+ *   colorblind-safe variant.
  * @returns {Object}
  *   - `electrodeMeshRef` — the current mesh in the scene, or null. Read-only outside this
  *     hook; NiiViewer's handleSettingChange uses it to mutate mesh properties directly
@@ -166,9 +166,11 @@ export function useElectrodeConnectome({
       electrodeDisplayMode === 'voltage'
         ? electrodeLayer.calMax
         : (electrodeLayer.metricMax?.[electrodeDisplayMode] ?? 1e-6);
-    // Colorblind mode only swaps the diverging voltage map — metrics aren't voltages and keep
-    // the default white-to-red scale. Shared by the nodes and the colorbar-only mesh below.
-    const useColorBlindColormaps = colorBlindMode && electrodeDisplayMode === 'voltage';
+    // The colorblind mode applies to both voltage and metric display modes. "None" has no
+    // colors, so the selected pair is unused; voltage and positive/negative metrics share
+    // the same positive/negative endpoint colormaps.
+    const useColorBlindColormaps =
+      colorBlindMode && electrodeDisplayMode !== 'none';
     const posColormap = useColorBlindColormaps ? EEG_NODE_POS_COLORBLIND_KEY : EEG_NODE_POS_KEY;
     const negColormap = useColorBlindColormaps ? EEG_NODE_NEG_COLORBLIND_KEY : EEG_NODE_NEG_KEY;
 

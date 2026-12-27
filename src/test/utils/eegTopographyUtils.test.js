@@ -1119,10 +1119,15 @@ describe('applyElectrodeDisplayMode', () => {
     expect(applyElectrodeDisplayMode([], 'voltage', metricMax)).toEqual([]);
   });
 
-  it('resets colorValue to 0 and sizeValue to 1 for "none" mode', () => {
+  it('uses 1.0 for EEG and 0.5 for iEEG colorValue/sizeValue in "none" mode', () => {
     const result = applyElectrodeDisplayMode(nodes, 'none', metricMax);
     expect(result[0]).toMatchObject({ colorValue: 0, sizeValue: 1 });
     expect(result[1]).toMatchObject({ colorValue: 0, sizeValue: 1 });
+
+    const intracranialNodes = nodes.map((node) => ({ ...node, electrodeType: 'seeg' }));
+    const intracranialResult = applyElectrodeDisplayMode(intracranialNodes, 'none', metricMax);
+    expect(intracranialResult[0]).toMatchObject({ colorValue: 0.5, sizeValue: 0.5 });
+    expect(intracranialResult[1]).toMatchObject({ colorValue: 0.5, sizeValue: 0.5 });
   });
 
   it('does not mutate the input nodes', () => {
