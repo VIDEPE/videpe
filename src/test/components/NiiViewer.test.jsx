@@ -198,6 +198,9 @@ vi.mock('@niivue/niivue', () => ({
         instance.volumes.splice(toIndex, 0, volume);
       }),
       updateGLVolume: vi.fn(),
+      refreshLayers: vi.fn(),
+      refreshColormaps: vi.fn(),
+      drawScene: vi.fn(),
       // The view setters keep their values where real NiiVue does, as a scene is saved from there
       setSliceType: vi.fn((sliceType) => {
         instance.opts.sliceType = sliceType;
@@ -306,15 +309,15 @@ describe('syncVolumesAndApplySettings', () => {
     expect(nv.loadVolumes).toHaveBeenCalledWith(volumes);
   });
 
-  it('sets colormap for each volume after loading', async () => {
+  it('assigns the colormap for each volume after loading', async () => {
     const volumes = [makeVolume('/mri.nii', 'id-mri'), makeVolume('/pet.nii', 'id-pet')];
     const settings = [
       makeLayerSetting({ colormap: 'gray' }),
       makeLayerSetting({ colormap: 'viridis' }),
     ];
     await syncVolumesAndApplySettings(nv, volumes, settings);
-    expect(nv.setColormap).toHaveBeenCalledWith('id-mri', 'gray');
-    expect(nv.setColormap).toHaveBeenCalledWith('id-pet', 'viridis');
+    expect(nv.volumes[0].colormap).toBe('gray');
+    expect(nv.volumes[1].colormap).toBe('viridis');
   });
 
   // The robust range leaves out the outer values, so the highest labels would share one color
@@ -477,8 +480,8 @@ describe('syncVolumesAndApplySettings', () => {
 
       await syncVolumesAndApplySettings(nv, allVolumes, allSettings);
 
-      expect(nv.setColormap).toHaveBeenCalledWith('id-mri', 'gray');
-      expect(nv.setColormap).toHaveBeenCalledWith('id-pet', 'viridis');
+      expect(nv.volumes[0].colormap).toBe('gray');
+      expect(nv.volumes[1].colormap).toBe('viridis');
     });
 
     it('does not call loadVolumes or addVolumesFromUrl when there are no new volumes', async () => {
@@ -1405,7 +1408,7 @@ describe('NiiViewer', () => {
       expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('cortex.gii'));
     });
 
-    it('calls nv.setColormap when the colormap setting changes', async () => {
+    it('refreshes only the changed volume when its colormap changes', async () => {
       const { Niivue } = await import('@niivue/niivue');
       const nvRef = { current: new Niivue() };
       render(
@@ -1415,14 +1418,17 @@ describe('NiiViewer', () => {
 
       // Expand the MRI card and change the colormap
       await userEvent.click(screen.getByRole('button', { name: /expand.*anat/i }));
+      const fullRefreshCalls = nvRef.current.updateGLVolume.mock.calls.length;
       await userEvent.selectOptions(screen.getByLabelText('ANAT colormap'), 'magma');
 
       const nv = nvRef.current;
-      // toHaveBeenLastCalledWith isolates the handleSettingChange call from the initial syncVolumesAndApplySettings call
-      expect(nv.setColormap).toHaveBeenLastCalledWith('mri-id', 'magma');
+      expect(nv.volumes[0].colormap).toBe('magma');
+      expect(nv.refreshLayers).toHaveBeenLastCalledWith(nv.volumes[0], 0);
+      expect(nv.drawScene).toHaveBeenCalled();
+      expect(nv.updateGLVolume).toHaveBeenCalledTimes(fullRefreshCalls);
     });
 
-    it('reapplies the user-chosen cal_min/cal_max after a colormap change, since NiiVue setColormap triggers its own cal auto-scan internally', async () => {
+    it('keeps the user-chosen cal_min/cal_max when refreshing a changed colormap', async () => {
       const { Niivue } = await import('@niivue/niivue');
       const nvRef = { current: new Niivue() };
       render(
@@ -1432,30 +1438,22 @@ describe('NiiViewer', () => {
 
       const nv = nvRef.current;
       const nvVolume = nv.volumes[0];
-      // Mirrors real NiiVue: setColormap's internal updateGLVolume() re-runs its own
-      // cal_min/cal_max auto-scan, resetting them back to the volume's full range.
-      nv.setColormap.mockImplementation(() => {
-        nvVolume.cal_min = 0;
-        nvVolume.cal_max = 1;
-      });
-
       await userEvent.click(screen.getByRole('button', { name: /expand.*anat/i }));
       fireEvent.change(screen.getByLabelText('ANAT Threshold minimum'), {
         target: { value: '40' },
       });
-      // mockClear() resets a vi.fn() mock's recorded call history (call count, arguments) back to empty
-      // wiping out the record of the updateGLVolume() that changing the colormap triggered internally.
-      // This allows expect(nv.updateGLVolume).toHaveBeenCalled()  to only reflects a updateGLVolume that
-      // has been run again AFTER the colormap and cal_min/max changes.
-      nv.updateGLVolume.mockClear();
+      nv.refreshLayers.mockClear();
+      nv.drawScene.mockClear();
+      const fullRefreshCalls = nv.updateGLVolume.mock.calls.length;
 
       await userEvent.selectOptions(screen.getByLabelText('ANAT colormap'), 'magma');
 
-      // The user's own threshold (40%) must survive setColormap's reset...
       expect(nvVolume.cal_min).toBeCloseTo(0.4);
+      expect(nv.refreshLayers).toHaveBeenCalledWith(nvVolume, 0);
+      expect(nv.drawScene).toHaveBeenCalled();
       // ...and the canvas must actually be redrawn with it — setting nvVolume.cal_min alone,
-      // without a following updateGLVolume(), would leave the (reset) old threshold on screen.
-      expect(nv.updateGLVolume).toHaveBeenCalled();
+      // without a layer refresh, the previous colormap/range would remain on screen.
+      expect(nv.updateGLVolume).toHaveBeenCalledTimes(fullRefreshCalls);
     });
   });
 
@@ -1521,29 +1519,40 @@ describe('NiiViewer', () => {
       // Clear calls from initial load so assertions only count post-load interactions
       nv.setOpacity.mockClear();
       nv.updateGLVolume.mockClear();
+      nv.refreshLayers.mockClear();
+      nv.refreshColormaps.mockClear();
+      nv.drawScene.mockClear();
       return nv;
     };
 
-    it('calls nv.setOpacity with 0 when hiding a visible volume', async () => {
+    it('sets hidden volume opacity to 0 and refreshes the layer stack', async () => {
       const nv = await setup();
       await userEvent.click(screen.getByRole('button', { name: /hide.*anat/i }));
-      expect(nv.setOpacity).toHaveBeenCalledWith(0, 0);
+      expect(nv.volumes[0].opacity).toBe(0);
+      expect(nv.refreshLayers).toHaveBeenCalledWith(nv.volumes[0], 0);
+      expect(nv.drawScene).toHaveBeenCalled();
+      expect(nv.setOpacity).not.toHaveBeenCalled();
     });
 
-    it('sets colormapInvert on the NVImage and calls updateGLVolume when invert is toggled', async () => {
+    it('refreshes only the volume layer when invert is toggled', async () => {
       const nv = await setup();
       await userEvent.click(screen.getByRole('button', { name: /expand.*anat/i }));
       await userEvent.click(screen.getByRole('switch', { name: /invert.*anat/i }));
       expect(nv.volumes[0].colormapInvert).toBe(true);
-      expect(nv.updateGLVolume).toHaveBeenCalledOnce();
+      expect(nv.refreshLayers).toHaveBeenCalledWith(nv.volumes[0], 0);
+      expect(nv.drawScene).toHaveBeenCalledOnce();
+      expect(nv.updateGLVolume).not.toHaveBeenCalled();
     });
 
-    it('sets colorbarVisible on the NVImage and calls updateGLVolume when colorbar is toggled', async () => {
+    it('refreshes only the colorbar list when colorbar is toggled', async () => {
       const nv = await setup();
       await userEvent.click(screen.getByRole('button', { name: /expand.*anat/i }));
       await userEvent.click(screen.getByRole('switch', { name: /anat.*colorbar/i }));
       expect(nv.volumes[0].colorbarVisible).toBe(true);
-      expect(nv.updateGLVolume).toHaveBeenCalledOnce();
+      expect(nv.refreshColormaps).toHaveBeenCalledOnce();
+      expect(nv.drawScene).toHaveBeenCalledOnce();
+      expect(nv.refreshLayers).not.toHaveBeenCalled();
+      expect(nv.updateGLVolume).not.toHaveBeenCalled();
     });
 
     describe('hiding a volume also hides its own colorbar', () => {
@@ -1587,17 +1596,20 @@ describe('NiiViewer', () => {
     });
 
     describe('opacity/threshold — throttled through requestAnimationFrame', () => {
-      // opacity and cal_min/cal_max/cal_range writes are throttled to one GL redraw per frame
-      // (see applyVolumeSettingChange in NiiViewer.jsx) — rAF is stubbed synchronous for the
-      // whole suite (see the top of this describe('NiiViewer', ...) block).
-      it("calls nv.setOpacity with the new value when a visible volume's opacity changes", async () => {
+      // Opacity and cal_min/cal_max/cal_range writes are throttled through rAF (stubbed
+      // synchronous for the whole suite). Threshold changes refresh only the affected layer.
+      it("refreshes the layer stack when a visible volume's opacity changes", async () => {
         const nv = await setup();
         await userEvent.click(screen.getByRole('button', { name: /expand.*anat/i }));
         fireEvent.change(screen.getByLabelText('ANAT opacity'), { target: { value: '55' } });
-        expect(nv.setOpacity).toHaveBeenCalledWith(0, 0.55);
+        expect(nv.volumes[0].opacity).toBe(0.55);
+        expect(nv.refreshLayers).toHaveBeenCalledWith(nv.volumes[0], 0);
+        expect(nv.drawScene).toHaveBeenCalled();
+        expect(nv.setOpacity).not.toHaveBeenCalled();
+        expect(nv.updateGLVolume).not.toHaveBeenCalled();
       });
 
-      it('sets nvVolume.cal_min/cal_max from the dragged threshold and calls updateGLVolume', async () => {
+      it('sets nvVolume.cal_min/cal_max from the dragged threshold and refreshes that layer', async () => {
         const nv = await setup();
         await userEvent.click(screen.getByRole('button', { name: /expand.*anat/i }));
         fireEvent.change(screen.getByLabelText('ANAT Threshold minimum'), {
@@ -1608,7 +1620,9 @@ describe('NiiViewer', () => {
         });
         expect(nv.volumes[0].cal_min).toBeCloseTo(0.3);
         expect(nv.volumes[0].cal_max).toBeCloseTo(0.8);
-        expect(nv.updateGLVolume).toHaveBeenCalled();
+        expect(nv.refreshLayers).toHaveBeenCalledWith(nv.volumes[0], 0);
+        expect(nv.drawScene).toHaveBeenCalled();
+        expect(nv.updateGLVolume).not.toHaveBeenCalled();
       });
     });
   });
@@ -1640,7 +1654,7 @@ describe('NiiViewer', () => {
     // meshXRay's nv-side write is throttled through requestAnimationFrame (one redraw per frame
     // — see applyConnectomeSettingChange/applyFileMeshSettingChange in NiiViewer.jsx); rAF is
     // stubbed synchronous for the whole suite (see the top of this describe('NiiViewer', ...) block).
-    it('writes to nv.opts.meshXRay (not a top-level nv property) and calls updateGLVolume', async () => {
+    it('writes to nv.opts.meshXRay and redraws without refreshing every volume', async () => {
       const { Niivue } = await import('@niivue/niivue');
       const nvRef = { current: new Niivue() };
       render(<NiiViewer nvRef={nvRef} layers={[]} electrodeLayer={makeIntracranialLayer()} />);
@@ -1648,6 +1662,7 @@ describe('NiiViewer', () => {
 
       const nv = nvRef.current;
       nv.updateGLVolume.mockClear();
+      nv.drawScene.mockClear();
       await userEvent.click(
         screen.getByRole('button', { name: /expand.*electrodes - intracranial eeg/i })
       );
@@ -1657,7 +1672,8 @@ describe('NiiViewer', () => {
 
       expect(nv.opts.meshXRay).toBe(0.4);
       expect(nv.meshXRay).toBeUndefined(); // not the stray top-level property
-      expect(nv.updateGLVolume).toHaveBeenCalled();
+      expect(nv.drawScene).toHaveBeenCalled();
+      expect(nv.updateGLVolume).not.toHaveBeenCalled();
     });
 
     it('changing meshXRay on one mesh/connectome card updates the value shown on every other one, since nv.opts.meshXRay is scene-global', async () => {
@@ -2380,7 +2396,7 @@ describe('NiiViewer', () => {
       expect(nvRef.current.loadVolumes).toHaveBeenCalledWith([mriLayer]);
     });
 
-    it('rebuilds the mesh when electrodeLayer data changes, without resetting other layers settings or reloading images', async () => {
+    it('updates the mesh when voltage data changes, without resetting other layers settings or reloading images', async () => {
       const { Niivue } = await import('@niivue/niivue');
       const nvRef = { current: new Niivue() };
       // Held in a variable and reused across the rerender below — mirrors how PatientView's
@@ -2388,7 +2404,12 @@ describe('NiiViewer', () => {
       // only the separately-tracked electrodeLayer prop changes.
       const mriLayers = [{ type: 'ANAT', url: '/mri.nii' }];
       const { rerender } = render(
-        <NiiViewer nvRef={nvRef} layers={mriLayers} electrodeLayer={makeIntracranialLayer()} />
+        <NiiViewer
+          nvRef={nvRef}
+          layers={mriLayers}
+          electrodeLayer={makeIntracranialLayer()}
+          electrodeInitialSettings={{ electrodeDisplayMode: 'voltage' }}
+        />
       );
       await waitFor(() => expect(screen.queryByTestId('loading-spinner')).not.toBeInTheDocument());
 
@@ -2396,9 +2417,13 @@ describe('NiiViewer', () => {
       await userEvent.click(screen.getByRole('button', { name: /hide.*anat/i }));
 
       const nv = nvRef.current;
+      const mesh = nv.meshes.find((candidate) => candidate.name === 'Electrodes');
       nv.loadVolumes.mockClear();
+      nv.loadConnectomeAsMesh.mockClear();
       nv.addMesh.mockClear();
       nv.removeMesh.mockClear();
+      nv.updateGLVolume.mockClear();
+      mesh.updateMesh.mockClear();
 
       // Simulate an EEG voltage update producing a fresh connectome object
       rerender(
@@ -2406,19 +2431,30 @@ describe('NiiViewer', () => {
           nvRef={nvRef}
           layers={mriLayers}
           electrodeLayer={makeIntracranialLayer({
-            nodes: [{ name: 'B1', x: 0, y: 0, z: 0, colorValue: -5, sizeValue: 1 }],
+            calMax: 5,
+            nodes: [
+              { name: 'B1', x: 0, y: 0, z: 0, colorValue: -5, sizeValue: 1 },
+              { name: 'B2', x: 1, y: 0, z: 0, colorValue: 2, sizeValue: 1 },
+            ],
           })}
+          electrodeInitialSettings={{ electrodeDisplayMode: 'voltage' }}
         />
       );
-      await waitFor(() => expect(nv.removeMesh).toHaveBeenCalled());
+      await waitFor(() => expect(mesh.updateMesh).toHaveBeenCalled());
 
-      expect(nv.addMesh).toHaveBeenCalled(); // rebuilt with the new data
+      expect(nv.removeMesh).not.toHaveBeenCalled();
+      expect(nv.addMesh).not.toHaveBeenCalled();
+      expect(nv.loadConnectomeAsMesh).not.toHaveBeenCalled();
+      expect(mesh.nodes[0]).toMatchObject({ colorValue: -5, sizeValue: 1 });
+      expect(mesh.nodes[1]).toMatchObject({ colorValue: 2, sizeValue: 0.4 });
+      expect(mesh.nodeMaxColor).toBe(5);
+      expect(nv.updateGLVolume).not.toHaveBeenCalled();
       expect(nv.loadVolumes).not.toHaveBeenCalled(); // images untouched, not re-loaded
       // MRI's visibility change survived the connectome refresh
       expect(screen.getByRole('button', { name: /show.*anat/i })).toBeInTheDocument();
     });
 
-    it('toggling the connectome card visibility sets mesh.opacity directly, not nv.setOpacity', async () => {
+    it('toggles connectome visibility without rebuilding the mesh or refreshing all volumes', async () => {
       const { Niivue } = await import('@niivue/niivue');
       const nvRef = { current: new Niivue() };
       render(
@@ -2426,20 +2462,41 @@ describe('NiiViewer', () => {
           nvRef={nvRef}
           layers={[{ type: 'ANAT', url: '/mri.nii' }]}
           electrodeLayer={makeIntracranialLayer()}
+          electrodeInitialSettings={{ showColorbar: true, electrodeDisplayMode: 'voltage' }}
         />
       );
       await waitFor(() => expect(screen.queryByTestId('loading-spinner')).not.toBeInTheDocument());
 
       const nv = nvRef.current;
-      const mesh = nv.addMesh.mock.calls.at(-1)[0];
+      const mesh = nv.meshes.find((candidate) => candidate.name === 'Electrodes');
+      const colorbarMesh = nv.meshes.find((candidate) => candidate.name === 'Electrodes colorbar');
+      const meshBuildCount = nv.loadConnectomeAsMesh.mock.calls.length;
+      nv.removeMesh.mockClear();
+      nv.updateGLVolume.mockClear();
+      nv.drawScene.mockClear();
       nv.setOpacity.mockClear();
 
       await userEvent.click(
         screen.getByRole('button', { name: /hide.*electrodes - intracranial eeg/i })
       );
 
-      expect(mesh.opacity).toBe(0);
+      expect(mesh.visible).toBe(false);
+      expect(colorbarMesh.visible).toBe(false);
+      expect(colorbarMesh.colorbarVisible).toBe(false);
+      expect(nv.loadConnectomeAsMesh).toHaveBeenCalledTimes(meshBuildCount);
+      expect(nv.removeMesh).not.toHaveBeenCalled();
+      expect(nv.updateGLVolume).not.toHaveBeenCalled();
+      expect(nv.drawScene).toHaveBeenCalled();
       expect(nv.setOpacity).not.toHaveBeenCalled();
+
+      await userEvent.click(
+        screen.getByRole('button', { name: /show.*electrodes - intracranial eeg/i })
+      );
+      expect(mesh.visible).toBe(true);
+      expect(colorbarMesh.visible).toBe(true);
+      expect(colorbarMesh.colorbarVisible).toBe(true);
+      expect(nv.loadConnectomeAsMesh).toHaveBeenCalledTimes(meshBuildCount);
+      expect(nv.updateGLVolume).not.toHaveBeenCalled();
     });
 
     describe('threshold — throttled through requestAnimationFrame', () => {
@@ -2454,7 +2511,7 @@ describe('NiiViewer', () => {
       // The nv-side redraw is throttled to one per frame (see applyConnectomeSettingChange in
       // NiiViewer.jsx); rAF is stubbed synchronous for the whole suite (see the top of this
       // describe('NiiViewer', ...) block).
-      it('sets mesh node/edge color range from the dragged threshold and calls updateMesh + updateGLVolume', async () => {
+      it('sets mesh node/edge color range and redraws after rebuilding mesh buffers', async () => {
         const { Niivue } = await import('@niivue/niivue');
         const nvRef = { current: new Niivue() };
         const esiLayer = makeEsiLayer();
@@ -2472,6 +2529,7 @@ describe('NiiViewer', () => {
 
         const mesh = nv.addMesh.mock.calls.at(-1)[0];
         nv.updateGLVolume.mockClear();
+        nv.drawScene.mockClear();
 
         fireEvent.change(screen.getByLabelText('Layer 1 Threshold minimum'), {
           target: { value: '30' },
@@ -2485,7 +2543,8 @@ describe('NiiViewer', () => {
         expect(mesh.edgeMin).toBeCloseTo(0.3);
         expect(mesh.edgeMax).toBeCloseTo(0.8);
         expect(mesh.updateMesh).toHaveBeenCalled();
-        expect(nv.updateGLVolume).toHaveBeenCalled();
+        expect(nv.drawScene).toHaveBeenCalled();
+        expect(nv.updateGLVolume).not.toHaveBeenCalled();
       });
     });
 
@@ -2725,7 +2784,7 @@ describe('NiiViewer', () => {
       expect(call.nodes[0]).toMatchObject({ colorValue: 0, sizeValue: 1 });
     });
 
-    it('rebuilds with metric-mapped nodes and that metric’s own max as nodeMaxColor when the dropdown changes', async () => {
+    it('updates metric-mapped nodes and nodeMaxColor in place when the dropdown changes', async () => {
       const { Niivue } = await import('@niivue/niivue');
       const nvRef = { current: new Niivue() };
       const layer = makeIntracranialLayer({
@@ -2748,17 +2807,21 @@ describe('NiiViewer', () => {
       await waitFor(() => expect(screen.queryByTestId('loading-spinner')).not.toBeInTheDocument());
 
       const nv = nvRef.current;
+      const mesh = nv.meshes.find((candidate) => candidate.name === layer.name);
       await userEvent.click(
         screen.getByRole('button', { name: /expand.*electrodes - intracranial eeg/i })
       );
       nv.loadConnectomeAsMesh.mockClear();
+      nv.updateGLVolume.mockClear();
+      mesh.updateMesh.mockClear();
 
       await userEvent.selectOptions(screen.getByLabelText(/electrodeDisplayMode/i), 'spike_count');
 
-      expect(nv.loadConnectomeAsMesh).toHaveBeenCalled();
-      const call = nv.loadConnectomeAsMesh.mock.calls.at(-1)[0];
-      expect(call.nodes[0]).toMatchObject({ colorValue: 10, sizeValue: 1 }); // 10 / metricMax.spike_count (10)
-      expect(call.nodeMaxColor).toBe(10);
+      expect(nv.loadConnectomeAsMesh).not.toHaveBeenCalled();
+      expect(mesh.nodes[0]).toMatchObject({ colorValue: 10, sizeValue: 1 }); // 10 / metricMax.spike_count (10)
+      expect(mesh.nodeMaxColor).toBe(10);
+      expect(mesh.updateMesh).toHaveBeenCalledWith(nv.gl);
+      expect(nv.updateGLVolume).not.toHaveBeenCalled();
     });
 
     it('uses calMax (not a metric max) for nodeMaxColor once Voltage mode is selected', async () => {
@@ -2776,8 +2839,8 @@ describe('NiiViewer', () => {
       // hasVoltageSnapshot is already true on mount, so ImagingControls' auto-select effect
       // switches the dropdown to Voltage without any interaction needed.
       const nv = nvRef.current;
-      const call = nv.loadConnectomeAsMesh.mock.calls.at(-1)[0];
-      expect(call.nodeMaxColor).toBe(42);
+      const mesh = nv.meshes.find((candidate) => candidate.name === layer.name);
+      expect(mesh.nodeMaxColor).toBe(42);
     });
 
     // Regression test for "the Electrodes layer disappears and the 3D render goes black when an
@@ -2828,18 +2891,17 @@ describe('NiiViewer', () => {
       );
       await waitFor(() => expect(nv.addVolumesFromUrl).toHaveBeenCalled());
 
+      const mesh = nv.meshes.find((candidate) => candidate.name === 'Electrodes');
       nv.loadConnectomeAsMesh.mockClear();
       act(() => {
         while (pendingFrames.length) pendingFrames.shift()();
       });
 
-      // The pending Voltage selection must land on the Electrodes layer — so its rebuild uses
-      // calMax as nodeMaxColor and keeps every node visible, instead of rebuilding empty.
-      const electrodeCall = nv.loadConnectomeAsMesh.mock.calls
-        .map(([json]) => json)
-        .findLast((json) => json.name === 'Electrodes');
-      expect(electrodeCall.nodeMaxColor).toBe(42);
-      expect(electrodeCall.nodes.every((node) => node.sizeValue > 0)).toBe(true);
+      // The pending Voltage selection must land on the Electrodes layer and update its existing
+      // mesh with calMax and nonzero node sizes, instead of rebuilding it empty.
+      expect(mesh.nodeMaxColor).toBe(42);
+      expect(mesh.nodes.every((node) => node.sizeValue > 0)).toBe(true);
+      expect(nv.loadConnectomeAsMesh).not.toHaveBeenCalled();
     });
 
     it('does not rebuild the mesh when an unrelated setting (nodeScale) changes', async () => {
@@ -2850,11 +2912,15 @@ describe('NiiViewer', () => {
       await waitFor(() => expect(screen.queryByTestId('loading-spinner')).not.toBeInTheDocument());
 
       const nv = nvRef.current;
+      const mesh = nv.addMesh.mock.calls.at(-1)[0];
       await userEvent.click(
         screen.getByRole('button', { name: /expand.*electrodes - intracranial eeg/i })
       );
       nv.loadConnectomeAsMesh.mockClear();
       nv.removeMesh.mockClear();
+      mesh.updateMesh.mockClear();
+      nv.updateGLVolume.mockClear();
+      nv.drawScene.mockClear();
 
       const nodeSlider = screen.getByLabelText(/node size slider/i);
       nodeSlider.focus();
@@ -2862,6 +2928,9 @@ describe('NiiViewer', () => {
 
       expect(nv.loadConnectomeAsMesh).not.toHaveBeenCalled();
       expect(nv.removeMesh).not.toHaveBeenCalled();
+      expect(mesh.updateMesh).toHaveBeenCalled();
+      expect(nv.drawScene).toHaveBeenCalled();
+      expect(nv.updateGLVolume).not.toHaveBeenCalled();
     });
   });
 
@@ -3042,7 +3111,7 @@ describe('NiiViewer', () => {
       expect(nv.addMeshesFromUrl).toHaveBeenCalled();
     });
 
-    it('toggling the mesh card visibility sets mesh.opacity directly, not nv.setOpacity', async () => {
+    it('toggling the mesh card visibility uses mesh.visible and a scene redraw', async () => {
       const { Niivue } = await import('@niivue/niivue');
       const nvRef = { current: new Niivue() };
       const meshLayer = {
@@ -3059,11 +3128,16 @@ describe('NiiViewer', () => {
       const mesh = nv.addMeshesFromUrl.mock.results.at(-1).value;
       const addedMesh = (await mesh)[0];
       nv.setOpacity.mockClear();
+      nv.updateGLVolume.mockClear();
+      nv.drawScene.mockClear();
 
       await userEvent.click(screen.getByRole('button', { name: /hide.*mesh - cortex/i }));
 
-      expect(addedMesh.opacity).toBe(0);
+      expect(addedMesh.visible).toBe(false);
+      expect(addedMesh.opacity).toBe(1);
       expect(nv.setOpacity).not.toHaveBeenCalled();
+      expect(nv.drawScene).toHaveBeenCalledTimes(1);
+      expect(nv.updateGLVolume).not.toHaveBeenCalled();
     });
 
     // No opacity or threshold rAF-throttle test here: ImagingControls only renders an Opacity
@@ -3260,12 +3334,12 @@ describe('NiiViewer', () => {
       expect(mesh.updateMesh).toHaveBeenCalled();
     });
 
-    it('hides a file connectome by setting its mesh opacity to 0', async () => {
+    it('hides a file connectome by toggling mesh.visible', async () => {
       const { mesh } = await dropIntoInternalZone('network.jcon');
 
       await userEvent.click(screen.getByRole('button', { name: /hide.*connectome - network/i }));
 
-      expect(mesh.opacity).toBe(0);
+      expect(mesh.visible).toBe(false);
     });
 
     it('removes the connectome mesh from nv when its card is deleted', async () => {

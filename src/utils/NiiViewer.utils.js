@@ -419,22 +419,37 @@ export function makeRandomColormap(minIndex, maxIndex) {
 }
 
 /**
- * Applies a colormap to a loaded volume. 'randomised' is registered as a one-off named colormap
- * per volume (nv.setColormap only resolves by name); everything else goes straight through as a
- * real NiiVue colormap name.
+ * Sets the colormap on a loaded volume. 'randomised' is registered as a one-off named colormap
+ * per volume; everything else is a NiiVue colormap name. The caller is responsible for refreshing
+ * the affected layer or scene after applying it.
  *
  * @param   {Object}  nv             The Niivue instance
  * @param   {Object}  nvVolume       The NiiVue volume (NVImage) to color
  * @param   {string}  colormapValue  A NiiVue colormap name, or 'randomised'
  */
 export function applyColormap(nv, nvVolume, colormapValue) {
+  let colormap = colormapValue;
   if (colormapValue === 'randomised') {
-    const colormapKey = `randomised-${nvVolume.id}`;
-    nv.addColormap(colormapKey, makeRandomColormap(nvVolume.global_min, nvVolume.global_max));
-    nv.setColormap(nvVolume.id, colormapKey);
-  } else {
-    nv.setColormap(nvVolume.id, colormapValue);
+    colormap = `randomised-${nvVolume.id}`;
+    nv.addColormap(colormap, makeRandomColormap(nvVolume.global_min, nvVolume.global_max));
   }
+  nvVolume.colormap = colormap;
+}
+
+/**
+ * Refreshes the affected volume stack and redraws the scene. NiiVue composites overlays into one
+ * shared texture, so changing an overlay requires rebuilding from the first overlay onward.
+ * The base volume is refreshed only when it changed; updateGLVolume() refreshes every volume.
+ *
+ * @param {Object} nv - The Niivue instance.
+ * @param {number} nvIndex - The volume's current index in nv.volumes.
+ */
+export function refreshVolumeLayer(nv, nvIndex) {
+  const firstLayerToRefresh = nvIndex === 0 ? 0 : 1;
+  for (let index = firstLayerToRefresh; index < nv.volumes.length; index++) {
+    nv.refreshLayers(nv.volumes[index], index);
+  }
+  nv.drawScene();
 }
 
 /**
@@ -518,9 +533,8 @@ export async function syncVolumesAndApplySettings(nv, layers, layerSettings) {
     // A hidden layer must not keep drawing its colorbar even if showColorbar is on — see
     // isAnyColorbarActive above.
     nvVolume.colorbarVisible = layerSetting.showColorbar && layerSetting.visible;
-    // Applied after setColormap, same requirement as the ESI volume build effect below:
-    // setColormap's internal updateGLVolume() re-triggers NiiVue's own cal_min/cal_max
-    // auto-scan, which would otherwise silently overwrite these right after they're set.
+    // Apply the saved range after setting the colormap. The single updateGLVolume below
+    // refreshes every volume once, after all settings have been applied.
     const { boundMin, boundMax } = getCalBounds(layers[i], nvVolume, layerSetting.colormap);
     nvVolume.cal_min = fractionToCalValue(layerSetting.cal_min, boundMin, boundMax);
     nvVolume.cal_max = fractionToCalValue(layerSetting.cal_max, boundMin, boundMax);

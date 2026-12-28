@@ -258,7 +258,8 @@ export function useEsiLayer({
         nodes: visibleNodes,
         edges: activeEsiLayer.edges, // always [] for ESI — source points have no connecting structure
       });
-      mesh.opacity = settings.visible ? settings.opacity : 0;
+      mesh.opacity = settings.opacity;
+      mesh.visible = settings.visible;
       // nv.opts.meshXRay is a scene-global NiiVue option, not a per-mesh property, and NiiVue's
       // own default (0) doesn't match this app's default (DEFAULT_MESH_XRAY, see getInitialLayerSettings) —
       // apply it here on build, or the card's slider would show 75% while the mesh actually

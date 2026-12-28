@@ -49,6 +49,8 @@ function makeNv() {
     }),
     setMeshShader: vi.fn(),
     updateGLVolume: vi.fn(),
+    refreshColormaps: vi.fn(),
+    drawScene: vi.fn(),
     opts: {},
   };
   return nv;
@@ -156,12 +158,12 @@ describe('useElectrodeConnectome', () => {
       const { result } = renderHook((props) => useHarness(props), {
         initialProps: { electrodeLayer, nvRef },
       });
+      const mesh = result.current.electrodeMeshRef.current;
       setDisplayMode(result, 'voltage');
 
-      const call = nv.loadConnectomeAsMesh.mock.calls.at(-1)[0];
-      expect(call.nodes[0]).toMatchObject({ colorValue: 1, sizeValue: 1 }); // |1|/1
-      expect(call.nodes[1]).toMatchObject({ colorValue: -1, sizeValue: 1 }); // |-1|/1
-      expect(call.nodeMaxColor).toBe(electrodeLayer.calMax);
+      expect(mesh.nodes[0]).toMatchObject({ colorValue: 1, sizeValue: 1 }); // |1|/1
+      expect(mesh.nodes[1]).toMatchObject({ colorValue: -1, sizeValue: 1 }); // |-1|/1
+      expect(mesh.nodeMaxColor).toBe(electrodeLayer.calMax);
     });
 
     it("zeroes colorValue and fixes sizeValue to 1 for 'none' mode", () => {
@@ -169,12 +171,12 @@ describe('useElectrodeConnectome', () => {
       const { result } = renderHook((props) => useHarness(props), {
         initialProps: { electrodeLayer, nvRef },
       });
+      const mesh = result.current.electrodeMeshRef.current;
       setDisplayMode(result, 'voltage'); // move away from the default first...
       setDisplayMode(result, 'none'); // ...then explicitly back, to prove this is an active reset
 
-      const call = nv.loadConnectomeAsMesh.mock.calls.at(-1)[0];
-      expect(call.nodes[0]).toMatchObject({ colorValue: 0, sizeValue: 1 });
-      expect(call.nodes[1]).toMatchObject({ colorValue: 0, sizeValue: 1 });
+      expect(mesh.nodes[0]).toMatchObject({ colorValue: 0, sizeValue: 1 });
+      expect(mesh.nodes[1]).toMatchObject({ colorValue: 0, sizeValue: 1 });
     });
 
     it('maps a metric name to colorValue/sizeValue and uses that metric’s own max as nodeMaxColor', () => {
@@ -182,27 +184,147 @@ describe('useElectrodeConnectome', () => {
       const { result } = renderHook((props) => useHarness(props), {
         initialProps: { electrodeLayer, nvRef },
       });
+      const mesh = result.current.electrodeMeshRef.current;
       setDisplayMode(result, 'spike_count');
 
-      const call = nv.loadConnectomeAsMesh.mock.calls.at(-1)[0];
-      expect(call.nodes[0]).toMatchObject({ colorValue: 10, sizeValue: 1 }); // B1: 10 / metricMax 10
-      expect(call.nodes[1]).toMatchObject({ colorValue: 0, sizeValue: 0 }); // B2 has no spike_count
-      expect(call.nodeMaxColor).toBe(10); // metricMax.spike_count, not calMax
+      expect(mesh.nodes[0]).toMatchObject({ colorValue: 10, sizeValue: 1 }); // B1: 10 / metricMax 10
+      expect(mesh.nodes[1]).toMatchObject({ colorValue: 0, sizeValue: 0 }); // B2 has no spike_count
+      expect(mesh.nodeMaxColor).toBe(10); // metricMax.spike_count, not calMax
     });
 
-    it('rebuilds the mesh when only the display mode changes, same electrodeLayer object', () => {
+    it('updates the existing mesh when only the display mode changes', () => {
       const electrodeLayer = makeElectrodeLayer();
       const { result } = renderHook((props) => useHarness(props), {
         initialProps: { electrodeLayer, nvRef },
       });
+      const mesh = result.current.electrodeMeshRef.current;
       nv.loadConnectomeAsMesh.mockClear();
       nv.removeMesh.mockClear();
+      mesh.updateMesh.mockClear();
+      nv.updateGLVolume.mockClear();
 
       setDisplayMode(result, 'voltage');
 
-      expect(nv.removeMesh).toHaveBeenCalled();
-      const call = nv.loadConnectomeAsMesh.mock.calls.at(-1)[0];
-      expect(call.nodeMaxColor).toBe(electrodeLayer.calMax);
+      expect(nv.removeMesh).not.toHaveBeenCalled();
+      expect(nv.loadConnectomeAsMesh).not.toHaveBeenCalled();
+      expect(mesh.updateMesh).toHaveBeenCalledWith(nv.gl);
+      expect(mesh.nodeMaxColor).toBe(electrodeLayer.calMax);
+      expect(nv.drawScene).toHaveBeenCalled();
+      expect(nv.updateGLVolume).not.toHaveBeenCalled();
+    });
+
+    it('updates voltage values in place when a new snapshot has the same electrode structure', () => {
+      const electrodeLayer = makeElectrodeLayer();
+      const { result, rerender } = renderHook((props) => useHarness(props), {
+        initialProps: { electrodeLayer, nvRef },
+      });
+      setDisplayMode(result, 'voltage');
+      const mesh = result.current.electrodeMeshRef.current;
+      nv.loadConnectomeAsMesh.mockClear();
+      nv.addMesh.mockClear();
+      nv.removeMesh.mockClear();
+      mesh.updateMesh.mockClear();
+      nv.updateGLVolume.mockClear();
+
+      const updatedLayer = makeElectrodeLayer({
+        calMax: 5,
+        nodes: [
+          {
+            name: 'B1',
+            x: 0,
+            y: 0,
+            z: 0,
+            colorValue: -5,
+            sizeValue: 1,
+            metrics: { spike_count: 10 },
+          },
+          {
+            name: 'B2',
+            x: 1,
+            y: 0,
+            z: 0,
+            colorValue: 2,
+            sizeValue: 1,
+            metrics: {},
+          },
+        ],
+      });
+      rerender({ electrodeLayer: updatedLayer, nvRef });
+
+      expect(result.current.electrodeMeshRef.current).toBe(mesh);
+      expect(mesh.nodes[0]).toMatchObject({ colorValue: -5, sizeValue: 1 });
+      expect(mesh.nodes[1]).toMatchObject({ colorValue: 2, sizeValue: 0.4 });
+      expect(mesh.nodeMaxColor).toBe(5);
+      expect(mesh.updateMesh).toHaveBeenCalledWith(nv.gl);
+      expect(nv.loadConnectomeAsMesh).not.toHaveBeenCalled();
+      expect(nv.addMesh).not.toHaveBeenCalled();
+      expect(nv.removeMesh).not.toHaveBeenCalled();
+      expect(nv.updateGLVolume).not.toHaveBeenCalled();
+      expect(nv.drawScene).toHaveBeenCalled();
+    });
+
+    it('skips mesh regeneration when a new voltage snapshot leaves the selected metric unchanged', () => {
+      const electrodeLayer = makeElectrodeLayer();
+      const { result, rerender } = renderHook((props) => useHarness(props), {
+        initialProps: { electrodeLayer, nvRef },
+      });
+      setDisplayMode(result, 'spike_count');
+      const mesh = result.current.electrodeMeshRef.current;
+      mesh.updateMesh.mockClear();
+      nv.drawScene.mockClear();
+
+      rerender({
+        electrodeLayer: makeElectrodeLayer({
+          calMax: 5,
+          nodes: [
+            {
+              name: 'B1',
+              x: 0,
+              y: 0,
+              z: 0,
+              colorValue: -5,
+              sizeValue: 1,
+              metrics: { spike_count: 10 },
+            },
+            {
+              name: 'B2',
+              x: 1,
+              y: 0,
+              z: 0,
+              colorValue: 2,
+              sizeValue: 1,
+              metrics: {},
+            },
+          ],
+        }),
+        nvRef,
+      });
+
+      expect(result.current.electrodeMeshRef.current).toBe(mesh);
+      expect(mesh.updateMesh).not.toHaveBeenCalled();
+      expect(nv.drawScene).not.toHaveBeenCalled();
+    });
+
+    it('rebuilds when electrode positions change', () => {
+      const electrodeLayer = makeElectrodeLayer();
+      const { result, rerender } = renderHook((props) => useHarness(props), {
+        initialProps: { electrodeLayer, nvRef },
+      });
+      const originalMesh = result.current.electrodeMeshRef.current;
+      nv.removeMesh.mockClear();
+
+      rerender({
+        electrodeLayer: makeElectrodeLayer({
+          nodes: [
+            { name: 'B1', x: 0, y: 0, z: 0, colorValue: 1, sizeValue: 1, metrics: {} },
+            { name: 'B2', x: 2, y: 0, z: 0, colorValue: -1, sizeValue: 1, metrics: {} },
+          ],
+        }),
+        nvRef,
+      });
+
+      expect(nv.removeMesh).toHaveBeenCalledWith(originalMesh);
+      expect(result.current.electrodeMeshRef.current).not.toBe(originalMesh);
     });
 
     it('does not rebuild when an unrelated settings change (e.g. nodeScale) leaves the mode untouched', () => {
@@ -273,6 +395,24 @@ describe('useElectrodeConnectome', () => {
       expect(call.edgeMax).toBe(electrodeLayer.metricMax.spike_count);
     });
 
+    it('updates the existing colorbar mesh when switching metrics', () => {
+      const electrodeLayer = makeElectrodeLayer();
+      const { result } = renderHook((props) => useHarness(props), {
+        initialProps: { electrodeLayer, nvRef },
+      });
+      setDisplayMode(result, 'voltage');
+      setShowColorbar(result, true);
+      const colorbarMesh = nv.meshes[1];
+      const buildsBefore = nv.loadConnectomeAsMesh.mock.calls.length;
+
+      setDisplayMode(result, 'spike_count');
+
+      expect(nv.meshes[1]).toBe(colorbarMesh);
+      expect(colorbarMesh.edgeMax).toBe(electrodeLayer.metricMax.spike_count);
+      expect(nv.loadConnectomeAsMesh).toHaveBeenCalledTimes(buildsBefore);
+      expect(nv.refreshColormaps).toHaveBeenCalled();
+    });
+
     it('removes the colorbar-only mesh when showColorbar is toggled back off', () => {
       const electrodeLayer = makeElectrodeLayer();
       const { result } = renderHook((props) => useHarness(props), {
@@ -287,7 +427,7 @@ describe('useElectrodeConnectome', () => {
       expect(nv.meshes).toHaveLength(1); // only the real electrode mesh remains
     });
 
-    it('also removes the colorbar-only mesh when the layer itself is hidden (visible: false)', () => {
+    it('hides the colorbar-only mesh when the layer itself is hidden', () => {
       const electrodeLayer = makeElectrodeLayer();
       const { result } = renderHook((props) => useHarness(props), {
         initialProps: { electrodeLayer, nvRef },
@@ -298,9 +438,11 @@ describe('useElectrodeConnectome', () => {
 
       setVisible(result, false);
 
-      // Hiding the layer shouldn't leave its colorbar behind — the real (now-hidden) mesh can
-      // stay in the scene at opacity 0, but the colorbar-only mesh has nothing left to legend.
-      expect(nv.meshes).toHaveLength(1);
+      // Keep the small colorbar mesh so showing the layer again does not recreate it.
+      expect(nv.meshes).toHaveLength(2);
+      expect(nv.meshes[0].visible).toBe(false);
+      expect(nv.meshes[1].visible).toBe(false);
+      expect(nv.meshes[1].colorbarVisible).toBe(false);
       // The master switch must follow suit too — see isAnyColorbarActive in NiiViewer.utils.js.
       expect(nv.opts.isColorbar).toBe(false);
     });
@@ -313,11 +455,12 @@ describe('useElectrodeConnectome', () => {
       setDisplayMode(result, 'voltage');
       setShowColorbar(result, true);
       setVisible(result, false);
-      expect(nv.meshes).toHaveLength(1); // colorbar gone while hidden, per the test above
+      expect(nv.meshes).toHaveLength(2); // hidden meshes are retained to avoid rebuilding
 
       setVisible(result, true); // showColorbar itself is never touched in this test
 
-      expect(nv.meshes).toHaveLength(2); // the colorbar-only mesh reappears on its own
+      expect(nv.meshes).toHaveLength(2);
+      expect(nv.meshes[1].colorbarVisible).toBe(true);
       expect(nv.opts.isColorbar).toBe(true);
     });
 
@@ -359,9 +502,9 @@ describe('useElectrodeConnectome', () => {
       });
       setDisplayMode(result, 'voltage');
 
-      const call = nv.loadConnectomeAsMesh.mock.calls.at(-1)[0];
-      expect(call.nodeColormap).toBe(EEG_NODE_POS_COLORBLIND_KEY);
-      expect(call.nodeColormapNegative).toBe(EEG_NODE_NEG_COLORBLIND_KEY);
+      const mesh = result.current.electrodeMeshRef.current;
+      expect(mesh.nodeColormap).toBe(EEG_NODE_POS_COLORBLIND_KEY);
+      expect(mesh.nodeColormapNegative).toBe(EEG_NODE_NEG_COLORBLIND_KEY);
     });
 
     it('uses the colorblind colormaps for the voltage colorbar too, so it matches the nodes', () => {
@@ -385,27 +528,28 @@ describe('useElectrodeConnectome', () => {
       });
       setDisplayMode(result, 'spike_count');
 
-      const call = nv.loadConnectomeAsMesh.mock.calls.at(-1)[0];
-      expect(call.nodeColormap).toBe(EEG_NODE_POS_KEY);
-      expect(call.nodeColormapNegative).toBe(EEG_NODE_NEG_KEY);
+      const mesh = result.current.electrodeMeshRef.current;
+      expect(mesh.nodeColormap).toBe(EEG_NODE_POS_KEY);
+      expect(mesh.nodeColormapNegative).toBe(EEG_NODE_NEG_KEY);
     });
 
-    it('rebuilds the mesh with the colorblind colormaps when only colorblind mode changes', () => {
+    it('updates the existing mesh with colorblind colormaps when colorblind mode changes', () => {
       const electrodeLayer = makeElectrodeLayer();
       const { result, rerender } = renderHook((props) => useHarness(props), {
         initialProps: { electrodeLayer, nvRef, colorBlindMode: false },
       });
       setDisplayMode(result, 'voltage');
-      expect(nv.loadConnectomeAsMesh.mock.calls.at(-1)[0].nodeColormap).toBe(EEG_NODE_POS_KEY);
+      const mesh = result.current.electrodeMeshRef.current;
+      expect(mesh.nodeColormap).toBe(EEG_NODE_POS_KEY);
       const buildsBefore = nv.loadConnectomeAsMesh.mock.calls.length;
+      mesh.updateMesh.mockClear();
 
       rerender({ electrodeLayer, nvRef, colorBlindMode: true });
 
-      expect(nv.loadConnectomeAsMesh.mock.calls.length).toBeGreaterThan(buildsBefore);
-      expect(nv.loadConnectomeAsMesh.mock.calls.at(-1)[0].nodeColormap).toBe(
-        EEG_NODE_POS_COLORBLIND_KEY
-      );
-      expect(nv.meshes).toHaveLength(1); // the stale mesh was swapped, not stacked
+      expect(nv.loadConnectomeAsMesh).toHaveBeenCalledTimes(buildsBefore);
+      expect(mesh.nodeColormap).toBe(EEG_NODE_POS_COLORBLIND_KEY);
+      expect(mesh.updateMesh).toHaveBeenCalledWith(nv.gl);
+      expect(nv.meshes).toHaveLength(1);
     });
   });
 

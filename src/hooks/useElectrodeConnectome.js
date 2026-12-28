@@ -9,11 +9,30 @@ import {
   EEG_NODE_NEG_COLORBLIND_KEY,
 } from '@/utils/eegColormaps';
 
+function hasSameElectrodeStructure(mesh, electrodeLayer) {
+  return (
+    mesh.nodes?.length === electrodeLayer.nodes.length &&
+    mesh.nodes.every(
+      (node, index) =>
+        node.name === electrodeLayer.nodes[index].name &&
+        node.x === electrodeLayer.nodes[index].x &&
+        node.y === electrodeLayer.nodes[index].y &&
+        node.z === electrodeLayer.nodes[index].z
+    ) &&
+    mesh.edges?.length === electrodeLayer.edges.length &&
+    mesh.edges.every(
+      (edge, index) =>
+        edge.first === electrodeLayer.edges[index].first &&
+        edge.second === electrodeLayer.edges[index].second
+    )
+  );
+}
+
 /**
  * Keeps the Electrodes connectome layer in sync with `electrodeLayer`: merges it into the
  * ImagingControls card list (NiiViewer's layer state), and builds/rebuilds/removes the
- * actual NiiVue mesh whenever its data changes. Rebuilt wholesale rather than mutated in
- * place — mirrors how EegTopoViewer rebuilds its own mesh on every topoTimepoint click.
+ * actual NiiVue mesh whenever its data changes. Display-mode changes update the existing
+ * connectome's node data and GPU buffers in place; new electrode data still rebuilds it.
  *
  * @param {Object} params
  * @param {Object|null} params.electrodeLayer - connectome data to show (nodes/edges/calMax/
@@ -53,7 +72,7 @@ export function useElectrodeConnectome({
   const lastElectrodeLayerRef = useRef(null); // last layer built from — guards redundant rebuilds
   const lastElectrodeDisplayModeRef = useRef(null); // same, for the Electrode Display mode
   const lastElectrodeShowColorbarRef = useRef(null); // same, for this connectome's own showColorbar setting — NOT the nv.opts.isColorbar master switch, which is a scene-wide OR across every layer (volumes included), recomputed below
-  const lastElectrodeVisibleRef = useRef(null); // same, for this connectome's own visible setting — hiding the layer must also hide its colorbar-only mesh
+  const lastElectrodeVisibleRef = useRef(null); // tracks visibility without rebuilding the connectome mesh
   const lastColorBlindModeRef = useRef(null); // same, for the app-wide colorblind mode — flipping it swaps the voltage colormaps
   // The specific electrodeLayer dismissed via handleDeleteLayer. Not a boolean: electrodeLayer
   // keeps recomputing from live EEG data, so a plain flag could never be un-set — storing the
@@ -120,27 +139,174 @@ export function useElectrodeConnectome({
     // Looked up by url. On first appearance the card isn't in layerState yet (the merge effect
     // above has only just dispatched it) — wait for it: this effect re-runs once it's there,
     // so the mesh is always built from the card's own settings, never from separate defaults.
-    // Resolved before the guard below (its electrodeDisplayMode feeds that comparison) and
-    // before the mesh (nodeScale/edgeScale seed it rather than resetting).
+    // Resolved before the in-place update below and before a new mesh is built.
     const settings = selectEntry(layerState, ELECTRODE_LAYER_URL)?.settings;
     if (!settings) return;
     const electrodeDisplayMode = settings.electrodeDisplayMode;
     const showColorbar = settings.showColorbar;
     const visible = settings.visible;
 
-    // — Skip if nothing changed —
-    // Same layer, same display mode, same colorbar toggle, same visibility, same colorblind
-    // mode, and the mesh we built is still really in nv.meshes — that last check matters
-    // because StrictMode's mount→unmount→remount silently wipes the mesh even though
-    // electrodeLayer/displayMode look unchanged.
-    if (
-      electrodeLayer === lastElectrodeLayerRef.current &&
-      electrodeDisplayMode === lastElectrodeDisplayModeRef.current &&
-      showColorbar === lastElectrodeShowColorbarRef.current &&
-      visible === lastElectrodeVisibleRef.current &&
-      colorBlindMode === lastColorBlindModeRef.current &&
-      nv.meshes.includes(electrodeMeshRef.current)
-    ) {
+    // Reuse the mesh for display changes and new voltage snapshots when node/edge structure is
+    // unchanged. Rebuild only if the mesh was removed or electrode geometry/topology changed.
+    const existingMesh = electrodeMeshRef.current;
+    const canUpdateExistingMesh =
+      lastElectrodeLayerRef.current &&
+      existingMesh &&
+      nv.meshes.includes(existingMesh) &&
+      hasSameElectrodeStructure(existingMesh, electrodeLayer);
+    if (canUpdateExistingMesh) {
+      const electrodeDataChanged = electrodeLayer !== lastElectrodeLayerRef.current;
+      const displayModeChanged = electrodeDisplayMode !== lastElectrodeDisplayModeRef.current;
+      const colormapChanged = colorBlindMode !== lastColorBlindModeRef.current;
+      let shouldRedraw = false;
+      let shouldRefreshColormaps = false;
+
+      if (electrodeDataChanged || displayModeChanged || colormapChanged) {
+        const nodes = electrodeDataChanged || displayModeChanged
+          ? applyElectrodeDisplayMode(
+              electrodeLayer.nodes,
+              electrodeDisplayMode,
+              electrodeLayer.metricMax
+            )
+          : null;
+        const nodeMaxColor =
+          electrodeDisplayMode === 'voltage'
+            ? electrodeLayer.calMax
+            : (electrodeLayer.metricMax?.[electrodeDisplayMode] ?? 1e-6);
+        const useColorBlindColormaps = colorBlindMode && electrodeDisplayMode === 'voltage';
+        const nodeColormap = useColorBlindColormaps
+          ? EEG_NODE_POS_COLORBLIND_KEY
+          : EEG_NODE_POS_KEY;
+        const nodeColormapNegative = useColorBlindColormaps
+          ? EEG_NODE_NEG_COLORBLIND_KEY
+          : EEG_NODE_NEG_KEY;
+        let shouldUpdateMesh =
+          existingMesh.nodeColormap !== nodeColormap ||
+          existingMesh.nodeColormapNegative !== nodeColormapNegative ||
+          existingMesh.nodeMinColor !== 0 ||
+          existingMesh.nodeMaxColor !== nodeMaxColor;
+        existingMesh.nodeColormap = nodeColormap;
+        existingMesh.nodeColormapNegative = nodeColormapNegative;
+        existingMesh.nodeMinColor = 0;
+        existingMesh.nodeMaxColor = nodeMaxColor;
+        if (nodes) {
+          nodes.forEach((node, index) => {
+            if (
+              existingMesh.nodes[index].colorValue !== node.colorValue ||
+              existingMesh.nodes[index].sizeValue !== node.sizeValue
+            ) {
+              shouldUpdateMesh = true;
+            }
+            existingMesh.nodes[index].colorValue = node.colorValue;
+            existingMesh.nodes[index].sizeValue = node.sizeValue;
+          });
+        }
+        if (electrodeDataChanged) {
+          electrodeLayer.edges.forEach((edge, index) => {
+            if (existingMesh.edges[index].colorValue !== edge.colorValue) {
+              shouldUpdateMesh = true;
+            }
+            existingMesh.edges[index].colorValue = edge.colorValue;
+          });
+          if (existingMesh.name !== electrodeLayer.name) shouldRedraw = true;
+          existingMesh.name = electrodeLayer.name;
+        }
+        if (shouldUpdateMesh) {
+          existingMesh.updateMesh(nv.gl);
+          shouldRedraw = true;
+        }
+      }
+
+      const needsColorbar = showColorbar && electrodeDisplayMode !== 'none';
+      if (needsColorbar && !colorbarOnlyMeshRef.current) {
+        const nodeMaxColor =
+          electrodeDisplayMode === 'voltage'
+            ? electrodeLayer.calMax
+            : (electrodeLayer.metricMax?.[electrodeDisplayMode] ?? 1e-6);
+        const useColorBlindColormaps = colorBlindMode && electrodeDisplayMode === 'voltage';
+        const colorbarOnlyMesh = nv.loadConnectomeAsMesh({
+          name: `${electrodeLayer.name} colorbar`,
+          nodeMinColor: 0,
+          nodeMaxColor: 1,
+          edgeColormap: useColorBlindColormaps ? EEG_NODE_POS_COLORBLIND_KEY : EEG_NODE_POS_KEY,
+          edgeColormapNegative: useColorBlindColormaps
+            ? EEG_NODE_NEG_COLORBLIND_KEY
+            : EEG_NODE_NEG_KEY,
+          edgeMin: 0,
+          edgeMax: nodeMaxColor,
+          showLegend: false,
+          colorbarVisible: visible,
+          nodes: [{ name: '', x: 0, y: 0, z: 0, colorValue: 0, sizeValue: 1e-6 }],
+          edges: [],
+        });
+        colorbarOnlyMesh.visible = visible;
+        nv.addMesh(colorbarOnlyMesh);
+        colorbarOnlyMeshRef.current = colorbarOnlyMesh;
+        shouldRedraw = true;
+        shouldRefreshColormaps = true;
+      } else if (!needsColorbar && colorbarOnlyMeshRef.current) {
+        nv.removeMesh(colorbarOnlyMeshRef.current);
+        colorbarOnlyMeshRef.current = null;
+        shouldRedraw = true;
+        shouldRefreshColormaps = true;
+      } else if (needsColorbar && colorbarOnlyMeshRef.current) {
+        const colorbarOnlyMesh = colorbarOnlyMeshRef.current;
+        const nodeMaxColor =
+          electrodeDisplayMode === 'voltage'
+            ? electrodeLayer.calMax
+            : (electrodeLayer.metricMax?.[electrodeDisplayMode] ?? 1e-6);
+        const useColorBlindColormaps = colorBlindMode && electrodeDisplayMode === 'voltage';
+        const edgeColormap = useColorBlindColormaps
+          ? EEG_NODE_POS_COLORBLIND_KEY
+          : EEG_NODE_POS_KEY;
+        const edgeColormapNegative = useColorBlindColormaps
+          ? EEG_NODE_NEG_COLORBLIND_KEY
+          : EEG_NODE_NEG_KEY;
+        if (
+          colorbarOnlyMesh.edgeMax !== nodeMaxColor ||
+          colorbarOnlyMesh.edgeColormap !== edgeColormap ||
+          colorbarOnlyMesh.edgeColormapNegative !== edgeColormapNegative
+        ) {
+          colorbarOnlyMesh.edgeMax = nodeMaxColor;
+          colorbarOnlyMesh.edgeColormap = edgeColormap;
+          colorbarOnlyMesh.edgeColormapNegative = edgeColormapNegative;
+          shouldRedraw = true;
+          shouldRefreshColormaps = true;
+        }
+        const colorbarName = `${electrodeLayer.name} colorbar`;
+        if (colorbarOnlyMesh.name !== colorbarName) {
+          colorbarOnlyMesh.name = colorbarName;
+          shouldRedraw = true;
+          shouldRefreshColormaps = true;
+        }
+        if (colorbarOnlyMesh.visible !== visible) {
+          colorbarOnlyMesh.visible = visible;
+          shouldRedraw = true;
+        }
+        if (colorbarOnlyMesh.colorbarVisible !== visible) {
+          colorbarOnlyMesh.colorbarVisible = visible;
+          shouldRedraw = true;
+          shouldRefreshColormaps = true;
+        }
+      }
+
+      if (existingMesh.visible !== visible) {
+        existingMesh.visible = visible;
+        shouldRedraw = true;
+      }
+      const isColorbar = isAnyColorbarActive(selectLayerSettings(layerState));
+      if (nv.opts.isColorbar !== isColorbar) {
+        nv.opts.isColorbar = isColorbar;
+        shouldRedraw = true;
+        shouldRefreshColormaps = true;
+      }
+      lastElectrodeLayerRef.current = electrodeLayer;
+      lastElectrodeDisplayModeRef.current = electrodeDisplayMode;
+      lastElectrodeShowColorbarRef.current = showColorbar;
+      lastElectrodeVisibleRef.current = visible;
+      lastColorBlindModeRef.current = colorBlindMode;
+      if (shouldRefreshColormaps) nv.refreshColormaps();
+      if (shouldRedraw) nv.drawScene();
       return;
     }
     lastElectrodeLayerRef.current = electrodeLayer;
@@ -191,7 +357,8 @@ export function useElectrodeConnectome({
       edges: electrodeLayer.edges,
     });
 
-    mesh.opacity = settings.visible ? settings.opacity : 0; // 0 = hidden, same convention as image volumes
+    mesh.opacity = settings.opacity;
+    mesh.visible = visible;
     // meshXRay is scene-global, and NiiVue's default (0) doesn't match this app's (DEFAULT_MESH_XRAY) — apply
     // it on build, or the card's slider reads 75% while the mesh renders opaque.
     nv.opts.meshXRay = settings.meshXRay;
@@ -207,9 +374,9 @@ export function useElectrodeConnectome({
     // This empty mesh will show the colorbar for the node metric mirroring the real mesh's node color range.
     if (colorbarOnlyMeshRef.current) nv.removeMesh(colorbarOnlyMeshRef.current);
     colorbarOnlyMeshRef.current = null;
-    // visible: hiding the layer must also hide its colorbar, without touching showColorbar
-    // itself — the mesh just isn't (re)built while hidden, and reappears on its own once shown.
-    if (showColorbar && electrodeDisplayMode !== 'none' && visible) {
+    // Keep the colorbar mesh around while the layer is hidden; visibility toggles can then
+    // hide/show its bar without rebuilding either mesh.
+    if (showColorbar && electrodeDisplayMode !== 'none') {
       const colorbarOnlyMesh = nv.loadConnectomeAsMesh({
         name: `${electrodeLayer.name} colorbar`,
         nodeMinColor: 0,
@@ -219,10 +386,11 @@ export function useElectrodeConnectome({
         edgeMin: 0,
         edgeMax: nodeMaxColor, // mirrors the real mesh's node color range above
         showLegend: false,
-        colorbarVisible: true,
+        colorbarVisible: visible,
         nodes: [{ name: '', x: 0, y: 0, z: 0, colorValue: 0, sizeValue: 1e-6 }], // add super tiny node to supress niivue-error Catastrophic failure generatePosNormClr()
         edges: [],
       });
+      colorbarOnlyMesh.visible = visible;
       nv.addMesh(colorbarOnlyMesh);
       colorbarOnlyMeshRef.current = colorbarOnlyMesh;
     }

@@ -16,6 +16,7 @@ import {
   isAnyColorbarActive,
   makeRandomColormap,
   applyColormap,
+  refreshVolumeLayer,
   cleanLayerSettings,
   getInitialLayerSettings,
   getSavedLayerSettings,
@@ -147,8 +148,8 @@ describe('makeRandomColormap', () => {
 });
 
 describe('applyColormap', () => {
-  it('registers a per-volume named colormap and selects it when the colormap is random', () => {
-    const nv = { addColormap: vi.fn(), setColormap: vi.fn() };
+  it('registers and assigns a per-volume named colormap when the colormap is random', () => {
+    const nv = { addColormap: vi.fn() };
     const nvVolume = { id: 'vol-1', global_min: 0, global_max: 5 };
 
     applyColormap(nv, nvVolume, 'randomised');
@@ -157,25 +158,59 @@ describe('applyColormap', () => {
     const [key, cmap] = nv.addColormap.mock.calls[0];
     expect(key).toBe('randomised-vol-1');
     expect(cmap.R).toHaveLength(MAX_RANDOM_COLORMAP_LABELS);
-    expect(nv.setColormap).toHaveBeenCalledWith('vol-1', key);
+    expect(nvVolume.colormap).toBe(key);
   });
 
   it('gives each volume its own colormap key', () => {
-    const nv = { addColormap: vi.fn(), setColormap: vi.fn() };
-    applyColormap(nv, { id: 'vol-1', global_min: 0, global_max: 5 }, 'randomised');
-    applyColormap(nv, { id: 'vol-2', global_min: 0, global_max: 5 }, 'randomised');
+    const nv = { addColormap: vi.fn() };
+    const firstVolume = { id: 'vol-1', global_min: 0, global_max: 5 };
+    const secondVolume = { id: 'vol-2', global_min: 0, global_max: 5 };
+    applyColormap(nv, firstVolume, 'randomised');
+    applyColormap(nv, secondVolume, 'randomised');
     expect(nv.addColormap.mock.calls[0][0]).toBe('randomised-vol-1');
     expect(nv.addColormap.mock.calls[1][0]).toBe('randomised-vol-2');
+    expect(firstVolume.colormap).toBe('randomised-vol-1');
+    expect(secondVolume.colormap).toBe('randomised-vol-2');
   });
 
-  it('passes a real colormap name straight through without registering anything', () => {
-    const nv = { addColormap: vi.fn(), setColormap: vi.fn() };
+  it('assigns a real colormap name without registering or triggering a full refresh', () => {
+    const nv = { addColormap: vi.fn(), updateGLVolume: vi.fn() };
     const nvVolume = { id: 'vol-1' };
 
     applyColormap(nv, nvVolume, 'viridis');
 
     expect(nv.addColormap).not.toHaveBeenCalled();
-    expect(nv.setColormap).toHaveBeenCalledWith('vol-1', 'viridis');
+    expect(nvVolume.colormap).toBe('viridis');
+    expect(nv.updateGLVolume).not.toHaveBeenCalled();
+  });
+});
+
+describe('refreshVolumeLayer', () => {
+  it('rebuilds the overlay stack from its first layer when an overlay changes', () => {
+    const volumes = [{ id: 'base' }, { id: 'overlay-1' }, { id: 'overlay-2' }];
+    const nv = { volumes, refreshLayers: vi.fn(), drawScene: vi.fn() };
+
+    refreshVolumeLayer(nv, 2);
+
+    expect(nv.refreshLayers.mock.calls).toEqual([
+      [volumes[1], 1],
+      [volumes[2], 2],
+    ]);
+    expect(nv.refreshLayers).not.toHaveBeenCalledWith(volumes[0], 0);
+    expect(nv.drawScene).toHaveBeenCalledOnce();
+  });
+
+  it('refreshes the base and overlay stack when the base volume changes', () => {
+    const volumes = [{ id: 'base' }, { id: 'overlay-1' }];
+    const nv = { volumes, refreshLayers: vi.fn(), drawScene: vi.fn() };
+
+    refreshVolumeLayer(nv, 0);
+
+    expect(nv.refreshLayers.mock.calls).toEqual([
+      [volumes[0], 0],
+      [volumes[1], 1],
+    ]);
+    expect(nv.drawScene).toHaveBeenCalledOnce();
   });
 });
 

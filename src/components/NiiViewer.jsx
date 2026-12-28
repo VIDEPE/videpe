@@ -38,6 +38,7 @@ import {
   ESI_LAYER_URL,
   ELECTRODE_LAYER_URL,
   applyColormap,
+  refreshVolumeLayer,
   NII_LOADING_TOAST_ID,
 } from '../utils/NiiViewer.utils';
 import {
@@ -84,40 +85,43 @@ function applyVolumeSettingChange({
   if (!nvVolume) return;
 
   if (key === 'visible') {
-    nv.setOpacity(nvIndex, value ? settings.opacity : 0);
     // A hidden volume must not keep drawing its colorbar either — NiiVue only checks
     // colorbarVisible, never opacity, when deciding what to draw. Don't touch
     // settings.showColorbar itself (the persisted preference) — just mirror visibility onto
     // colorbarVisible, so the colorbar reappears on its own once the volume is shown again.
+    // Apply the visibility and opacity together in the targeted layer refresh below.
     nvVolume.colorbarVisible = value && settings.showColorbar;
     nv.opts.isColorbar = isAnyColorbarActive(nextLayerSettings);
-    nv.updateGLVolume();
+    nvVolume.opacity = value ? settings.opacity : 0;
+    refreshVolumeLayer(nv, nvIndex);
   } else if (key === 'opacity') {
-    // Throttle to one GL redraw per frame — cancels any pending rAF so only the latest drag value redraws
+    // Throttle to one layer-stack refresh per frame — cancels any pending rAF so only the latest drag value redraws
     if (settings.visible) {
       if (opacityRafRef.current) cancelAnimationFrame(opacityRafRef.current);
-      opacityRafRef.current = requestAnimationFrame(() => nv.setOpacity(nvIndex, value));
+      opacityRafRef.current = requestAnimationFrame(() => {
+        nvVolume.opacity = value;
+        refreshVolumeLayer(nv, nvIndex);
+      });
     }
   } else if (key === 'colormap') {
     applyColormap(nv, nvVolume, value);
 
-    // setColormap's internal updateGLVolume() re-triggers NiiVue's own cal_min/cal_max
-    // auto-scan, which would otherwise silently overwrite the user's chosen threshold right
-    // after it's set (same requirement as syncVolumesAndApplySettings's initial-load path).
+    // Keep the user's threshold while refreshing only this volume's GPU layer.
     const { boundMin, boundMax } = getCalBounds(layer, nvVolume, settings.colormap);
     nvVolume.cal_min = fractionToCalValue(settings.cal_min, boundMin, boundMax);
     nvVolume.cal_max = fractionToCalValue(settings.cal_max, boundMin, boundMax);
-    nv.updateGLVolume();
+    refreshVolumeLayer(nv, nvIndex);
   } else if (key === 'invert') {
     nvVolume.colormapInvert = value;
-    nv.updateGLVolume();
+    refreshVolumeLayer(nv, nvIndex);
   } else if (key === 'showColorbar') {
     // Same principle as the 'visible' branch above, the other direction: toggling the
     // preference on while the volume happens to be hidden shouldn't draw anything until it's
     // shown again.
     nvVolume.colorbarVisible = value && settings.visible;
     nv.opts.isColorbar = isAnyColorbarActive(nextLayerSettings);
-    nv.updateGLVolume();
+    nv.refreshColormaps();
+    nv.drawScene();
   } else if (key === 'cal_min' || key === 'cal_max' || key === 'cal_range') {
     // Throttle to one GL redraw per frame — cancels any pending rAF so only the latest drag value redraws
     if (settings.visible) {
@@ -128,7 +132,7 @@ function applyVolumeSettingChange({
         const { boundMin, boundMax } = getCalBounds(layer, nvVolume, settings.colormap);
         nvVolume.cal_min = fractionToCalValue(settings.cal_min, boundMin, boundMax);
         nvVolume.cal_max = fractionToCalValue(settings.cal_max, boundMin, boundMax);
-        nv.updateGLVolume();
+        refreshVolumeLayer(nv, nvIndex);
       });
     }
   }
@@ -152,10 +156,11 @@ function applyMeshSettingChange({
 
   // ImagingControls only renders an Opacity slider for image volumes (`{isImageVolume && (...)}`)
   // — a mesh never gets one — so there's no 'opacity' branch here; key === 'opacity' can
-  // never fire for this layer kind. 'visible' sets mesh.opacity directly instead.
+  // never fire for this layer kind. 'visible' toggles the mesh's render visibility instead.
   if (key === 'visible') {
-    mesh.opacity = value ? settings.opacity : 0;
-    nv.updateGLVolume();
+    if (value) mesh.opacity = settings.opacity;
+    mesh.visible = value;
+    nv.drawScene();
   } else if (key === 'cal_min' || key === 'cal_max' || key === 'cal_range') {
     // Threshold: only shown for the ESI connectome (and volumes), so only it gets here.
     // Throttle to one GL redraw per frame — cancels any pending rAF so only the latest drag value redraws
@@ -173,7 +178,7 @@ function applyMeshSettingChange({
         mesh.edgeMin = calMin;
         mesh.edgeMax = calMax;
         mesh.updateMesh(nv.gl);
-        nv.updateGLVolume();
+        nv.drawScene();
       });
     }
   } else if (key === 'meshXRay') {
@@ -182,7 +187,7 @@ function applyMeshSettingChange({
       if (meshXRayRafRef.current) cancelAnimationFrame(meshXRayRafRef.current);
       meshXRayRafRef.current = requestAnimationFrame(() => {
         nv.opts.meshXRay = value;
-        nv.updateGLVolume();
+        nv.drawScene();
       });
     }
   } else if (key === 'nodeScale' || key === 'edgeScale') {
@@ -195,7 +200,7 @@ function applyMeshSettingChange({
       // effect until mesh.updateMesh(gl) recomputes them.
       mesh[key] = value;
       mesh.updateMesh(nv.gl);
-      nv.updateGLVolume();
+      nv.drawScene();
     });
   }
   // colormap/invert/showColorbar: ImagingControls doesn't render those controls for a mesh, so
@@ -444,7 +449,7 @@ export const NiiViewer = ({
       const nextLayerSettings = selectLayerSettings(nextState);
       if (isImageVolumeLayer(layer)) {
         // Image volume (a file volume, or the ESI layer in volume mode): lives in nv.volumes, so
-        // it's changed through its index there, with the NiiVue volume API (setOpacity/setColormap…).
+        // it's changed through its index there, using NiiVue's volume/layer refresh methods.
         applyVolumeSettingChange({
           layer,
           nvIndex: selectNvVolumeIndex(nextState, url),
