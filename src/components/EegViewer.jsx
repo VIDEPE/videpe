@@ -1216,6 +1216,7 @@ export const EegViewer = ({
       <div
         ref={viewerRef}
         data-testid="eeg-viewer-container"
+        data-tour="eeg-signals"
         className="w-full min-h-full pb-2.5 px-2 flex flex-col group/viewer relative focus:outline-solid focus:outline-2 focus:outline-secondary focus:-outline-offset-2"
         tabIndex={0}
         onMouseDown={focusViewer}
@@ -1270,7 +1271,7 @@ export const EegViewer = ({
         >
           {/* Left sidebar: Topo/3D/ESI toggles at the top with the Channels controls directly below them, Montage pinned to the bottom-left corner */}
           <div className="shrink-0 flex flex-col px-1">
-            <div className="flex flex-col gap-1 pl-7 pt-5 sm:pt-7">
+            <div data-tour="eeg-maps" className="flex flex-col gap-1 pl-7 pt-5 sm:pt-7">
               {/* EEG Topography Toggle*/}
               <div
                 className=""
@@ -1356,7 +1357,10 @@ export const EegViewer = ({
             {/* Channel Controls — vertically centred between the toggles and Filters/Montage, and
                 right-aligned so the box's open side sits next to the plots */}
             <div className="flex-1 flex flex-row items-center justify-end my-5 sm:my-10">
-              <div className="flex flex-row items-center gap-1 py-1 border-border/50 border-1 border-r-0 rounded-tl-md rounded-bl-md">
+              <div
+                data-tour="eeg-channel-count"
+                className="flex flex-row items-center gap-1 py-1 border-border/50 border-1 border-r-0 rounded-tl-md rounded-bl-md"
+              >
                 <span className="text-xs text-foreground/60 whitespace-nowrap [writing-mode:vertical-rl] rotate-180 select-none pointer-events-none">
                   Channels
                 </span>
@@ -1424,7 +1428,7 @@ export const EegViewer = ({
                 isn't a meaningful reference; still listed while it's the active montage, which
                 the editor can build, so this <select> can show it), "Custom" only once a
                 hand-built montage exists to switch back to. */}
-            <div className="flex flex-col items-start gap-1 pb-1">
+            <div data-tour="eeg-tools" className="flex flex-col items-start gap-1 pb-1">
               <button
                 type="button"
                 className="button"
@@ -1577,6 +1581,7 @@ export const EegViewer = ({
                 <div
                   ref={scrubberRef}
                   data-testid="timeline-scrubber"
+                  data-tour="timeline"
                   className="relative h-3 bg-surface cursor-pointer"
                   onMouseMove={(e) => updateScrubberHover(e.clientX)}
                   onMouseLeave={() => setScrubberHover(null)}
@@ -1650,7 +1655,10 @@ export const EegViewer = ({
                 above) on both sides — flex-wrap can't otherwise see that icon, so without this
                 the row stays unwrapped right up until its last button sits behind the icon. */}
             <div className="shrink-0 flex flex-wrap justify-center gap-x-4 gap-y-1 py-1 px-8">
-              <div className="flex flex-col items-center gap-0.5 px-1 pb-1 border-border/50 border-1 border-t-0 rounded-bl-md rounded-br-md">
+              <div
+                data-tour="eeg-amplitude"
+                className="flex flex-col items-center gap-0.5 px-1 pb-1 border-border/50 border-1 border-t-0 rounded-bl-md rounded-br-md"
+              >
                 <label htmlFor="eeg-range" className="text-xs text-foreground/60 select-none">
                   Range (µV)
                 </label>
@@ -1686,7 +1694,10 @@ export const EegViewer = ({
               </div>
 
               {/* Time Step: move the x-range forward/backward by a user-defined step */}
-              <div className="flex flex-col items-center gap-0.5 px-1 pb-1 border-border/50 border-1 border-t-0 rounded-bl-md rounded-br-md">
+              <div
+                data-tour="eeg-time-step"
+                className="flex flex-col items-center gap-0.5 px-1 pb-1 border-border/50 border-1 border-t-0 rounded-bl-md rounded-br-md"
+              >
                 <label htmlFor="eeg-time-step" className="text-xs text-foreground/60 select-none">
                   Time Step (s)
                 </label>
@@ -1739,7 +1750,10 @@ export const EegViewer = ({
               </div>
 
               {/* Window Size: increase/decrease the total visible x-range */}
-              <div className="flex flex-col items-center gap-0.5 px-1 pb-1 border-border/50 border-1 border-t-0 rounded-bl-md rounded-br-md">
+              <div
+                data-tour="eeg-window-size"
+                className="flex flex-col items-center gap-0.5 px-1 pb-1 border-border/50 border-1 border-t-0 rounded-bl-md rounded-br-md"
+              >
                 <label htmlFor="eeg-window-size" className="text-xs text-foreground/60 select-none">
                   Window Size (s)
                 </label>

@@ -248,7 +248,8 @@ export const AboutPage = () => {
                   scalp EEG recording with its electrode positions and an eLORETA inverse solution,
                   or <strong>iEEG Demo</strong> for a synthetic intracranial (SEEG) recording with
                   its electrode positions — both alongside an aligned T1-weighted MRI, a white
-                  matter mask and the Lausanne 2018 brain atlas
+                  matter mask and the Lausanne 2018 brain atlas. A short guided tour introduces the
+                  main features once the demo has loaded.
                   <br />— no upload, no account, no wait.
                 </p>
               </div>

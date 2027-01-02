@@ -86,6 +86,7 @@ function SortableSettingsCard({
   onSettingChange,
   autoSelectVoltage,
   onDeleteLayer,
+  isTourLayer,
 }) {
   // Only image volumes are reorderable — meshes and connectomes render as 3D objects with no
   // z-order relative to the 2D slices, so reordering them has no visual effect. Disable the
@@ -294,6 +295,7 @@ function SortableSettingsCard({
   return (
     <div
       ref={ref}
+      data-tour={isTourLayer ? 'layer-controls' : undefined}
       className={`min-w-0 rounded border border-border bg-surface transition-opacity ${isDragging ? 'opacity-60' : ''}`}
     >
       {/* Always-visible header row */}
@@ -355,6 +357,7 @@ function SortableSettingsCard({
           title={`${isExpanded ? 'Collapse' : 'Expand'} layer: ${label} (or double-click the header)`}
           aria-label={isExpanded ? `Collapse layer: ${label}` : `Expand layer: ${label}`}
           aria-expanded={isExpanded}
+          data-tour={isTourLayer ? 'layer-toggle' : undefined}
         >
           {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
         </button>
@@ -735,6 +738,8 @@ export const ImagingControls = ({
   onDeleteLayer,
   autoSelectVoltage = true,
 }) => {
+  const firstImageLayerUrl = entries.find(({ layer }) => isImageVolumeLayer(layer))?.layer.url;
+
   return (
     // onDragEnd fires when the user releases a drag; we forward it to onReorder (a callback prop from NiiViewer) so the parent can update layer order state and reload NiiVue
     <DragDropProvider onDragEnd={onReorder}>
@@ -754,6 +759,7 @@ export const ImagingControls = ({
             onSettingChange={onSettingChange}
             autoSelectVoltage={autoSelectVoltage}
             onDeleteLayer={onDeleteLayer}
+            isTourLayer={layer.url === firstImageLayerUrl}
           />
         ))}
       </div>

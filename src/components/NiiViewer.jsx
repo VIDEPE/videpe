@@ -787,6 +787,7 @@ export const NiiViewer = ({
           Capped at 30% of the viewer's height on short panes; shrink-0, so a growing canvas can't squeeze it */}
       <div
         data-testid="nii-controls-panel"
+        data-tour="neuroimaging"
         className={cn(
           'flex flex-col gap-1 max-h-[30%] shrink-0',
           isCanvasExpanded && 'hidden' // hidden, not unmounted, so the cards keep their state
@@ -803,6 +804,7 @@ export const NiiViewer = ({
             accept list would hide those in the file picker (see src/utils/imagingFormats.js). */}
         <FileDropZone
           onFiles={onFiles}
+          dataTour="drop-files"
           label="Browse or drop volumes / meshes / connectomes"
           compact
         />
@@ -837,6 +839,7 @@ export const NiiViewer = ({
         </div>
         <div className="flex flex-col">
           <div
+            data-tour="nii-view-controls"
             className={cn(
               'flex flex-col gap-3 px-1 py-2 items-center',
               'rounded-r-md border-r-1 border-t-1 border-b-1 border-border'

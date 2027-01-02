@@ -53,6 +53,7 @@ export const FileDropZone = ({
   hint,
   className,
   compact = false,
+  dataTour,
   children, // extra content rendered alongside the label — currently only used in compact mode (e.g. status LEDs)
 }) => {
   const inputRef = useRef(null); // hidden file input: opened by clicking the zone (picks files)
@@ -137,6 +138,7 @@ export const FileDropZone = ({
 
   return (
     <div
+      data-tour={dataTour}
       className={cn(
         'border-2 transition-[color,background-color,border-color,opacity]',
         isDimmed ? 'cursor-not-allowed' : isReading ? 'cursor-progress' : 'cursor-pointer group', // group for linking hover styles to children (=<Upload> icon)

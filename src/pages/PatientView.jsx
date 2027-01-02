@@ -9,6 +9,7 @@ import { ColorBlindToggle } from '@/components/ColorBlindToggle';
 import { EegViewer } from '@/components/EegViewer';
 import { FileDropZone } from '@/components/FileDropZone';
 import { FullWidthLayout } from '@/components/FullWidthLayout';
+import { GuidedTour } from '@/components/GuidedTour';
 import { NiiViewer } from '@/components/NiiViewer';
 import { SaveSceneDialog } from '@/components/SaveSceneDialog';
 import { SplitPane } from '@/components/SplitPane';
@@ -188,6 +189,13 @@ export const PatientView = () => {
     eegReadyResolveRef,
     niiReadyResolveRef,
   });
+  const [isTourOpen, setIsTourOpen] = useState(false);
+  const [tourDemoKey, setTourDemoKey] = useState('eeg');
+  const handleDemoLoad = async (demoKey) => {
+    await handleLoadDemo(demoKey);
+    setTourDemoKey(demoKey);
+    setIsTourOpen(true);
+  };
 
   const shanoirSession = useShanoirSession(); // null, or { client, examinationId }
 
@@ -650,7 +658,7 @@ export const PatientView = () => {
                           'button whitespace-nowrap',
                           loadingDemo !== key && 'button-neutral'
                         )}
-                        onClick={() => handleLoadDemo(key)}
+                        onClick={() => handleDemoLoad(key)}
                         disabled={isLoading || isShanoirLoading || isHostAppLoading}
                         title={loadingDemo === key ? `Loading ${label} data…` : title}
                       >
@@ -682,6 +690,7 @@ export const PatientView = () => {
                     type="button"
                     // mr-9: room for the collapse button, which is placed over the banner's corner
                     className="button button-neutral flex items-center gap-2 whitespace-nowrap mr-9 mb-1"
+                    data-tour="save-scene"
                     onClick={handleSaveScene}
                     disabled={!canSaveScene || isLoading}
                     title={
@@ -860,6 +869,7 @@ export const PatientView = () => {
           onCancel={() => setSceneToSave(null)}
         />
       )}
+      {isTourOpen && <GuidedTour demoKey={tourDemoKey} onClose={() => setIsTourOpen(false)} />}
     </FullWidthLayout>
   );
 };

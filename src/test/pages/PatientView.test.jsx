@@ -1273,6 +1273,45 @@ describe('PatientView — demo loading', () => {
     });
   });
 
+  it('opens the guided tour after both demo viewers are ready', async () => {
+    renderPatientView();
+    fireEvent.click(getEegDemoButton());
+
+    await waitFor(() => {
+      expect(NiiViewer.mock.lastCall?.[0].layers).toHaveLength(3);
+    });
+
+    act(() => {
+      EegViewer.mock.lastCall[0].onViewReady();
+      NiiViewer.mock.lastCall[0].onViewReady();
+    });
+
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Explore the EEG recording' })).toBeInTheDocument();
+  });
+
+  it('uses the iEEG-specific tour after the iEEG demo is ready', async () => {
+    renderPatientView();
+    fireEvent.click(getIeegDemoButton());
+
+    await waitFor(() => {
+      expect(NiiViewer.mock.lastCall?.[0].layers).toHaveLength(3);
+    });
+
+    act(() => {
+      EegViewer.mock.lastCall[0].onViewReady();
+      NiiViewer.mock.lastCall[0].onViewReady();
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Explore the iEEG recording' })).toBeInTheDocument();
+	
+    for (let step = 0; step < 7; step += 1) {
+      fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    }
+	
+    expect(screen.getByRole('heading', { name: 'See iEEG activity in a matrix' })).toBeInTheDocument();
+  });
+
   it('shows "Loading…" on the clicked demo button and disables both while it loads', async () => {
     renderPatientView();
     fireEvent.click(getIeegDemoButton());
